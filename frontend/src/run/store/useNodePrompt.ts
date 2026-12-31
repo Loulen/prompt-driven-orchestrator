@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { NodeState } from "../../shared/generated/NodeState";
 import { ApiError } from "../../shared/http/client";
 import { fetchPrompt } from "../api/nodes";
-import { currentLapNeverStarted, iterationIsLive } from "../model/iterationDuration";
+import { iterationIsLive, lapNeverStarted } from "../model/iterationDuration";
 import { iterationStartOnShow, iterationStatusOnShow } from "../model/nodeStatus";
 
 /** How often a live iteration's prompt is asked for again while it is not there. */
@@ -36,7 +36,7 @@ export function useNodePrompt(runId: string, node: NodeState, iter: number, isAr
   const nodeId = node.node_id;
   const of = `${runId}/${nodeId}/${iter}@${iterationStartOnShow(node, iter)}`;
   const current = iter === node.iter;
-  const neverStarted = current && currentLapNeverStarted(node);
+  const neverStarted = lapNeverStarted(node, iter);
   const live = iterationIsLive(iterationStatusOnShow(node, iter));
   const asked = !isArchived && !neverStarted && !(current && node.status === "pending");
 

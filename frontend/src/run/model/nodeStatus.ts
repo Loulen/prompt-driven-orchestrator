@@ -222,15 +222,21 @@ export function iterationStartOnShow(node: NodeState, iter: number): string | nu
  * Whether the node's panel attaches a terminal to iteration `selectedIter`:
  * not before the node starts, nor on the current iteration of a node `waiting`
  * for a session slot, which holds no session (CORE-527: a throttled Restart
- * killed it, or it never had one). An older iteration still reads its pane.
+ * killed it, or it never had one), nor on an item that waits while others work
+ * (CORE-675). An older iteration still reads its pane.
  */
-export function terminalShown(node: Pick<NodeState, "status" | "iter">, selectedIter: number): boolean {
+export function terminalShown(
+  node: Pick<NodeState, "status" | "iter"> & Partial<Pick<NodeState, "iterations">>,
+  selectedIter: number,
+): boolean {
   if (node.status === "pending") return false;
-  return !(node.status === "waiting" && selectedIter === node.iter);
+  if (node.status === "waiting" && selectedIter === node.iter) return false;
+  return !node.iterations?.some((it) => it.iter === selectedIter && it.status === "waiting");
 }
 
-export function terminalPlaceholder(node: NodeState): string {
-  switch (node.status) {
+/** Why no terminal shows on iteration `selectedIter`, whose status is `status`. */
+export function terminalPlaceholder(node: NodeState, status: NodeStatus = node.status): string {
+  switch (status) {
     case "pending":
       return "Not started yet";
     case "waiting":

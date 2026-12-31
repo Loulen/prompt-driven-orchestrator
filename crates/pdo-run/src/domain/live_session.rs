@@ -37,7 +37,7 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
                     // A node `waiting` for a session slot holds none, though a
                     // Restart throttled at the Cap leaves its row `running`
                     // (CORE-527): nobody takes the hand on it.
-                    holds_session: node.status != NodeStatus::Waiting && a.status.holds_session(),
+                    holds_session: node.lap_is_at_work(a.iter),
                     interactive: a.interactive,
                 })
                 .collect(),

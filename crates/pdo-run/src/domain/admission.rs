@@ -5,7 +5,8 @@
 //! tmux-server collapse from closed #78). The cap is enforced *per node-session
 //! spawn*, not per Run: a Run is admitted immediately, but each of its nodes
 //! must win an admission slot before its session is spawned. A node that cannot
-//! get a slot enters the `waiting` state and is spawned once a slot frees.
+//! get a slot enters the `waiting` state and is spawned once a slot frees. The
+//! items of a collection each win, or wait for, a slot of their own.
 //!
 //! Pipeline Manager sessions are deliberately *not* counted (they are light,
 //! one per Run, and counting them risks a soft-deadlock where N managers
@@ -15,7 +16,7 @@
 //! projected run state. The dispatcher owns the side effects (spawning,
 //! emitting the `waiting` event).
 
-use crate::domain::state::{NodeStatus, RunState};
+use crate::domain::state::{LapAtWork, NodeStatus, RunState};
 
 /// Env var that overrides the global session cap. Default: [`DEFAULT_SESSION_CAP`].
 ///
@@ -59,7 +60,9 @@ pub fn parse_cap(raw: &str) -> Option<usize> {
     raw.parse::<usize>().ok().filter(|&n| n > 0)
 }
 
-/// Count the live NodeRun sessions across all known runs.
+/// Count the live NodeRun sessions across all known runs: one per lap at work,
+/// so one per item of a collection, which runs several laps of one node at once
+/// (CORE-675).
 ///
 /// Only nodes belonging to a *live* Run ([`RunStatus::is_live`]:
 /// `Running`/`AwaitingUser`/`Paused`) are counted. A terminal Run
@@ -105,34 +108,23 @@ pub fn count_live_node_sessions_excluding<'a>(
     runs: impl IntoIterator<Item = &'a RunState>,
     exclude: Option<SlotExclusion<'_>>,
 ) -> usize {
-    let mut live = 0;
-    for run in runs {
-        if !run.status.is_live() || !runs_on_daemon_machine(run) {
-            continue;
-        }
-        for node in run.nodes.values() {
-            // ADR-0133: a node set aside gave its session back with its place.
-            if node.set_aside {
-                continue;
-            }
-            let is_self = |iter: i64| {
-                exclude.as_ref().is_some_and(|x| {
-                    x.run_id == run.run_id && x.node_id == node.node_id && x.iter == iter
-                })
-            };
-            // One item of a collection died, another works on: the node reads
-            // `interrupted` and still counts for one, as it did before.
-            let counts = if node.status == NodeStatus::Interrupted {
-                node.laps_at_work().iter().any(|lap| !is_self(lap.iter))
-            } else {
-                node_holds_session(&node.status) && !is_self(node.iter)
-            };
-            if counts {
-                live += 1;
-            }
-        }
-    }
-    live
+    let is_self = |run: &RunState, lap: &LapAtWork| {
+        exclude.as_ref().is_some_and(|x| {
+            x.run_id == run.run_id && x.node_id == lap.node_id && x.iter == lap.iter
+        })
+    };
+    runs.into_iter()
+        .filter(|run| run.status.is_live() && runs_on_daemon_machine(run))
+        .map(|run| {
+            let nodes = run.nodes.values();
+            nodes
+                // ADR-0133: a node set aside gave its session back with its place.
+                .filter(|node| !node.set_aside)
+                .flat_map(|node| node.laps_at_work())
+                .filter(|lap| !is_self(run, lap))
+                .count()
+        })
+        .sum()
 }
 
 /// Whether the node sessions of `run` run on the daemon's machine, and so

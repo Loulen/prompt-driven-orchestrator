@@ -7,7 +7,7 @@
 //! Keep the module pure: no IO, no clock, no DB.
 
 use crate::domain::event::{Event, EventKind};
-use crate::domain::state::{NodeStatus, RunState, RunStatus};
+use crate::domain::state::{NodeState, NodeStatus, RunState, RunStatus};
 
 mod lifecycle;
 
@@ -209,12 +209,13 @@ fn iteration_status(state: &RunState, node_id: &str, iter: i64) -> Option<NodeSt
 
 /// Whether iteration `iter` of `node_id` is `waiting` for a session slot
 /// (CORE-527): the node-level marker, whatever its iteration row says — a
-/// Restart throttled at the cap leaves the row `running`.
+/// Restart throttled at the cap leaves the row `running`. For an item of a
+/// collection, its own row: the ones at work beside it complete (CORE-675).
 pub fn node_waiting(state: &RunState, node_id: &str, iter: i64) -> bool {
     state
         .nodes
         .get(node_id)
-        .is_some_and(|node| node.status == NodeStatus::Waiting && node.iter == iter)
+        .is_some_and(|node| node.lap_waits(iter))
 }
 
 /// The `source` of a completion a person or the Pipeline Manager makes in an
@@ -317,10 +318,7 @@ pub fn validate_transition(state: Option<&RunState>, event: &Event) -> Verdict {
 /// Says nothing about *completed* laps: re-running a finished lap is refused by
 /// the caller as it always was.
 fn is_open_collection_lap(state: &RunState, node_id: &str, iter: i64) -> bool {
-    state
-        .collection_states
-        .values()
-        .any(|cs| !cs.done && iter >= 1 && iter <= cs.total_items && cs.governs(node_id))
+    state.is_open_item(node_id, iter)
 }
 
 /// Scheduler-side dedup for proposed `Spawn { node, iter }` actions on
@@ -332,14 +330,19 @@ fn is_open_collection_lap(state: &RunState, node_id: &str, iter: i64) -> bool {
 ///
 /// Returns the human-readable reason when the proposal should be skipped.
 pub fn spawn_superfluous(state: &RunState, node_id: &str, iter: i64) -> Option<String> {
-    if let Some(live_iter) = live_iteration(state, node_id) {
-        // A sibling item lap of an open collection region is concurrent work by
-        // design; only a proposal for the live lap ITSELF is superfluous.
-        if !(live_iter != iter && is_open_collection_lap(state, node_id, iter)) {
-            return Some(format!(
-                "node {node_id} iter {live_iter} is live: scheduler will not spawn iter {iter}"
-            ));
-        }
+    // A sibling item lap of an open collection region is concurrent work by
+    // design; only a proposal for a lap at work, or waiting for its slot, ITSELF
+    // is superfluous.
+    let live = if is_open_collection_lap(state, node_id, iter) {
+        let own = |node: &NodeState| node.lap_is_at_work(iter) || node.lap_waits(iter);
+        state.nodes.get(node_id).is_some_and(own).then_some(iter)
+    } else {
+        live_iteration(state, node_id)
+    };
+    if let Some(live_iter) = live {
+        return Some(format!(
+            "node {node_id} iter {live_iter} is live: scheduler will not spawn iter {iter}"
+        ));
     }
     // A `Skipped` iteration is as settled as a `Completed` one — never re-spawn.
     if matches!(
@@ -777,6 +780,33 @@ mod tests {
             ),
             "waiting for a session slot",
         );
+    }
+
+    /// CORE-675: item 1 of a collection works while item 2 waits for a slot. The
+    /// first completes; the second starts, and nobody else asks for either.
+    #[test]
+    fn an_item_that_waits_holds_back_none_at_work() {
+        let mut fanned_out = ev(EventKind::CollectionStarted, None, None);
+        fanned_out.payload = Some(serde_json::json!({
+            "region_id": "c", "total_items": 3, "entry": "worker", "members": ["worker"],
+        }));
+        let state = state_from(&[
+            ev(EventKind::RunStarted, None, None),
+            fanned_out,
+            ev(EventKind::NodeStarted, Some("worker"), Some(1)),
+            ev(EventKind::NodeWaiting, Some("worker"), Some(2)),
+        ]);
+        let verdict =
+            |kind, iter| validate_transition(Some(&state), &ev(kind, Some("worker"), Some(iter)));
+        assert_eq!(verdict(EventKind::NodeCompleted, 1), Verdict::Allow);
+        assert_reject(
+            verdict(EventKind::NodeCompleted, 2),
+            "waiting for a session slot",
+        );
+        assert_eq!(verdict(EventKind::NodeStarted, 2), Verdict::Allow);
+        assert!(spawn_superfluous(&state, "worker", 1).is_some());
+        assert!(spawn_superfluous(&state, "worker", 2).is_some());
+        assert_eq!(spawn_superfluous(&state, "worker", 3), None);
     }
 
     #[test]

@@ -12,6 +12,9 @@ type de retour du spawn est simplement ignoré.
 > additif » — il ne l'était ni l'un ni l'autre. Ne touche ni au tombstone d'ADR-0024, ni à la veille de
 > vivacité d'ADR-0032 (qui lit des événements, jamais des statuts HTTP), ni au fail-fast d'ADR-0017.
 
+> **Amendé (CORE-675)** : le comptage d'admission se fait par itération, plus par nœud (§8). La limite
+> correspondante est fermée.
+
 ## Contexte
 
 `restart_node` faisait, dans cet ordre : garde de transition, **kill de la session tmux**, append d'un
@@ -137,6 +140,29 @@ d'admission** : la recalculer sur une projection pré-verrou rouvrirait la cours
 Et `kill_node` réveille désormais les nœuds `Waiting` : c'est le geste le plus probable pour libérer le
 slot qu'un restart throttlé attend.
 
+### §8 — Une collection prend un slot par item, et chaque item attend le sien (CORE-675)
+
+Un nœud d'une Région de collection fait travailler plusieurs itérations à la fois. Le comptage par nœud
+en voyait une seule : cinq items tournaient sous un cap de 2, et d'autres Runs étaient admis à côté. Et
+l'attente d'un item, écrite sur le nœud, faisait refuser le `pdo complete` des items au travail, puis
+s'effaçait au premier événement d'un autre item : l'item ne partait jamais.
+
+**Le cap compte les itérations qui tiennent une session**, et **l'attente d'un item est à lui** : sa ligne
+d'itération se lit `waiting`, dès avant son premier départ. Un item qui attend ne bloque aucun de ceux qui
+travaillent, et part quand un slot se libère, dans l'ordre de la liste. Hors collection, rien ne change :
+un nœud n'a qu'une itération à la fois, son statut dit l'attente et aucune ligne n'est ouverte.
+
+Le nœud garde un seul statut, qui parle d'abord des items partis : `waiting` seulement si aucun ne
+travaille et si aucun n'a fini sans résultat. La mort d'un item se dit donc même quand d'autres attendent.
+L'inverse, retenu tant que l'attente n'avait pas d'autre place que le nœud, la cacherait maintenant aussi
+longtemps que la liste dépasse le cap.
+
+Un balayage redemande un slot pour un item par nœud, et s'arrête au premier refus : le cap est commun, les
+suivants seraient refusés aussi, et chaque demande projette tous les Runs vivants sous le verrou.
+
+Conséquence assumée : le balayage sert toujours les Runs du plus récent au plus ancien. Un slot rendu par un
+item peut donc aller au nœud en attente d'un Run plus récent avant l'item suivant de la même collection.
+
 ## Alternatives écartées
 
 - **Réutiliser le type de refus de complétion** au lieu de cloner son patron : il est adossé au chemin de
@@ -176,9 +202,8 @@ slot qu'un restart throttlé attend.
   terminal).
 - **Les corps d'erreur en texte brut** (Run absent, pipeline illisible) restent tels quels ; les normaliser
   est le périmètre de **#491**.
-- **Le comptage d'admission reste par nœud, pas par itération** (#453) : pré-existant ; l'exclusion ne se
-  construit pas sur une hypothèse contraire.
 
-Deux limites d'origine sont **fermées** : un `Err` de spawn tmux appende désormais `NodeFailed` + reap gaté
-+ `RunFailed`, donc la panne tmux retombe sous §1 et §3 au lieu d'y échapper (#508) ; et le retry des nœuds
-en attente est re-drivé événementiellement, toujours pas de timer (#509).
+Trois limites d'origine sont **fermées** : le comptage d'admission par nœud (§8, CORE-675) ; un `Err` de
+spawn tmux appende désormais `NodeFailed` + reap gaté + `RunFailed`, donc la panne tmux retombe sous §1 et
+§3 au lieu d'y échapper (#508) ; et le retry des nœuds en attente est re-drivé événementiellement, toujours
+pas de timer (#509).

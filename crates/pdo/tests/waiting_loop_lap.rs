@@ -78,7 +78,7 @@ loops:
 "#;
 
 /// One blocking node: holds a session slot until its gate opens.
-const HOLD_YAML: &str = r#"name: hold
+pub const HOLD_YAML: &str = r#"name: hold
 version: "1.0"
 nodes:
   - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }

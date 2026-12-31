@@ -16,8 +16,7 @@ use crate::common::{ensure_pdo_on_path, TestDaemon};
 impl Fanout {
     async fn post(&self, route: &str, body: Value) -> (u16, Value) {
         let path = format!("/runs/{}/nodes/item/{route}", self.run_id);
-        let (status, body) = flow::post_json(&self.daemon, &path, body).await;
-        (status.into(), body)
+        flow::post_json(&self.daemon, &path, body).await
     }
 
     /// `pdo wait-user --message <message>` from item `iter`.

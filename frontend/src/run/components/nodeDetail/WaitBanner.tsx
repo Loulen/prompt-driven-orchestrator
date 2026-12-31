@@ -32,7 +32,7 @@ export default function WaitBanner({
   nodeAwaitsOnLatestIter: boolean;
   /** Puts an item of the collection on screen. */
   onShowItem?: (iter: number) => void;
-} & Omit<ComponentProps<typeof AwaitingBanner>, "awaiting">) {
+} & Omit<ComponentProps<typeof AwaitingBanner>, "awaiting" | "onShowItem">) {
   if (selectedIterStatus === "awaiting_user" || nodeAwaitsOnLatestIter) {
     if (completionReleased) return null;
     const shown = nodeOnShow(node, selectedIter);

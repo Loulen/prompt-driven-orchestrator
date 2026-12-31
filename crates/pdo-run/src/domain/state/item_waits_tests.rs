@@ -6,6 +6,9 @@ use crate::domain::event::{Event, EventKind, EventKind::*};
 use crate::domain::projection::project;
 use crate::domain::state::{NodeStatus, RunState, RunStatus};
 
+/// What happens to a lap: the event, its lap, its payload.
+type LapEvent = (EventKind, i64, Value);
+
 fn ev(minute: usize, kind: EventKind, iter: Option<i64>, payload: Value) -> Event {
     Event {
         id: None,
@@ -18,16 +21,16 @@ fn ev(minute: usize, kind: EventKind, iter: Option<i64>, payload: Value) -> Even
     }
 }
 
-fn plain(kind: EventKind, iter: i64) -> (EventKind, i64, Value) {
+fn plain(kind: EventKind, iter: i64) -> LapEvent {
     (kind, iter, json!({}))
 }
 
-fn asks(iter: i64, message: &str) -> (EventKind, i64, Value) {
+fn asks(iter: i64, message: &str) -> LapEvent {
     let wait = json!({ "cause": "declared", "message": message });
     (NodeAwaitingUser, iter, wait)
 }
 
-fn dialog(iter: i64) -> (EventKind, i64, Value) {
+fn dialog(iter: i64) -> LapEvent {
     let words = json!({
         "id": "folder_trust", "title": "Claude Code is asking you",
         "hint": "h", "summary": "asks whether to trust the folder",
@@ -38,7 +41,7 @@ fn dialog(iter: i64) -> (EventKind, i64, Value) {
 
 /// A collection of three whose items all started, then went through `laps`, one
 /// a minute.
-fn three(laps: Vec<(EventKind, i64, Value)>) -> RunState {
+fn three(laps: Vec<LapEvent>) -> RunState {
     let region = json!({
         "region_id": "c", "total_items": 3, "entry": "item", "members": ["item"],
     });
@@ -64,7 +67,7 @@ fn said(run: &RunState) -> (NodeStatus, i64, Option<i64>) {
 #[test]
 fn the_node_waits_as_long_as_one_item_asks_whatever_the_others_do() {
     let question = || asks(1, "Which colour?");
-    let siblings: Vec<(&str, Vec<(EventKind, i64, Value)>)> = vec![
+    let siblings: Vec<(&str, Vec<LapEvent>)> = vec![
         ("the others work", vec![question()]),
         ("one completes", vec![question(), plain(NodeCompleted, 3)]),
         (

@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use pdo_workspace::adapters::git::{integration, repository, retention, revisions, worktrees};
+use pdo_workspace::adapters::git::{
+    fetch_head, integration, repository, retention, revisions, worktrees,
+};
 
 use super::EmbeddedRunner;
 use crate::application::reads::{GitError, Integration, Reads};
@@ -96,7 +98,7 @@ impl Reads for EmbeddedRunner {
     }
 
     fn last_fetch_at(&self, repo: &Path) -> Option<String> {
-        repository::last_fetch_at(repo)
+        fetch_head::last_fetch_at(repo)
     }
 
     fn ref_exists(&self, repo: &Path, fullref: &str) -> bool {

@@ -4,7 +4,7 @@ use pdo_workspace::adapters::git::branches::list_branches;
 use pdo_workspace::adapters::git::fetch::{
     fetch_all_remotes, fetch_all_remotes_within, fetch_in_flight,
 };
-use pdo_workspace::adapters::git::repository::last_fetch_at;
+use pdo_workspace::adapters::git::fetch_head::last_fetch_at;
 use pdo_workspace::domain::branches::FetchErrorKind;
 
 use std::time::{Duration, Instant};
@@ -256,8 +256,9 @@ async fn a_caller_that_leaves_mid_fetch_keeps_the_previous_date() {
     let _silent = silence_origin(work.path());
 
     let env = std::collections::BTreeMap::new();
+    let fetch_head = work.path().join(".git/FETCH_HEAD");
     let git_truncated_fetch_head = async {
-        while last_fetch_at(work.path()).is_some() {
+        while std::fs::metadata(&fetch_head).unwrap().len() > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
@@ -267,6 +268,11 @@ async fn a_caller_that_leaves_mid_fetch_keeps_the_previous_date() {
         }
         () = git_truncated_fetch_head => {}
     }
+    assert_eq!(
+        last_fetch_at(work.path()).as_deref(),
+        Some(dated_at.as_str()),
+        "while the abandoned fetch still runs too"
+    );
 
     // The next refusal quotes this date: it must be the last success's.
     let error = fetch_all_remotes_within(work.path(), &env, Duration::from_secs(4)).await;
@@ -299,4 +305,33 @@ async fn a_shorter_bound_never_waits_for_a_longer_fetch_of_the_same_repo() {
     assert!(short_took < Duration::from_secs(4), "{short_took:?}");
     assert!(long_took >= Duration::from_secs(4), "{long_took:?}");
     assert!(no_flight_of(work.path()));
+}
+
+#[tokio::test]
+async fn a_repository_and_its_worktree_never_fetch_at_once() {
+    // They share one FETCH_HEAD: the second would take the first's truncated
+    // file for the last successful fetch, and put that back.
+    let (_origin, work) = init_repo_with_remote();
+    run_git(work.path(), &["fetch", "--quiet", "origin"]);
+    let dated_at = last_fetch_at(work.path()).expect("a first successful fetch");
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    let linked_arg = linked.to_string_lossy().to_string();
+    run_git(work.path(), &["worktree", "add", "--detach", &linked_arg]);
+    let _silent = silence_origin(work.path());
+
+    let env = std::collections::BTreeMap::new();
+    let (first, second) = tokio::join!(
+        fetch_all_remotes_within(work.path(), &env, Duration::from_secs(1)),
+        fetch_all_remotes_within(&linked, &env, Duration::from_secs(2)),
+    );
+    assert_eq!(first.expect("no answer").kind, FetchErrorKind::Timeout);
+    assert_eq!(second.expect("no answer").kind, FetchErrorKind::Timeout);
+    for path in [work.path(), &linked] {
+        assert_eq!(
+            last_fetch_at(path).as_deref(),
+            Some(dated_at.as_str()),
+            "{path:?}"
+        );
+    }
 }

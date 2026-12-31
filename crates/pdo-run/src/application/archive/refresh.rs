@@ -83,13 +83,6 @@ fn not_integrated(losses: &[RunLoss]) -> BTreeMap<String, String> {
 
 /// Fetch `repo` for `actor`, in the Projet of `run_id`.
 async fn refresh(state: &Runs, actor: &Actor, repo: String, run_id: String) -> (String, Refresh) {
-    // Read before the fetch: git re-dates it on its way into a failure.
-    let last_fetch = {
-        let (git, path) = (state.runner.runner().clone(), repo.clone());
-        tokio::task::spawn_blocking(move || git.last_fetch_at(path.as_ref()))
-            .await
-            .unwrap_or_default()
-    };
     let project = state.run_project(&run_id);
     let error = state
         .projects
@@ -98,7 +91,15 @@ async fn refresh(state: &Runs, actor: &Actor, repo: String, run_id: String) -> (
     let refresh = match error {
         None => Refresh::Done,
         Some(error) if error.kind == FetchErrorKind::NoRemote => Refresh::NoRemote,
-        Some(error) => Refresh::Failed(not_refreshed(&error.message, last_fetch.as_deref())),
+        Some(error) => {
+            // Read after the attempt: it leaves the date as it was, and the
+            // fetch it may have waited for may have succeeded since.
+            let (git, path) = (state.runner.runner().clone(), repo.clone());
+            let last_fetch = tokio::task::spawn_blocking(move || git.last_fetch_at(path.as_ref()))
+                .await
+                .unwrap_or_default();
+            Refresh::Failed(not_refreshed(&error.message, last_fetch.as_deref()))
+        }
     };
     (repo, refresh)
 }

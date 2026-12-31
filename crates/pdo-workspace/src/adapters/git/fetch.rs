@@ -13,51 +13,7 @@ use crate::application::FETCH_TIMEOUT;
 use crate::domain::branches::{classify_fetch_error, FetchError, FetchErrorKind};
 
 use super::branches::git_remote_names;
-use super::repository::git_common_dir;
-
-/// `FETCH_HEAD` as it stood before a fetch attempt, so a failed attempt can put it
-/// back exactly as it was (#802).
-///
-/// git opens `FETCH_HEAD` for writing at the START of a fetch, so a fetch that reaches
-/// no remote leaves it truncated and freshly dated — which would wipe out the "dernier
-/// fetch réussi" the unknown state is supposed to report, and re-date it to the moment
-/// of the failure. Restoring is not a mutation of the repo: it leaves it byte- and
-/// mtime-identical to before PDO asked.
-struct FetchHeadSnapshot {
-    path: PathBuf,
-    /// `None` when the file did not exist at all (a repo that never fetched).
-    before: Option<(Vec<u8>, std::time::SystemTime)>,
-}
-
-impl FetchHeadSnapshot {
-    fn take(repo: &Path) -> Option<Self> {
-        let path = git_common_dir(repo)?.join("FETCH_HEAD");
-        let before = std::fs::metadata(&path)
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|modified| Some((std::fs::read(&path).ok()?, modified)));
-        Some(Self { path, before })
-    }
-
-    /// Put `FETCH_HEAD` back. Best-effort throughout: a repo we cannot write to is a
-    /// reason to leave it alone, never a reason to fail a read-only fetch.
-    fn restore(&self) {
-        match &self.before {
-            Some((bytes, modified)) => {
-                if std::fs::write(&self.path, bytes).is_ok() {
-                    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&self.path) {
-                        let _ = file.set_modified(*modified);
-                    }
-                }
-            }
-            // Nothing was there before; the failed attempt's empty husk is the only
-            // trace, and `last_fetch_at` already reads it as "never".
-            None => {
-                let _ = std::fs::remove_file(&self.path);
-            }
-        }
-    }
-}
+use super::fetch_head::{fetch_head_of, FetchAttempt};
 
 /// A fetch in flight: its repo, and a digest of the environment it runs with
 /// and of its bound, so two callers with different credentials, or with
@@ -81,18 +37,21 @@ pub fn fetch_in_flight() -> &'static std::sync::Mutex<std::collections::HashMap<
 }
 
 /// The lock of each repo's fetches: two flights of one repo (two Actors, two
-/// credentials) never run at once, since both write its refs and `FETCH_HEAD`.
+/// credentials, two of its worktrees) never run at once, since both write its refs
+/// and `FETCH_HEAD`, which names the repo here.
 fn repo_lock(repo: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
     static LOCKS: std::sync::OnceLock<
         std::sync::Mutex<
             std::collections::HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>,
         >,
     > = std::sync::OnceLock::new();
+    // Named before the map is locked: it asks git.
+    let name = fetch_head_of(repo).unwrap_or_else(|| repo.to_path_buf());
     LOCKS
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .entry(repo.to_path_buf())
+        .entry(name)
         .or_default()
         .clone()
 }
@@ -270,15 +229,8 @@ async fn run_git_fetch(
         }
     }
 
-    // Taken BEFORE the attempt: git truncates FETCH_HEAD on its way in, so by the time
-    // we know the fetch failed the previous date is already gone.
-    let snapshot = FetchHeadSnapshot::take(repo);
-    let failed = |error: FetchError| {
-        if let Some(snapshot) = &snapshot {
-            snapshot.restore();
-        }
-        Some(error)
-    };
+    // Whatever ends this function before `succeeded` puts `FETCH_HEAD` back.
+    let attempt = FetchAttempt::begin(repo);
 
     // Non-interactive, the operator's own `GIT_SSH_COMMAND` kept with the batch
     // flag added: replacing it would break the very setups that need a custom
@@ -289,7 +241,7 @@ async fn run_git_fetch(
     let spawned = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
-            return failed(FetchError {
+            return Some(FetchError {
                 kind: FetchErrorKind::Failed,
                 message: format!("cannot run git: {e}"),
             });
@@ -298,6 +250,9 @@ async fn run_git_fetch(
 
     match timeout_at(bound.deadline, spawned.wait_with_output()).await {
         Ok(Ok(output)) if output.status.success() => {
+            if let Some(attempt) = attempt {
+                attempt.succeeded();
+            }
             learn_remote_heads(repo, env, bound.deadline).await;
             None
         }
@@ -308,16 +263,16 @@ async fn run_git_fetch(
             } else {
                 stderr.clone()
             };
-            failed(FetchError {
+            Some(FetchError {
                 kind: classify_fetch_error(&stderr),
                 message,
             })
         }
-        Ok(Err(e)) => failed(FetchError {
+        Ok(Err(e)) => Some(FetchError {
             kind: FetchErrorKind::Failed,
             message: format!("git fetch failed: {e}"),
         }),
-        Err(_) => failed(bound.exceeded()),
+        Err(_) => Some(bound.exceeded()),
     }
 }
 

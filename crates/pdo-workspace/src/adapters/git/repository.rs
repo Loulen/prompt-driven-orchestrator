@@ -99,26 +99,6 @@ pub fn git_common_dir(repo: &Path) -> Option<PathBuf> {
     })
 }
 
-/// When this repo last fetched successfully, read off `FETCH_HEAD`'s mtime (#802).
-///
-/// Derived, never stored (ADR-0070 §1): git rewrites `FETCH_HEAD` on every successful
-/// fetch, whoever ran it — a `git fetch` in a terminal dates the écart just as well as
-/// one of ours, and a PDO-owned timestamp would claim otherwise.
-///
-/// An EMPTY `FETCH_HEAD` reads as "never" rather than "just now": a fetch that reached
-/// no remote truncates the file to zero bytes and re-dates it, so its mtime dates a
-/// FAILURE. Trusting it would print "fetched 2 s ago" over numbers nobody refreshed —
-/// the precise lie this feature exists to remove. (PDO's own fetch restores the file
-/// when it fails, see `run_git_fetch`; this guard covers the failed fetches run
-/// outside PDO, from a terminal or an IDE.)
-pub fn last_fetch_at(repo: &Path) -> Option<String> {
-    let meta = std::fs::metadata(git_common_dir(repo)?.join("FETCH_HEAD")).ok()?;
-    if meta.len() == 0 {
-        return None;
-    }
-    Some(chrono::DateTime::<chrono::Utc>::from(meta.modified().ok()?).to_rfc3339())
-}
-
 /// One line of `git worktree list --porcelain`: which checkout holds which branch.
 ///
 /// Parsed rather than `git branch --show-current`-ed per worktree: the porcelain

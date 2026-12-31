@@ -14,9 +14,11 @@
 //! - A work merged on the remote after the last fetch is retained: refused as
 //!   not integrated, PDO fetches once and checks the whole cascade again
 //!   (`dry_run`, `retry_all` and `pdo reap` too). A fetch that fails keeps the
-//!   refusal and says so; any other verdict fetches nothing.
+//!   refusal and says so, dated from the last fetch that succeeded even while
+//!   another one runs; any other verdict fetches nothing.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -429,6 +431,50 @@ fn known_main(repo: &Path) -> String {
     git(repo, &["rev-parse", "origin/main"])
 }
 
+/// How a refusal ends after [`fetched_long_ago`].
+const LONG_AGO: &str = "). Verdict as of the last fetch, 2026-12-28 13:42 UTC.";
+
+/// Date the last fetch of `repo` from the 28th of December 2026.
+fn fetched_long_ago(repo: &Path) -> SystemTime {
+    let fetched = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_465_320);
+    let fetch_head = repo.join(".git/FETCH_HEAD");
+    std::fs::write(&fetch_head, "0000\t\tbranch 'main' of elsewhere\n").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&fetch_head)
+        .unwrap()
+        .set_modified(fetched)
+        .unwrap();
+    fetched
+}
+
+/// Point `origin` of `repo` at a server that takes the connection and never
+/// answers; it stops with the listener.
+fn silence_origin(repo: &Path) -> std::net::TcpListener {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("git://{}/repo.git", listener.local_addr().unwrap());
+    git(repo, &["remote", "set-url", "origin", &url]);
+    listener
+}
+
+/// Until a fetch of `repo` runs: git empties `FETCH_HEAD` on its way in.
+async fn fetch_running(repo: &Path) {
+    let fetch_head = repo.join(".git/FETCH_HEAD");
+    while std::fs::metadata(&fetch_head).unwrap().len() > 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// The refusal of `run_id` says the remote timed out, and dates its verdict
+/// from [`fetched_long_ago`].
+fn timed_out_and_dated((code, body): (u16, Value), run_id: &str) {
+    assert_eq!(code, 409, "{body}");
+    let detail = repos_of(&body, run_id)[0]["detail"].clone();
+    let expected =
+        format!("Could not refresh from the remote (git fetch did not finish within 10s{LONG_AGO}");
+    assert_eq!(detail, json!(expected), "{body}");
+}
+
 /// A Run launched by the worker of `parent`.
 async fn launch_child(daemon: &TestDaemon, parent: &str) -> String {
     let resp = reqwest::Client::new()
@@ -526,27 +572,53 @@ async fn a_remote_that_cannot_be_read_keeps_the_refusal_and_dates_it() {
     refused(&refusal, "). This repository was never fetched.");
 
     // Fetched once, long ago: the date of that fetch, which this one keeps.
-    let fetched = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_465_320);
-    let fetch_head = repo.join(".git/FETCH_HEAD");
-    std::fs::write(&fetch_head, "0000\t\tbranch 'main' of elsewhere\n").unwrap();
-    std::fs::File::options()
-        .write(true)
-        .open(&fetch_head)
-        .unwrap()
-        .set_modified(fetched)
-        .unwrap();
+    let fetched = fetched_long_ago(&repo);
     for options in [json!({}), json!({ "dry_run": true })] {
         let (_, refusal) = cleanup(&daemon, &run_id, options).await;
-        refused(
-            &refusal,
-            "). Verdict as of the last fetch, 2026-12-28 13:42 UTC.",
-        );
+        refused(&refusal, LONG_AGO);
     }
-    assert_eq!(
-        std::fs::metadata(&fetch_head).unwrap().modified().unwrap(),
-        fetched
-    );
+    let fetch_head = std::fs::metadata(repo.join(".git/FETCH_HEAD")).unwrap();
+    assert_eq!(fetch_head.modified().unwrap(), fetched);
     assert_eq!(status(&daemon, &run_id).await, "completed");
+}
+
+#[tokio::test]
+async fn a_refusal_asked_while_an_abandoned_fetch_still_runs_is_dated() {
+    // Ctrl-C on `pdo run archive`, or the page reloaded while its dialog
+    // checks, then the same question at once.
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let _remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "n.txt").await;
+    let fetched = fetched_long_ago(&repo);
+    let _silent = silence_origin(&repo);
+
+    tokio::select! {
+        answer = cleanup(&daemon, &run_id, json!({})) => {
+            panic!("the caller leaves before the answer: {answer:?}")
+        }
+        () = fetch_running(&repo) => {}
+    }
+    timed_out_and_dated(cleanup(&daemon, &run_id, json!({})).await, &run_id);
+    let fetch_head = std::fs::metadata(repo.join(".git/FETCH_HEAD")).unwrap();
+    assert_eq!(fetch_head.modified().unwrap(), fetched);
+}
+
+#[tokio::test]
+async fn two_refusals_that_overlap_are_both_dated() {
+    let daemon = daemon().await;
+    let repo = daemon.repo_root().to_path_buf();
+    let _remote = remote_of(&repo);
+    let run_id = run_writing(&daemon, "o.txt").await;
+    fetched_long_ago(&repo);
+    let _silent = silence_origin(&repo);
+
+    let (first, second) = tokio::join!(cleanup(&daemon, &run_id, json!({})), async {
+        fetch_running(&repo).await;
+        cleanup(&daemon, &run_id, json!({})).await
+    });
+    timed_out_and_dated(first, &run_id);
+    timed_out_and_dated(second, &run_id);
 }
 
 #[tokio::test]

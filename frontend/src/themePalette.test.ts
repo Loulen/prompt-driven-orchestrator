@@ -11,12 +11,14 @@
  *  - the status colours and the accent, which carry icons and outlines but
  *    also words (an error line, a status label, a link), hold the same 4.5:1;
  *  - the Palette daltonienne swaps only awaiting, done, failed and blocked, in
- *    each Theme × mode, and holds the same floor.
+ *    each Theme × mode, and holds the same floor;
+ *  - the colours of an injected chart differ from one another in every palette.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { contrastRatio, AA_TEXT } from "./lib/contrast";
+import { PIE_TOKENS } from "./run/model/chartData";
 
 const CSS = readFileSync(join(import.meta.dirname, "..", "public", "shared", "tokens.css"), "utf8");
 
@@ -107,6 +109,18 @@ describe.each(COLOUR_BLIND)("%s colour-blind status palette", (_, standard, swap
       (token) => `${token}: ${worst(palette, token).toFixed(2)}`,
     );
     expect(failures).toEqual([]);
+  });
+});
+
+/** PIE_TOKENS opens with SERIES_TOKENS: this covers the series of every chart too. */
+describe.each([
+  ...PALETTES,
+  ...COLOUR_BLIND.map(([name, standard, swap]) => [`${name} colour-blind`, { ...standard, ...swap }] as [string, Record<string, string>]),
+])("%s chart colours", (_, palette) => {
+  it("gives every series and slice a colour of its own", () => {
+    const values = PIE_TOKENS.map((token) => palette[token.replace("--color-", "")]);
+    expect(values).not.toContain(undefined);
+    expect(PIE_TOKENS.filter((_token, i) => values.indexOf(values[i]) !== i)).toEqual([]);
   });
 });
 

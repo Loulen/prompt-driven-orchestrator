@@ -1,7 +1,7 @@
 ---
 name: pdo-components
 description: Explain something to the person reading your PDO node — a comparison, a list of records, numbers, a flow — with an injected component written in a live artifact (a Markdown file of your `live/` folder) instead of hard-to-read text.
-skill_version: 3
+skill_version: 4
 ---
 
 # Explaining with components
@@ -36,6 +36,7 @@ block that is invalid, partial or unknown is shown as the text you wrote.
   of lists of strings or numbers, in column order. The reader can sort it.
 - `Chart(kind, labels, series, title?)`: `kind` is `"bar"`, `"line"`, `"pie"`
   or `"scatter"`; `series` a list of `{name, values}`, one value per label.
+  At most 6 series, and 7 slices in a pie: above that, no chart is drawn.
 - `Architecture(nodes, edges?, groups?, title?)`: a diagram laid out for you.
   `nodes`: `{id, title, description?, status?, group?}`; `edges`:
   `{from, to, label?}`; `groups`: `{id, title, parent?}`.

@@ -229,8 +229,8 @@ async fn every_agent_node_receives_the_components_skill_without_selecting_it() {
         std::fs::read_to_string(worktree.join(".agents/skills/pdo-components/SKILL.md"))
             .expect("delivered in the worktree");
     assert!(delivered.contains("```openui"));
-    // CORE-483: the delivered copy is v3, the live artifact as the only write.
-    assert!(delivered.contains("skill_version: 3"));
+    // CORE-483: the live artifact is the only write. CORE-707: v4, a chart's limits.
+    assert!(delivered.contains("skill_version: 4"));
     assert!(delivered.contains("The file is the only place you write it"));
     assert!(worktree
         .join(".claude/skills/pdo-components/SKILL.md")

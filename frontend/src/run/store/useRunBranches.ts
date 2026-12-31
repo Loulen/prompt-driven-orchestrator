@@ -13,23 +13,48 @@ interface HeldBranches {
   /** The Run on screen, and its branches once read. */
   runId: string | null;
   branches: RunBranches | null;
+  /** The last reading failed. */
+  failed: boolean;
 }
 
-const useHeldBranches = create<HeldBranches>(() => ({ runId: null, branches: null }));
+/** The branches of a Run as a pane reads them. */
+export interface BranchesRead {
+  /** `null` until they are read, or while they cannot be. */
+  branches: RunBranches | null;
+  /** The last reading failed; `branches` is then the answer before it, if any. */
+  failed: boolean;
+  retry: () => void;
+}
+
+const useHeldBranches = create<HeldBranches>(() => ({ runId: null, branches: null, failed: false }));
 
 async function read(runId: string) {
+  // The reader may leave for another Run meanwhile.
+  const settle = (answer: (held: HeldBranches) => Partial<HeldBranches>) =>
+    useHeldBranches.setState((held) => (held.runId === runId ? answer(held) : held));
   try {
     const next = await fetchRunBranches(runId);
-    // The reader may have left for another Run meanwhile.
-    useHeldBranches.setState((held) => (held.runId === runId ? { branches: keepSame(held.branches, next) } : held));
+    settle((held) => ({ branches: keepSame(held.branches, next), failed: false }));
   } catch {
     // The last answer stays; the next event reads again.
+    settle(() => ({ failed: true }));
   }
 }
 
-/** The branches the Run `runId` took, as read by the view that follows them; `null` until then. */
-export function useRunBranches(runId: string | null | undefined): RunBranches | null {
-  return useHeldBranches((held) => (runId && held.runId === runId ? held.branches : null));
+const branchesHeld = (held: HeldBranches, runId: string | null | undefined) =>
+  runId && held.runId === runId ? held.branches : null;
+
+/** The branches the Run `runId` took, as read by the view that follows them. */
+export function useRunBranches(runId: string | null | undefined): BranchesRead {
+  const branches = useHeldBranches((held) => branchesHeld(held, runId));
+  const failed = useHeldBranches((held) => !!runId && held.runId === runId && held.failed);
+  const retry = useCallback(() => {
+    if (!runId) return;
+    // Back to the loading line while they are read again.
+    useHeldBranches.setState((held) => (held.runId === runId ? { failed: false } : held));
+    void read(runId);
+  }, [runId]);
+  return { branches, failed, retry };
 }
 
 /**
@@ -42,10 +67,10 @@ export function useFollowedRunBranches(runId: string | null | undefined): RunBra
     if (runId) void read(runId);
   }, [runId]);
   useEffect(() => {
-    useHeldBranches.setState((held) => (held.runId === (runId ?? null) ? held : { runId: runId ?? null, branches: null }));
+    useHeldBranches.setState((held) => (held.runId === (runId ?? null) ? held : { runId: runId ?? null, branches: null, failed: false }));
     load();
   }, [runId, load]);
   const concernsRun = useCallback((msg: WsMessage) => msg.type === "event" && msg.event?.run_id === runId, [runId]);
   useLiveRefresh(load, concernsRun, POLL_MS, !!runId);
-  return useRunBranches(runId);
+  return useHeldBranches((held) => branchesHeld(held, runId));
 }

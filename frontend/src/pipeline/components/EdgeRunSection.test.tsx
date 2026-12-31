@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EdgeBranches } from "../../shared/generated/EdgeBranches";
 import type { LapBranch } from "../../shared/generated/LapBranch";
+import type { BranchesRead } from "../../run/store/useRunBranches";
 import { EdgeRunSection } from "./EdgeRunSection";
 
 const lap = (n: number | null, extra: Partial<LapBranch> = {}): LapBranch => ({
@@ -23,7 +24,8 @@ const branch = (laps: LapBranch[], waits_for: string[] = []): EdgeBranches => ({
 });
 
 const nameOf = (id: string) => id[0].toUpperCase() + id.slice(1);
-const show = (b: EdgeBranches | null) => render(<EdgeRunSection branch={b} nameOf={nameOf} />);
+const show = (b: EdgeBranches | null, read: Partial<BranchesRead> = {}) =>
+  render(<EdgeRunSection branch={b} read={{ branches: b && { edges: [b] }, failed: false, retry: () => {}, ...read }} nameOf={nameOf} />);
 const lines = () => screen.getAllByRole("term").map((t) => `${t.textContent}: ${t.nextElementSibling?.textContent}`);
 
 describe("EdgeRunSection", () => {
@@ -57,8 +59,27 @@ describe("EdgeRunSection", () => {
     expect(lines()).toEqual(["Lap 2, latest: not judged yet", "Lap 1: cannot be judgedits output is gone"]);
   });
 
-  it("guesses nothing before the daemon answered", () => {
+  it("says it is loading before the daemon answered, never that a lap is not judged", () => {
     show(null);
-    expect(screen.getByTestId("edge-run-section")).toHaveTextContent("Not judged yet");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading branches");
+    expect(screen.queryByText(/judged/)).toBeNull();
+  });
+
+  it("says that the branches could not be read, and reads them again", () => {
+    const retry = vi.fn();
+    show(null, { failed: true, retry });
+    expect(screen.getByRole("status")).toHaveTextContent("Branches unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the last answer when a later reading failed", () => {
+    show(branch([lap(1)]), { failed: true });
+    expect(lines()).toEqual(["Lap 1, latest: not takenverdict = FAIL"]);
+  });
+
+  it("says that the run does not have an edge drawn since", () => {
+    show(null, { branches: { edges: [] } });
+    expect(screen.getByRole("status")).toHaveTextContent("Not an edge of this run");
   });
 });

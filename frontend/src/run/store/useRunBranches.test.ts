@@ -22,8 +22,8 @@ describe("useFollowedRunBranches", () => {
     const beside = renderHook(() => useRunBranches("r1"));
     const other = renderHook(() => useRunBranches("r2"));
     renderHook(() => useFollowedRunBranches("r1"));
-    await waitFor(() => expect(beside.result.current).toEqual(of("b")));
-    expect(other.result.current).toBeNull();
+    await waitFor(() => expect(beside.result.current.branches).toEqual(of("b")));
+    expect(other.result.current.branches).toBeNull();
     expect(fetchRunBranches).toHaveBeenCalledTimes(1);
   });
 
@@ -37,6 +37,24 @@ describe("useFollowedRunBranches", () => {
     await waitFor(() => expect(result.current).toEqual(of("new")));
     await act(async () => late(of("old")));
     expect(result.current).toEqual(of("new"));
+  });
+
+  it("tells a reading that failed from one that is on its way, and reads again on demand", async () => {
+    fetchRunBranches.mockRejectedValueOnce(new Error("500"));
+    const { result } = renderHook(() => useRunBranches("r5"));
+    renderHook(() => useFollowedRunBranches("r5"));
+    expect(result.current).toMatchObject({ branches: null, failed: false });
+    await waitFor(() => expect(result.current).toMatchObject({ branches: null, failed: true }));
+
+    fetchRunBranches.mockResolvedValueOnce(of("b"));
+    act(() => result.current.retry());
+    expect(result.current.failed).toBe(false);
+    await waitFor(() => expect(result.current).toMatchObject({ branches: of("b"), failed: false }));
+
+    // The answer read before stays through a failure.
+    fetchRunBranches.mockRejectedValueOnce(new Error("500"));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current).toMatchObject({ branches: of("b"), failed: true }));
   });
 
   it("asks nothing for a pipeline shown without a Run", () => {

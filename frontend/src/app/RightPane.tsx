@@ -290,7 +290,7 @@ export default function RightPane({
                 {...nodeInspectorProvisioningProps}
               />
             ) : selection.kind === "edge" ? (
-              <EdgeDetailPanel run={isEditingRun ? { branches } : null} locked={runLocked} />
+              <EdgeDetailPanel run={isEditingRun ? branches : null} locked={runLocked} />
             ) : selection.kind === "region" || selection.kind === "note" ? (
               // ADR-0085: in « pilotage » these panes are read, not edited: a
               // disabled fieldset turns every control off at once (the store

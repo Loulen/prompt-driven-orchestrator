@@ -518,7 +518,7 @@ describe("EdgeDetailPanel on a Run", () => {
 
   it("opens on what the Run did with the edge", () => {
     seedEdge(baseEdge);
-    render(<EdgeDetailPanel run={{ branches }} />);
+    render(<EdgeDetailPanel run={{ branches, failed: false, retry: () => {} }} />);
     const titles = [...screen.getByTestId("edge-detail-panel").querySelectorAll(".d-sec__title")].map((t) => t.textContent);
     expect(titles[0]).toBe("In this run");
     expect(titles).not.toContain("Runtime");
@@ -526,7 +526,7 @@ describe("EdgeDetailPanel on a Run", () => {
 
   it("lets the reader of a followed Run unfold its laps, and edit nothing", () => {
     seedEdge(baseEdge);
-    render(<EdgeDetailPanel run={{ branches }} locked />);
+    render(<EdgeDetailPanel run={{ branches, failed: false, retry: () => {} }} locked />);
     expect(screen.getByTestId("inspector-locked")).toBeDisabled();
     const earlier = screen.getByTestId("edge-run-earlier");
     expect(earlier).toBeEnabled();

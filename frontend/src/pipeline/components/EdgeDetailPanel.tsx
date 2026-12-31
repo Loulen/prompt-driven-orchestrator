@@ -3,7 +3,6 @@ import { Section } from "../../shared/ui/kit";
 import "./inspect.css";
 import { useEditStore } from "../store/editStore";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
-import type { RunBranches } from "../../shared/generated/RunBranches";
 import { requalifyWhen } from "../../lib/whenClause";
 import {
   carriedPorts,
@@ -13,6 +12,7 @@ import {
   withCarriedPorts,
 } from "../../lib/edgePorts";
 import { branchesOfEdges } from "../../run/model/branches";
+import type { BranchesRead } from "../../run/store/useRunBranches";
 import { resolveOutputLabels } from "../../lib/edgeLabels";
 import { OutputsSection, RoutingSection } from "./EdgeDetailSections";
 import { EdgeRunSection } from "./EdgeRunSection";
@@ -21,8 +21,8 @@ import { LimitSection } from "./EdgeLimitSection";
 import { Switch } from "./EdgeWhenControls";
 
 interface Props {
-  /** The Run the pipeline is shown on, with the branches it took once read. */
-  run?: { branches: RunBranches | null } | null;
+  /** The branches taken by the Run the pipeline is shown on. */
+  run?: BranchesRead | null;
   /** Read, not edited (ADR-0085): what the Run did stays open to the reader. */
   locked?: boolean;
 }
@@ -104,6 +104,7 @@ export default function EdgeDetailPanel({ run = null, locked = false }: Props) {
         <EdgeRunSection
           key={edgeIndex}
           branch={branchesOfEdges(tab.pipeline.edges, run.branches)[edgeIndex]}
+          read={run}
           nameOf={(id) => tab.pipeline.nodes.find((n) => n.id === id)?.name || id}
         />
       )}

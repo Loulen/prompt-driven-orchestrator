@@ -160,7 +160,7 @@ describe("handleWaitingAlert", () => {
     const session = { extension: "demo", kind: "Board" };
     const parked: WsMessage = {
       type: "event",
-      event: { id: 20, run_id: "r1", ts: "2026-11-08T10:00:00Z", kind: "run_interrupted", payload: { reason: "it stopped" } },
+      event: { id: 20, run_id: "r1", ts: "2026-11-08T10:00:00Z", kind: "run_interrupted", node_id: null, iter: null, payload: { reason: "it stopped" } },
     };
     await handleWaitingAlert(parked, sources([entry({ session })]), vi.fn());
     const fetchRun = vi.fn(async () => ({ run_id: "r1", session }) as unknown as RunState);

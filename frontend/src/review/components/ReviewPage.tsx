@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
-import type { RunState } from "../../shared/generated/RunState";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import "@git-diff-view/react/styles/diff-view.css";
 import { filePath } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
@@ -7,6 +6,7 @@ import { sendDisabledReason as sendReasonOf } from "../model/commentStatus";
 import type { ReviewScope } from "../model/drafts";
 import { isMultiRepo, repoName } from "../model/repos";
 import { treeOrder } from "../model/fileTree";
+import { useReviewBoxes } from "../store/useReviewBoxes";
 import { useReviewCommentState } from "../store/useReviewCommentState";
 import { useReviewDiff } from "../store/useReviewDiff";
 import { useReviewEntries } from "../store/useReviewEntries";
@@ -21,11 +21,9 @@ import { useReviewRun } from "../store/useReviewRun";
 import { useReviewViewed } from "../store/useReviewViewed";
 import ReviewBanners from "./ReviewBanners";
 import ReviewDiffBody from "./ReviewDiffBody";
+import ReviewExtensions from "./ReviewExtensions";
 import ReviewFileList from "./ReviewFileList";
 import ReviewTopBar from "./ReviewTopBar";
-import { useProjects, useRuns } from "../../app/useAppData";
-import ExtensionContextProvider from "../../shared/extensions/ExtensionContextProvider";
-import Toaster from "../../shared/ui/Toaster";
 
 /**
  * The **Review page** (#749, ADR-0067; CONTEXT.md § "Relecture de diff"): a
@@ -74,7 +72,8 @@ import Toaster from "../../shared/ui/Toaster";
  * (`useReviewRun`), the diff and its re-map (`useReviewDiff`), the Run's live
  * events (`useReviewLive`), the layout (`useReviewLayout`), the comments'
  * state, list and gestures (`useReviewCommentState`, `useReviewEntries`,
- * `useReviewGestures`).
+ * `useReviewGestures`), the boxes being typed in, which outlive any reload of
+ * the diff (`useReviewBoxes`, CORE-725).
  *
  * Several repositories (CORE-384): a Run that writes in writable secondaries
  * is reviewed one repository at a time — a selector before the refs
@@ -93,6 +92,12 @@ export default function ReviewPage({ runId }: Props) {
   /** The pair on display, in its repository: where the comments and drafts live. */
   const scope = useMemo<ReviewScope>(() => ({ from: pair.from, to: pair.to, repo }), [pair.from, pair.to, repo]);
   const multiRepo = isMultiRepo(repos);
+  const c = useReviewCommentState(runId);
+  const { showToast } = c;
+  const onReloadFailed = useCallback(
+    (why: string) => showToast(`Reload failed — ${why}. The diff on screen has not changed.`, true),
+    [showToast],
+  );
   const d = useReviewDiff({
     runId,
     run,
@@ -103,6 +108,7 @@ export default function ReviewPage({ runId }: Props) {
     reloadTick: r.reloadTick,
     refsSettled: r.refsSettled,
     repo,
+    onReloadFailed,
   });
   const { setTipMoved } = d;
   const onTipMoved = useCallback(() => setTipMoved(true), [setTipMoved]);
@@ -136,6 +142,8 @@ export default function ReviewPage({ runId }: Props) {
     toggleFile,
     collapseAll,
     resetForPair,
+    unfoldDefault,
+    keepInView,
     scrollTop,
     currentIdx,
     registerEl,
@@ -150,10 +158,14 @@ export default function ReviewPage({ runId }: Props) {
     hasDirs,
   } = layout;
   useReviewFileLanding(files, landOnFile);
+  const { isArchived, beforeShowRef } = d;
+  const boxes = useReviewBoxes({ runId, scope, shown, files, isArchived, state: c, unfoldDefault, beforeShowRef, keepInView });
+  const { closeAll: closeBoxes } = boxes;
   const { choosePair, chooseRepo } = r;
   const { setNodeDelivered } = live;
   const setPair = useCallback(
     (next: RefPair) => {
+      if (next.from !== pair.from || next.to !== pair.to) closeBoxes();
       choosePair(next);
       resetForPair();
       setNodeDelivered(null);
@@ -161,11 +173,12 @@ export default function ReviewPage({ runId }: Props) {
     },
     // `resetForPair` / `scrollTop` only touch setters and a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [choosePair, setNodeDelivered],
+    [choosePair, setNodeDelivered, closeBoxes, pair.from, pair.to],
   );
   /** CORE-384: another repository — its default pair, or `nextPair` to follow a comment there. */
   const setRepo = useCallback(
     (next: string | null, nextPair?: RefPair) => {
+      if (next !== repo || nextPair) closeBoxes();
       chooseRepo(next, nextPair);
       resetForPair();
       setNodeDelivered(null);
@@ -173,12 +186,11 @@ export default function ReviewPage({ runId }: Props) {
     },
     // `resetForPair` / `scrollTop` only touch setters and a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chooseRepo, setNodeDelivered],
+    [chooseRepo, setNodeDelivered, closeBoxes, repo],
   );
 
   const { follow, jumpToDraft, otherRepoOf } = useReviewFollow({ repo, pair, repos, shown, jumpTo, setRepo, setPair });
 
-  const c = useReviewCommentState(runId);
   const pathOrder = useMemo(() => files.map(filePath), [files]);
   const { pathOrderRef } = d;
   useEffect(() => {
@@ -202,8 +214,8 @@ export default function ReviewPage({ runId }: Props) {
     runId,
     runRef: r.runRef,
     refreshRun: r.refreshRun,
-    pair: scope,
     state: c,
+    boxes,
     entries,
     flashing: live.flashing,
     sendDisabledReason,
@@ -223,10 +235,14 @@ export default function ReviewPage({ runId }: Props) {
   useReviewKeyboard(layout, jumpComment, () => {
     const current = files[currentIdx];
     if (current) toggleViewed(filePath(current));
-  });
+  }, boxes.quietUntil);
 
+  // A reload that fails leaves the diff on screen, and what the banner said of it.
+  const [deliveredBefore, setDeliveredBefore] = useState(live.nodeDelivered);
+  const nodeDelivered = live.nodeDelivered ?? (d.reloadFailed ? deliveredBefore : null);
   const reload = () => {
-    setTipMoved(false);
+    if (d.reloading) return;
+    setDeliveredBefore(nodeDelivered);
     setNodeDelivered(null);
     r.reload();
   };
@@ -255,7 +271,7 @@ export default function ReviewPage({ runId }: Props) {
         pair={pair}
         setPair={setPair}
         defaults={defaults}
-        isArchived={d.isArchived}
+        isArchived={isArchived}
         remapNote={d.remapNote}
         anyOutdated={entries.anyOutdated}
         showOutdated={c.showOutdated}
@@ -325,10 +341,11 @@ export default function ReviewPage({ runId }: Props) {
             pair={pair}
             setPair={setPair}
             defaults={defaults}
-            isArchived={d.isArchived}
+            isArchived={isArchived}
             tipMoved={d.tipMoved}
-            nodeDelivered={live.nodeDelivered}
+            nodeDelivered={nodeDelivered}
             reload={reload}
+            reloading={d.reloading}
             sendDisabledReason={sendDisabledReason}
             notice={r.notice}
             setNotice={r.setNotice}
@@ -336,7 +353,7 @@ export default function ReviewPage({ runId }: Props) {
           <ReviewDiffBody
             runId={runId}
             pair={scope}
-            isArchived={d.isArchived}
+            isArchived={isArchived}
             sameRef={d.sameRef}
             current={shown}
             reload={reload}
@@ -373,28 +390,5 @@ export default function ReviewPage({ runId }: Props) {
       )}
     </div>
     </ReviewExtensions>
-  );
-}
-
-/**
- * What the extensions' actions of the Review page (#30) need around them: the
- * page's Run as the selected Run, with its Projet (the Runs list's rule, hence
- * the Runs and the Projets), the tooltips of their buttons and the toasts of
- * their commands.
- */
-function ReviewExtensions({ run, children }: { run: RunState | null; children: ReactNode }) {
-  const { runs, refresh: refreshRuns } = useRuns();
-  const { projects, refresh: refreshProjects } = useProjects();
-  useEffect(() => {
-    void refreshRuns();
-    void refreshProjects();
-  }, [refreshRuns, refreshProjects]);
-  return (
-    <>
-      <ExtensionContextProvider selectedRun={run} runs={runs} projects={projects}>
-        {children}
-        <Toaster />
-      </ExtensionContextProvider>
-    </>
   );
 }

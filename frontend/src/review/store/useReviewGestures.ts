@@ -2,13 +2,13 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
 import type { RunState } from "../../shared/generated/RunState";
-import type { RefPair } from "../../run/model/runRefs";
 import { reopenReviewComment, resendReviewComments, resolveReviewComment, sendReviewComments } from "../api/comments";
-import { authorLabel, lostCommentIds, plural } from "../model/commentStatus";
+import { authorLabel, isFolded, lostCommentIds, plural } from "../model/commentStatus";
 import { addDraft, dropSent, removeDrafts, toSendInputs, updateDraft, wipKey, writeWip } from "../model/drafts";
 import type { Anchor, ReviewDraft } from "../model/drafts";
 import { markSeen as markSeenIn, readSeen, unreadReplies, writeSeen } from "../model/seen";
 import type { ReviewCommentsApi } from "../model/commentsApi";
+import type { ReviewBoxes } from "./useReviewBoxes";
 import type { ReviewCommentState } from "./useReviewCommentState";
 import type { ReviewEntries } from "./useReviewEntries";
 import type { ReviewRefusals } from "./useReviewRefusals";
@@ -18,8 +18,8 @@ interface Args {
   runId: string;
   runRef: MutableRefObject<RunState | null>;
   refreshRun: () => Promise<void>;
-  pair: RefPair;
   state: ReviewCommentState;
+  boxes: ReviewBoxes;
   entries: ReviewEntries;
   flashing: ReadonlySet<string>;
   sendDisabledReason: string | null;
@@ -43,8 +43,8 @@ export function useReviewGestures({
   runId,
   runRef,
   refreshRun,
-  pair,
   state,
+  boxes,
   entries,
   flashing,
   sendDisabledReason,
@@ -56,9 +56,10 @@ export function useReviewGestures({
   const sendRefused = refusals?.send;
   const resolveOf = refusals?.resolveOf;
   const reopenOf = refusals?.reopenOf;
-  const { changeDrafts, typedText, noteTyped, showToast, deciding, setDeciding, setSeen, seen } = state;
+  const { changeDrafts, showToast, deciding, setDeciding, setSeen, seen } = state;
   const { cycleEntries, unreadComments, pairLabel, writtenOnLabel } = entries;
-  const { commentCursor, setCommentCursor, setEditingKey, setSendingKeys, setStartingManager } = state;
+  const { commentCursor, setCommentCursor, setSendingKeys, setStartingManager, folds, toggleFold } = state;
+  const { memory, newBoxes, openNew, openDraft, closeBox } = boxes;
 
   const jumpComment = useCallback(
     (dir: 1 | -1) => {
@@ -123,19 +124,21 @@ export function useReviewGestures({
   );
 
   /**
-   * The text on screen becomes the text of its draft, when that draft is among
-   * `keys` (CORE-703); an emptied editor changes nothing. Returns the drafts.
+   * The text typed becomes the text of its draft, for the drafts among `keys`
+   * (CORE-703); an emptied editor changes nothing. Returns the drafts.
    */
   const takeTyped = useCallback(
     (keys: string[]): ReviewDraft[] => {
-      const typed = typedText.current;
-      const taken = typed && keys.includes(typed.key) && typed.text.trim() ? typed : null;
-      const drafts = changeDrafts((d) => (taken ? updateDraft(d, taken.key, taken.text) : d));
-      const draft = drafts.find((d) => d.key === taken?.key);
-      if (draft) writeWip(wipKey(runId, draft, draft), "");
+      let drafts = changeDrafts((d) => d);
+      for (const draft of drafts.filter((d) => keys.includes(d.key))) {
+        const text = memory.get(draft.key)?.text;
+        if (!text?.trim() || text === draft.text) continue;
+        drafts = changeDrafts((d) => updateDraft(d, draft.key, text));
+        writeWip(wipKey(runId, draft, draft), "");
+      }
       return drafts;
     },
-    [typedText, changeDrafts, runId],
+    [memory, changeDrafts, runId],
   );
 
   /** The sendings under way, each with the drafts as they left. */
@@ -151,7 +154,8 @@ export function useReviewGestures({
   /**
    * Send the drafts `keys`, with the text on screen for the one being edited
    * (CORE-703). A draft leaves only once its own text was sent: what is saved,
-   * changed or deleted before the answer keeps its new state.
+   * changed or deleted before the answer keeps its new state. An edit hidden in
+   * a folded file is not on screen: the saved text goes, the edit stays a draft.
    */
   const send = useCallback(
     async (keys: string[]) => {
@@ -160,12 +164,12 @@ export function useReviewGestures({
         showToast(why, true);
         return;
       }
-      const drafts = takeTyped(keys);
+      const onScreen = keys.filter(memory.isShown);
+      const drafts = takeTyped(onScreen);
       // An emptied editor has nothing to send: it stays open, its draft stays as saved.
-      const typed = typedText.current;
-      const emptied = typed && !typed.text.trim() ? typed.key : null;
-      const asked = drafts.filter((d) => keys.includes(d.key) && d.key !== emptied);
-      setEditingKey((k) => (asked.some((d) => d.key === k) ? null : k));
+      const emptied = onScreen.filter((key) => !memory.get(key)?.text.trim());
+      const asked = drafts.filter((d) => keys.includes(d.key) && !emptied.includes(d.key));
+      for (const d of asked) if (onScreen.includes(d.key)) closeBox(d.key);
       // Already on its way with this very text: its answer is awaited, not sent twice.
       const targets = dropSent(asked, batches.current.flat());
       if (targets.length === 0) return;
@@ -175,10 +179,10 @@ export function useReviewGestures({
       if (mustStart) showToast("Manager not running — starting it before sending…");
       try {
         const res = await sendReviewComments(runId, toSendInputs(targets));
-        // Reopened meanwhile, with a text not saved yet: the sent card is about to take its place.
+        // Reopened meanwhile or hidden, with a text not saved yet: the sent card is about to take its place.
         takeTyped(targets.map((d) => d.key));
         const left = changeDrafts((d) => dropSent(d, targets));
-        setEditingKey((k) => (left.some((d) => d.key === k) ? k : null));
+        for (const t of targets) if (!left.some((d) => d.key === t.key)) closeBox(t.key);
         await refreshRun();
         showToast(
           `${plural(res.sent.length, "comment")} sent as one message${res.manager_started ? " — manager started" : ""}. Open the Manager tab to see it; replies show up inline.`,
@@ -192,7 +196,7 @@ export function useReviewGestures({
         setStartingManager(false);
       }
     },
-    [runId, runRef, sendDisabledReason, sendRefused, showToast, takeTyped, typedText, changeDrafts, setBatches, refreshRun, setEditingKey, setStartingManager],
+    [runId, runRef, sendDisabledReason, sendRefused, showToast, takeTyped, memory, closeBox, changeDrafts, setBatches, refreshRun, setStartingManager],
   );
 
   // CORE-239: « Send again » hands every comment the manager left unanswered to a new one.
@@ -239,27 +243,33 @@ export function useReviewGestures({
       pairLabel,
       sendDisabledReason,
       sendRefused,
-      saveNew: (anchor, text) => {
-        changeDrafts((d) => addDraft(d, anchor, pair, text));
+      newBoxes,
+      memory,
+      openNew,
+      closeBox,
+      saveNew: (box, text) => {
+        changeDrafts((d) => addDraft(d, box.anchor, box.scope, text));
+        closeBox(box.id);
         showToast("Draft saved — kept in this browser until you send it.");
       },
-      sendNew: (anchor, text) => {
-        const next = changeDrafts((d) => addDraft(d, anchor, pair, text));
+      sendNew: (box, text) => {
+        const next = changeDrafts((d) => addDraft(d, box.anchor, box.scope, text));
+        closeBox(box.id);
         void send([next[next.length - 1].key]);
       },
-      editDraft: (key) => setEditingKey(key),
+      editDraft: openDraft,
       updateDraft: (key, text) => {
         changeDrafts((d) => updateDraft(d, key, text));
-        setEditingKey(null);
+        closeBox(key);
       },
-      cancelEdit: () => setEditingKey(null),
       deleteDraft: (key) => {
         changeDrafts((d) => removeDrafts(d, [key]));
-        setEditingKey((k) => (k === key ? null : k));
+        closeBox(key);
         showToast("Draft deleted.");
       },
       sendDraft: (key) => void send([key]),
-      noteTyped,
+      folded: (c, outdated) => isFolded(folds.get(c.id), c, outdated),
+      toggleFold,
       sentLineClicked: () =>
         showToast("This line already has a sent comment. The agent's replies show up under it; add a new comment on another line.", true),
       resolve: (c) => void decide(c, "resolve"),
@@ -284,9 +294,14 @@ export function useReviewGestures({
       sendRefused,
       resolveOf,
       reopenOf,
-      pair,
       changeDrafts,
-      noteTyped,
+      newBoxes,
+      memory,
+      openNew,
+      openDraft,
+      closeBox,
+      folds,
+      toggleFold,
       showToast,
       send,
       decide,
@@ -297,7 +312,6 @@ export function useReviewGestures({
       showResolved,
       showOutdated,
       writtenOnLabel,
-      setEditingKey,
       delivery,
     ],
   );

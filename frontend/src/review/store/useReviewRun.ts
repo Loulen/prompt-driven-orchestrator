@@ -73,7 +73,8 @@ export function useReviewRun(runId: string) {
         if (sigAtLoad.current === null) sigAtLoad.current = deliverySignature(r.nodes);
       })
       .catch((e: unknown) => {
-        if (!stale) setRunError(e instanceof Error ? e.message : String(e));
+        // A reload that fails leaves the Run on screen (CORE-725): its diff says why.
+        if (!stale && runRef.current === null) setRunError(e instanceof Error ? e.message : String(e));
       });
     return () => {
       stale = true;
@@ -217,7 +218,11 @@ export function useReviewRun(runId: string) {
     notice,
     setNotice,
     reloadTick,
-    reload: () => setReloadTick((t) => t + 1),
+    reload: () => {
+      setReloadTick((t) => t + 1);
+      // The diff waits for the refs: the pair on display may be gone since.
+      if (hasRepo) setRefsSettled(false);
+    },
     sigAtLoad,
   };
 }

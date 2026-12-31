@@ -11,6 +11,7 @@ import type { CompletionRenderProps, ReviewComposerContext } from "../../shared/
 import { hostReactMajor } from "../../shared/extensions/shared";
 import { resetExtensions, setBundleLoader, useExtensionsStore, type BundleModule } from "../../shared/extensions/store";
 import { resetActorsForTests } from "../../shared/actors/store";
+import { createBoxMemory } from "../model/openBoxes";
 import CommentEditor from "./CommentEditor";
 import ReviewMarkdown from "./ReviewMarkdown";
 
@@ -82,6 +83,8 @@ function editor() {
     <CommentEditor
       anchor={ANCHOR}
       pair={PAIR}
+      boxId="box-test"
+      memory={createBoxMemory()}
       wipKey="wip-test"
       sendDisabledReason={null}
       onSave={onSave}

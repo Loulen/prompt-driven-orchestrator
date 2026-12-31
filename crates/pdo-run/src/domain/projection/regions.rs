@@ -70,6 +70,7 @@ pub(super) fn apply_switch_event(state: &mut RunState, event: &Event) {
                     completion_released: false,
                     waited_ms: 0,
                     open_wait_since: None,
+                    awaiting: None,
                 },
             );
         }

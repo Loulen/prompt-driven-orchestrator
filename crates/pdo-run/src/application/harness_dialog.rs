@@ -198,8 +198,7 @@ impl DialogWatch {
 /// sweep on the Tentative `key` of `run`: a node that runs, or waits on
 /// something else, is watched again; one waiting on its harness's dialog is
 /// adopted, its lift is seen.
-/// The latest lap only, read on its own row: the node may read `interrupted`
-/// for another item of its collection.
+/// Read on its own lap: its node may speak for another item of its collection.
 pub(crate) fn rewatch(
     watch: &DialogWatch,
     events: &[Event],
@@ -212,12 +211,8 @@ pub(crate) fn rewatch(
     let Some(node) = run.nodes.get(&key.node_id) else {
         return;
     };
-    if node.iter != key.iter {
-        return;
-    }
     let on_a_dialog = node
-        .awaiting
-        .as_ref()
+        .lap_awaiting(key.iter)
         .is_some_and(|a| a.cause == AWAITING_CAUSE_HARNESS_DIALOG);
     match node.lap_status(key.iter) {
         Some(NodeStatus::AwaitingUser) if on_a_dialog => watch.adopt(key, session, harness),

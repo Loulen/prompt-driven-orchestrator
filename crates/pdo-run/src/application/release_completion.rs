@@ -108,10 +108,9 @@ pub async fn release_node_completion(
 
     // The agent already ran `pdo complete`, was refused, and went idle on the
     // wait the daemon declared for it: nothing else would wake it.
-    let agent_refused_before = node.iter == iter
-        && node.awaiting.as_ref().is_some_and(|awaiting| {
-            awaiting.cause == crate::domain::state::AWAITING_CAUSE_COMPLETION_NOT_RELEASED
-        });
+    let agent_refused_before = node.lap_awaiting(iter).is_some_and(|awaiting| {
+        awaiting.cause == crate::domain::state::AWAITING_CAUSE_COMPLETION_NOT_RELEASED
+    });
 
     let event = event::Event {
         id: None,

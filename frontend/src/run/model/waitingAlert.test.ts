@@ -212,6 +212,19 @@ describe("createWaitMemory: a refresh is no transition", () => {
     expect(waits.refreshes(turnEnd)).toBe(false);
   });
 
+  it("the items of a collection wait side by side: one lift closes one wait (CORE-676)", () => {
+    const waits = createWaitMemory();
+    const asks = (iter: number) => event("node_awaiting_user", { cause: "declared", message: `Item ${iter}?` }, "ask", iter);
+    for (const iter of [1, 2, 3]) expect(waits.refreshes(asks(iter))).toBe(false);
+    waits.refreshes(event("node_completed", null, "ask", 3));
+    waits.refreshes(event("node_invalidated", { lap: 2 }, "ask", null));
+    expect(waits.refreshes(asks(1))).toBe(true);
+    expect(waits.refreshes(asks(2))).toBe(false);
+    // Without an item, the whole node is reset.
+    waits.refreshes(event("node_invalidated", null, "ask", null));
+    expect(waits.refreshes(asks(1))).toBe(false);
+  });
+
   it("ignores what is no human wait", () => {
     const waits = createWaitMemory();
     const pending = event("node_awaiting_user", { reason: "children_pending" });

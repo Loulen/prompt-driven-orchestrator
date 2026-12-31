@@ -33,6 +33,7 @@ fn running(awaiting: Option<AwaitingMarker>) -> WaitFacts {
                 iter: 1,
                 holds_session: true,
                 interactive: false,
+                wait: None,
             }],
         }),
     }

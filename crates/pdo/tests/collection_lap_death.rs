@@ -51,18 +51,18 @@ fn two_and_solo(repo: &std::path::Path) -> anyhow::Result<()> {
     two(repo)
 }
 
-fn three(repo: &std::path::Path) -> anyhow::Result<()> {
+pub(crate) fn three(repo: &std::path::Path) -> anyhow::Result<()> {
     seed(repo, "alpha, beta, gamma")
 }
 
 /// A Run whose `item` works on `items` topics at once.
-struct Fanout {
-    daemon: TestDaemon,
-    run_id: String,
+pub(crate) struct Fanout {
+    pub(crate) daemon: TestDaemon,
+    pub(crate) run_id: String,
 }
 
 impl Fanout {
-    async fn of(daemon: TestDaemon, items: i64) -> Self {
+    pub(crate) async fn of(daemon: TestDaemon, items: i64) -> Self {
         let run_id = flow::create_run(&daemon, "fanout").await;
         let fanout = Self { daemon, run_id };
         for iter in 1..=items {
@@ -76,12 +76,12 @@ impl Fanout {
         Self::of(TestDaemon::spawn(two).await.unwrap(), 2).await
     }
 
-    async fn three() -> Self {
+    pub(crate) async fn three() -> Self {
         ensure_pdo_on_path();
         Self::of(TestDaemon::spawn(three).await.unwrap(), 3).await
     }
 
-    async fn run(&self) -> serde_json::Value {
+    pub(crate) async fn run(&self) -> serde_json::Value {
         self.daemon
             .get_json(&format!("/runs/{}", self.run_id))
             .await
@@ -114,7 +114,7 @@ impl Fanout {
     }
 
     /// Kill the session of lap `iter` under the daemon.
-    fn kill(&self, iter: i64) {
+    pub(crate) fn kill(&self, iter: i64) {
         let session = flow::session_name(&self.run_id, "item", iter);
         let killed = std::process::Command::new("tmux")
             .args(["-L", &self.daemon.tmux_socket(), "kill-session", "-t"])
@@ -124,12 +124,12 @@ impl Fanout {
         assert!(killed.success(), "kill-session {session}");
     }
 
-    async fn sweep(&self) {
+    pub(crate) async fn sweep(&self) {
         self.daemon.run_stale_detection_tick().await;
     }
 
     /// Lap `iter` ends its work, as `pdo complete` does.
-    async fn finish(&self, iter: i64) {
+    pub(crate) async fn finish(&self, iter: i64) {
         flow::write_out_artifact_at(&self.daemon, &self.run_id, "item", iter);
         let (status, body) = flow::post_json(
             &self.daemon,
@@ -144,7 +144,7 @@ impl Fanout {
         .await;
     }
 
-    async fn command(&self, command: serde_json::Value) -> serde_json::Value {
+    pub(crate) async fn command(&self, command: serde_json::Value) -> serde_json::Value {
         let path = format!("/runs/{}/commands", self.run_id);
         let (status, body) = flow::post_json(&self.daemon, &path, command.clone()).await;
         assert_eq!(status, 200, "{command}: {body}");
@@ -175,14 +175,14 @@ impl Fanout {
         assert_eq!(laps(&run), expected, "{run:#}");
     }
 
-    async fn assert_completes(&self) {
+    pub(crate) async fn assert_completes(&self) {
         let run = wait_run_status(&self.daemon, &self.run_id, "completed").await;
         assert_eq!(run["nodes"]["item"]["status"], "completed", "{run:#}");
     }
 }
 
 /// Each lap of `item`, with its status.
-fn laps(run: &serde_json::Value) -> Vec<(i64, String)> {
+pub(crate) fn laps(run: &serde_json::Value) -> Vec<(i64, String)> {
     let laps = run["nodes"]["item"]["iterations"].as_array();
     laps.into_iter()
         .flatten()

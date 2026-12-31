@@ -7,7 +7,7 @@ use pdo_session::domain::declared_wait::{
 };
 use pdo_session::domain::proposed_answers::ProposedAnswers;
 
-use crate::domain::state::{NodeStatus, RunState};
+use crate::domain::state::{AwaitingInfo, NodeStatus, RunState};
 
 /// The facts of `node_id` in `run`, as the session context reads them.
 pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
@@ -21,14 +21,7 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
         node: run.nodes.get(node_id).map(|node| NodeWaitFacts {
             iter: node.iter,
             awaiting: node.status == NodeStatus::AwaitingUser,
-            marker: node.awaiting.as_ref().map(|a| AwaitingMarker {
-                cause: a.cause.clone(),
-                message: a.message.clone(),
-                proposed: ProposedAnswers {
-                    options: a.options.clone(),
-                    multi: a.multi,
-                },
-            }),
+            marker: node.awaiting.as_ref().map(marker),
             iterations: node
                 .iterations
                 .iter()
@@ -39,9 +32,21 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
                     // (CORE-527): nobody takes the hand on it.
                     holds_session: node.lap_is_at_work(a.iter),
                     interactive: a.interactive,
+                    wait: node.lap_awaiting(a.iter).map(marker),
                 })
                 .collect(),
         }),
+    }
+}
+
+fn marker(wait: &AwaitingInfo) -> AwaitingMarker {
+    AwaitingMarker {
+        cause: wait.cause.clone(),
+        message: wait.message.clone(),
+        proposed: ProposedAnswers {
+            options: wait.options.clone(),
+            multi: wait.multi,
+        },
     }
 }
 

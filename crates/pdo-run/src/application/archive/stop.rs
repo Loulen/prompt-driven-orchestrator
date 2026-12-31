@@ -24,9 +24,16 @@ pub async fn stop_and_archive(state: &Runs, run_state: &RunState) -> Result<(), 
     let run_id = run_state.run_id.as_str();
     let runner = state.runner();
     for node in run_state.nodes.values() {
-        let session_name =
-            pdo_session::domain::names::node_session_name(run_id, &node.node_id, node.iter);
-        runner.kill_session(&session_name);
+        // The items of a collection hold a session each.
+        let mut laps: Vec<i64> = node.laps_at_work().iter().map(|lap| lap.iter).collect();
+        if !laps.contains(&node.iter) {
+            laps.push(node.iter);
+        }
+        for iter in laps {
+            let session_name =
+                pdo_session::domain::names::node_session_name(run_id, &node.node_id, iter);
+            runner.kill_session(&session_name);
+        }
     }
     runner.kill_session(&pdo_session::domain::names::manager_session_name(run_id));
     // Its Tentatives never come back: both ends of the link forget them.

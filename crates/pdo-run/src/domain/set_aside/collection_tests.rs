@@ -70,3 +70,47 @@ fn an_item_waiting_behind_a_completed_one_sets_its_node_aside() {
     log.push(aside);
     assert!(project(&log).unwrap().nodes["item"].set_aside);
 }
+
+/// CORE-676: its node reads `awaiting_user` for the item that asks; the sibling
+/// at work keeps the Run's place, whichever of them asked.
+#[test]
+fn an_item_waiting_beside_one_at_work_is_not_set_aside() {
+    for (asks, works) in [(1, 2), (2, 1)] {
+        let r = project(&collection(&[
+            (EventKind::NodeStarted, 1),
+            (EventKind::NodeStarted, 2),
+            (EventKind::NodeAwaitingUser, asks),
+        ]))
+        .unwrap();
+        assert_eq!(r.nodes["item"].status, NodeStatus::AwaitingUser);
+        let refused = check(&r, true, &live(&r, true)).unwrap_err();
+        assert_eq!(refused.code, SET_ASIDE_NODE_WORKING);
+        let cut = check_with(&r, true, &live(&r, true), Asking::DrainCutting).unwrap();
+        let cut: Vec<_> = cut.iter().filter(|n| n.cut).map(|n| n.iter).collect();
+        assert_eq!(cut, [works]);
+    }
+}
+
+/// The items come back one by one: their node is set aside until none waits.
+#[test]
+fn a_node_stays_set_aside_until_its_last_item_left_its_wait() {
+    let mut log = collection(&[
+        (EventKind::NodeStarted, 1),
+        (EventKind::NodeStarted, 2),
+        (EventKind::NodeAwaitingUser, 1),
+        (EventKind::NodeAwaitingUser, 2),
+    ]);
+    let laps = serde_json::json!([
+        { "node_id": "item", "iter": 1 }, { "node_id": "item", "iter": 2 },
+    ]);
+    let mut aside = event(EventKind::RunSetAside, serde_json::json!({ "nodes": laps }));
+    (aside.node_id, aside.iter) = (None, None);
+    log.push(aside);
+    for (iter, still_aside) in [(1, true), (2, false)] {
+        let mut stopped = event(EventKind::NodeStopped, serde_json::json!({}));
+        (stopped.node_id, stopped.iter) = (Some("item".into()), Some(iter));
+        log.push(stopped);
+        let node = &project(&log).unwrap().nodes["item"];
+        assert_eq!(node.set_aside, still_aside, "item {iter} stopped");
+    }
+}

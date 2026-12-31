@@ -35,6 +35,7 @@ fn facts() -> WaitFacts {
                 iter: 1,
                 holds_session: true,
                 interactive: true,
+                wait: None,
             }],
         }),
     }

@@ -195,7 +195,7 @@ impl DeclareWait {
         name: &str,
     ) -> Result<DeclareOutcome, WaitRefusal> {
         self.declare_with(run_id, node_id, iter, |node| {
-            plan_secret_request(node, name)
+            plan_secret_request(node, iter, name)
         })
         .await
     }
@@ -309,7 +309,7 @@ impl DeclareWait {
         proposed: &ProposedAnswers,
     ) -> Result<DeclareOutcome, WaitRefusal> {
         self.declare_with(run_id, node_id, iter, |node| {
-            plan_declaration(node, cause, message, proposed)
+            plan_declaration(node, iter, cause, message, proposed)
         })
         .await
     }

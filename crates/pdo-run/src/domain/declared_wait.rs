@@ -67,6 +67,9 @@ pub fn declared_again(wait: &AwaitingInfo) -> Value {
         multi,
         dialog,
         secret,
+        // Which item of a collection asks is read off the items.
+        item: _,
+        others_waiting: _,
     } = wait;
     let mut payload = json!({ "cause": cause });
     if let Some(message) = message {

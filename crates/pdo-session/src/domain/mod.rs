@@ -17,3 +17,4 @@ pub mod shared_terminal;
 pub mod support;
 pub mod support_idle;
 pub mod support_sources;
+pub mod wait_facts;

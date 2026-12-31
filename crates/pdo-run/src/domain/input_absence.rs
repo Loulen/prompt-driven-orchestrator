@@ -267,6 +267,7 @@ loops:
                     completion_released: false,
                     waited_ms: 0,
                     open_wait_since: None,
+                    awaiting: None,
                 })
                 .collect(),
             frontmatter_retries: 0,

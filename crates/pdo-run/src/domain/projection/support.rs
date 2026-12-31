@@ -37,6 +37,8 @@ pub(super) fn upsert_iteration(iterations: &mut Vec<IterationInfo>, new: Iterati
         existing.status = new.status;
         existing.interactive = new.interactive;
         existing.completion_released = new.completion_released;
+        // A fresh agent knows no wait.
+        existing.awaiting = new.awaiting;
         if new.started_at.is_some() {
             existing.started_at = new.started_at;
         }
@@ -59,5 +61,6 @@ pub(super) fn settled_row(iter: i64, status: NodeStatus, event: &Event) -> Itera
         completion_released: false,
         waited_ms: 0,
         open_wait_since: None,
+        awaiting: None,
     }
 }

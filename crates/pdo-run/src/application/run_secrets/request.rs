@@ -114,12 +114,20 @@ impl Runs {
         let (_, run) = load_projected(self, run_id)
             .await
             .map_err(RequestRefusal::Unread)?;
-        let iter = run.nodes.get(node_id).map_or(1, |node| node.iter);
-        let open = run.secrets.open_request(node_id, iter);
-        if !open.is_some_and(|request| request.name == name) {
+        let laps = run.nodes.get(node_id).map(|node| node.awaiting_laps());
+        let mut laps = laps.unwrap_or_default();
+        laps.retain(|iter| {
+            let open = run.secrets.open_request(node_id, *iter);
+            open.is_some_and(|request| request.name == name)
+        });
+        if laps.is_empty() {
             return Err(RequestRefusal::NotRequested);
         }
-        self.tell(actor, run_id, node_id, iter, name).await;
+        // The Run does not get it: every item of a collection that asked for it
+        // is told.
+        for iter in laps {
+            self.tell(actor, run_id, node_id, iter, name).await;
+        }
         Ok(())
     }
 
@@ -130,8 +138,10 @@ impl Runs {
             return;
         };
         for (node_id, node) in &run.nodes {
-            if awaits(node, node.iter, name) {
-                self.tell(actor, run_id, node_id, node.iter, name).await;
+            for iter in node.awaiting_laps() {
+                if awaits(node, iter, name) {
+                    self.tell(actor, run_id, node_id, iter, name).await;
+                }
             }
         }
     }

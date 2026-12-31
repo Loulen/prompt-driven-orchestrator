@@ -65,8 +65,8 @@ fn item_of(
             "node '{node_id}' runs once per item of a list, and it has no item to run again"
         ));
     }
-    let current = || run_state.nodes.get(node_id).map(|node| node.iter);
-    let item = iter.or_else(current).unwrap_or(total);
+    let latest = || run_state.nodes.get(node_id).map(|node| node.latest_lap());
+    let item = iter.or_else(latest).unwrap_or(total);
     if (1..=total).contains(&item) {
         return Ok(item);
     }

@@ -167,6 +167,7 @@ mod tests {
                 completion_released: false,
                 waited_ms: 0,
                 open_wait_since: None,
+                awaiting: None,
             })
             .to_vec();
         let mut run = RunState::new("r".into(), "p".into());

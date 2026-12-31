@@ -30,11 +30,27 @@ pub(super) fn follow_node(state: &mut RunState, event: &Event) {
     let Some(node) = state.nodes.get(node_id) else {
         return;
     };
+    // The event of an item of a collection says nothing of its siblings.
+    let of_event = match event.kind {
+        EventKind::NodeInvalidated => event.payload.as_ref().and_then(|p| p["lap"].as_i64()),
+        _ => event.iter,
+    };
+    let item = of_event.filter(|iter| state.is_open_item(node_id, *iter));
+    let current = item.unwrap_or(node.iter);
     // The secret it waits for now, if any.
-    let waits_for = node
-        .awaiting
-        .as_ref()
-        .filter(|_| node.status == NodeStatus::AwaitingUser)
+    let wait = match item {
+        Some(item) => {
+            let mut rows = node.iterations.iter();
+            let row = rows.find(|row| row.iter == item);
+            row.filter(|row| row.status == NodeStatus::AwaitingUser)
+                .and_then(|row| row.awaiting.as_ref())
+        }
+        None => node
+            .awaiting
+            .as_ref()
+            .filter(|_| node.status == NodeStatus::AwaitingUser),
+    };
+    let waits_for = wait
         .filter(|wait| wait.cause == AWAITING_CAUSE_SECRET_REQUESTED)
         .and_then(|wait| wait.secret.clone());
     // Its agent comes back to the same turn: resumed after a Mise de côté, or
@@ -47,10 +63,12 @@ pub(super) fn follow_node(state: &mut RunState, event: &Event) {
         EventKind::NodeInterrupted => true,
         _ => false,
     };
-    let current = node.iter;
     state.secrets.settle(event, outcome(event), |request| {
         let waits_on = comes_back || waits_for.as_deref() == Some(request.name.as_str());
-        request.node_id == node_id && !(request.iter == current && waits_on)
+        match request.iter == current {
+            true => request.node_id == node_id && !waits_on,
+            false => request.node_id == node_id && item.is_none(),
+        }
     });
     if event.kind != EventKind::NodeAwaitingUser {
         return;
@@ -195,6 +213,28 @@ mod tests {
             after(on(EventKind::NodeStarted, Some("b"), json!({}))),
             Open
         );
+    }
+
+    /// CORE-676: the items of a collection each request their own.
+    #[test]
+    fn the_requests_of_the_items_of_a_collection_are_their_own() {
+        let region = json!({ "region_id": "c", "total_items": 3, "entry": "a", "members": ["a"] });
+        let item = |iter: i64, event: Event| Event {
+            iter: Some(iter),
+            ..event
+        };
+        let mut events = vec![on(EventKind::CollectionStarted, None, region)];
+        events.extend((1..=3).map(|iter| item(iter, started("a"))));
+        events.push(item(1, requests("a", "ONE")));
+        events.push(item(2, requests("a", "TWO")));
+        events.push(item(3, on(EventKind::NodeCompleted, Some("a"), json!({}))));
+        assert_eq!(states(&run(events.clone())), [("ONE", Open), ("TWO", Open)]);
+        let run = |event: Event| run([events.clone(), vec![event]].concat());
+        let refused = run(item(2, resumed(SOURCE_SECRET_REFUSED)));
+        assert_eq!(states(&refused), [("ONE", Open), ("TWO", Refused)]);
+        let mut reset = on(EventKind::NodeInvalidated, Some("a"), json!({ "lap": 1 }));
+        reset.iter = None;
+        assert_eq!(states(&run(reset)), [("ONE", Unanswered), ("TWO", Open)]);
     }
 
     #[test]

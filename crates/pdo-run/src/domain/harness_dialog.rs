@@ -230,7 +230,8 @@ impl Sight {
 }
 
 /// The facts of the Tentative `key` in `run`, whose log is `events` and whose
-/// node runs on `harness`.
+/// node runs on `harness`. Read on its own lap: the items of a collection each
+/// wait on their own dialog.
 pub fn dialog_facts(
     events: &[Event],
     run: &RunState,
@@ -246,9 +247,7 @@ pub fn dialog_facts(
         .iter()
         .find(|i| i.iter == iter)
         .map(|i| &i.status);
-    if node.iter != iter
-        || crate::domain::attempt::current_attempt(events, node_id, iter) != key.attempt
-    {
+    if crate::domain::attempt::current_attempt(events, node_id, iter) != key.attempt {
         return DialogFacts::Gone;
     }
     match status {
@@ -256,7 +255,7 @@ pub fn dialog_facts(
             DialogFacts::Answered
         }
         Some(NodeStatus::Running) => DialogFacts::Running,
-        Some(NodeStatus::AwaitingUser) => match &node.awaiting {
+        Some(NodeStatus::AwaitingUser) => match node.lap_awaiting(iter) {
             Some(a) if a.cause == AWAITING_CAUSE_HARNESS_DIALOG => {
                 let id = a.dialog.as_ref().map_or("", |d| d.id.as_str());
                 DialogFacts::AwaitingDialog(pdo_harness::probes::dialog_moment(harness, id))

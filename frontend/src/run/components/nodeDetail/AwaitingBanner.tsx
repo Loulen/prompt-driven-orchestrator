@@ -3,6 +3,7 @@ import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
 import type { AwaitingInfo } from "../../../shared/generated/AwaitingInfo";
 import { useWaitingLabel } from "../../store/useWaitingLabel";
+import { othersWaitingLabel } from "../../model/nodeItem";
 
 /**
  * What to do to answer a wait in the terminal: the frozen-pane hint, the
@@ -42,6 +43,10 @@ const PAGELESS_CAUSES = new Set(["harness_dialog", "child_awaiting", "children_p
  *
  * CORE-628: a node that mounted a page offers its newest one (`pageAction`), except
  * when the wait is a harness's dialog or a child run's: the answer is not in the page.
+ *
+ * CORE-676: an item of a collection is named by its rank (« Item 2 asks »), with
+ * how many others wait. `elsewhere`, it is not the one on screen: the banner
+ * leads to it, where it is answered.
  */
 export default function AwaitingBanner({
   awaiting,
@@ -53,6 +58,8 @@ export default function AwaitingBanner({
   failedChildren = 0,
   failedChildId = null,
   pageAction = null,
+  onShowItem,
+  elsewhere = false,
 }: {
   awaiting: AwaitingInfo | null | undefined;
   /** A live PTY socket is open below: Enter can reach the agent. */
@@ -71,11 +78,18 @@ export default function AwaitingBanner({
   failedChildId?: string | null;
   /** « Open <page> », toward the newest page the node mounted. */
   pageAction?: React.ReactNode;
+  /** Puts the item that asks on screen (`elsewhere`). */
+  onShowItem?: () => void;
+  /** The item that asks is not the one on screen. */
+  elsewhere?: boolean;
 }) {
   const cause = awaiting?.cause ?? "declared";
   const waitingLabel = useWaitingLabel(awaiting?.since);
   let tone: "awaiting" | "running" | "failed" = "awaiting";
   let title: string;
+  const item = awaiting?.item ?? null;
+  // The title once it names the item, when the cause says it in its own words.
+  let named: string | null = null;
   let text: string | undefined;
   let quote = false;
   let wrapText = false;
@@ -141,11 +155,22 @@ export default function AwaitingBanner({
   } else {
     // `declared` — with or without a message.
     title = awaiting?.message ? "Question" : "Awaiting you";
+    if (item != null) named = awaiting?.message ? `Item ${item} asks` : `Item ${item} awaits you`;
     text = awaiting?.message ?? undefined;
     quote = true;
     hint = replyHint(terminalLive, terminalSpectating, "Reply in the terminal and press Enter to resume.");
   }
   if (pageAction && !PAGELESS_CAUSES.has(cause)) actions = <>{actions}{pageAction}</>;
+  if (item != null) title = named ?? `Item ${item} · ${title}`;
+  if (elsewhere) {
+    hint = `Show item ${item} to answer it.`;
+    actions = onShowItem && (
+      <Button size="sm" onClick={onShowItem} data-testid="awaiting-banner-show-item">
+        Show item {item}
+      </Button>
+    );
+  }
+  const others = othersWaitingLabel(awaiting?.others_waiting);
   return (
     <NodeBanner
       tone={tone}
@@ -153,12 +178,21 @@ export default function AwaitingBanner({
       text={text}
       quote={quote}
       wrapText={wrapText}
-      aside={waitingLabel && <span data-testid="awaiting-banner-since">{waitingLabel}</span>}
+      aside={
+        (others || waitingLabel) && (
+          <>
+            {others && <span data-testid="awaiting-banner-others">{others}</span>}
+            {others && waitingLabel && " · "}
+            {waitingLabel && <span data-testid="awaiting-banner-since">{waitingLabel}</span>}
+          </>
+        )
+      }
       actions={actions}
       testId="awaiting-banner"
-      tip={[title, text, hint].filter(Boolean).join(" · ")}
+      tip={[title, text, others, hint].filter(Boolean).join(" · ")}
       data={{
         "data-cause": cause,
+        "data-item": item ?? undefined,
         "data-failed-children": cause === "children_pending" && failedChildren > 0 ? failedChildren : undefined,
         "data-terminal-live": terminalLive,
         "data-terminal-spectating": terminalSpectating,

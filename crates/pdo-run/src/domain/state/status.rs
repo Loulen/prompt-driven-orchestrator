@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::AwaitingInfo;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
@@ -235,6 +237,13 @@ pub struct IterationInfo {
     /// when no declared wait is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_wait_since: Option<String>,
+    /// What an item of a collection waits for: its own wait, while its siblings
+    /// work or wait beside it (CORE-676). Present only on an item that reads
+    /// `AwaitingUser` in a collection still open; the node's own
+    /// [`NodeState::awaiting`](super::NodeState::awaiting) says it for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub awaiting: Option<AwaitingInfo>,
 }
 
 fn is_zero_ms(ms: &i64) -> bool {

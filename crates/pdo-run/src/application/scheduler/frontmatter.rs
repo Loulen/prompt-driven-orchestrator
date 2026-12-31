@@ -295,6 +295,7 @@ mod tests {
             completion_released: false,
             waited_ms: 0,
             open_wait_since: None,
+            awaiting: None,
         };
         let mut gen: state::NodeState = serde_json::from_value(serde_json::json!({
             "node_id": "gen", "status": "running", "iter": 3

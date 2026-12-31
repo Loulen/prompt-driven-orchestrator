@@ -48,6 +48,7 @@ fn facts(iter: i64, cause: Option<&str>) -> WaitFacts {
                     iter: i,
                     holds_session: i == iter,
                     interactive: true,
+                    wait: None,
                 })
                 .collect(),
         }),

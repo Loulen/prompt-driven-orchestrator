@@ -143,52 +143,9 @@ pub enum DeclareOutcome {
     Refreshed,
 }
 
-/// The wait a node currently shows, as the projection folded it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AwaitingMarker {
-    pub cause: String,
-    pub message: Option<String>,
-    /// The answers the wait proposes (CORE-367); empty for most waits.
-    pub proposed: ProposedAnswers,
-}
-
-/// One iteration of the node, as far as a wait cares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IterationFacts {
-    pub iter: i64,
-    /// `Running` or `AwaitingUser`: the iteration holds a session.
-    pub holds_session: bool,
-    /// The iteration runs `interactive: true`: a human talks to its agent.
-    pub interactive: bool,
-}
-
-/// A started node's facts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeWaitFacts {
-    /// Its latest iteration.
-    pub iter: i64,
-    /// Its status is `AwaitingUser`.
-    pub awaiting: bool,
-    /// The wait it shows, when the projection kept one.
-    pub marker: Option<AwaitingMarker>,
-    pub iterations: Vec<IterationFacts>,
-}
-
-/// What the Run's projection says about one node, for a wait.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaitFacts {
-    /// The Run is live (running, awaiting, paused).
-    pub run_live: bool,
-    /// The pipeline defines the node.
-    pub defined: bool,
-    /// The node is a `script` node.
-    pub is_script: bool,
-    /// `None` while the node never started.
-    pub node: Option<NodeWaitFacts>,
-}
-
 /// Whether `(node, iter)` may wait at all, before tmux is asked whether its
-/// session is really up.
+/// session is really up. Any iteration that holds one may: the items of a
+/// collection work side by side.
 pub fn check_target(facts: Option<&WaitFacts>, iter: i64) -> Result<(), WaitRefusal> {
     let Some(facts) = facts else {
         return Err(WaitRefusal::RunNotFound);
@@ -207,10 +164,8 @@ pub fn check_target(facts: Option<&WaitFacts>, iter: i64) -> Result<(), WaitRefu
     if facts.is_script {
         return Err(WaitRefusal::NodeIsScript);
     }
-    let Some(attempt) = node.iterations.iter().find(|a| a.iter == iter) else {
-        return Err(WaitRefusal::NodeSessionNotLive);
-    };
-    if !attempt.holds_session || iter != node.iter {
+    let mut attempts = node.iterations.iter();
+    if !attempts.any(|a| a.iter == iter && a.holds_session) {
         return Err(WaitRefusal::NodeSessionNotLive);
     }
     Ok(())
@@ -233,18 +188,19 @@ pub fn live_target(
     Ok(iter)
 }
 
-/// What a declaration writes: nothing (`None`, a no-op), or the
+/// What a declaration by iteration `iter` writes: nothing (`None`, a no-op), or the
 /// `NodeAwaitingUser` payload and whether it refreshes a wait already shown.
 /// The `proposed` answers (CORE-367) ride in the payload as `options` and
 /// `multi`, only when there are some.
 pub fn plan_declaration(
     node: &NodeWaitFacts,
+    iter: i64,
     cause: &str,
     message: Option<&str>,
     proposed: &ProposedAnswers,
 ) -> Option<(serde_json::Value, DeclareOutcome)> {
     // A question asked meanwhile leaves the masked field of the secret open.
-    if cause == CAUSE_DECLARED && awaits_secret(node) {
+    if cause == CAUSE_DECLARED && awaits_secret(node, iter) {
         return None;
     }
     // The cap is for the agent's `--message`; the daemon's own sentence on a
@@ -258,13 +214,11 @@ pub fn plan_declaration(
             }
         })
         .filter(|m| !m.is_empty());
-    if node.awaiting {
-        if let Some(current) = node.marker.as_ref() {
-            if current.cause == cause && current.message == message && &current.proposed == proposed
-            {
-                return None;
-            }
-        }
+    let (awaiting, shown) = node.wait_of(iter);
+    if shown.is_some_and(|current| {
+        current.cause == cause && current.message == message && &current.proposed == proposed
+    }) {
+        return None;
     }
     let mut payload = serde_json::json!({ "cause": cause });
     if let Some(m) = &message {
@@ -276,7 +230,7 @@ pub fn plan_declaration(
             payload["multi"] = serde_json::json!(true);
         }
     }
-    let outcome = if node.awaiting {
+    let outcome = if awaiting {
         DeclareOutcome::Refreshed
     } else {
         DeclareOutcome::Declared
@@ -301,7 +255,7 @@ pub fn plan_turn_end(
         .iterations
         .iter()
         .any(|attempt| attempt.iter == iter && attempt.interactive);
-    let outcome = match (node.awaiting, node.marker.as_ref()) {
+    let outcome = match node.wait_of(iter) {
         (false, _) => DeclareOutcome::Declared,
         (true, Some(marker)) if marker.cause == CAUSE_TURN_ENDED => DeclareOutcome::Refreshed,
         (true, _) => return None,
@@ -309,21 +263,19 @@ pub fn plan_turn_end(
     interactive.then(|| (serde_json::json!({ "cause": CAUSE_TURN_ENDED }), outcome))
 }
 
-/// Whether a keystroke may lift the wait `(node, iter)` shows: the node awaits
-/// on its latest iteration, on a declared, turn-end, refused-completion,
-/// harness-dialog or requested-secret cause (a marker with no cause counts as declared). Never a
-/// `children_pending` marker (the orchestrator gave its turn back, ADR-0064).
+/// Whether a keystroke may lift the wait `(node, iter)` shows: a declared,
+/// turn-end, refused-completion, harness-dialog or requested-secret cause.
+/// Never a `children_pending` marker (the orchestrator gave its turn back,
+/// ADR-0064).
 pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
-    if node.iter != iter || !node.awaiting {
-        return false;
-    }
-    node.marker.as_ref().is_none_or(|a| {
-        a.cause == CAUSE_DECLARED
-            || a.cause == CAUSE_TURN_ENDED
-            || a.cause == CAUSE_COMPLETION_NOT_RELEASED
-            || a.cause == CAUSE_HARNESS_DIALOG
-            || a.cause == CAUSE_SECRET_REQUESTED
-    })
+    let lifted = [
+        CAUSE_DECLARED,
+        CAUSE_TURN_ENDED,
+        CAUSE_COMPLETION_NOT_RELEASED,
+        CAUSE_HARNESS_DIALOG,
+        CAUSE_SECRET_REQUESTED,
+    ];
+    node.waits_for(iter, &lifted)
 }
 
 /// The `source` of the `NodeResumed` the harness's hook writes once the user
@@ -342,26 +294,15 @@ pub const SOURCE_AGENT_RESUMED: &str = "agent_resumed";
 /// agent left behind when it went back to work (CORE-496). A wait the agent
 /// declared keeps its question.
 pub fn lifted_by_background_work(node: &NodeWaitFacts, iter: i64) -> bool {
-    node.iter == iter
-        && node.awaiting
-        && node
-            .marker
-            .as_ref()
-            .is_some_and(|marker| marker.cause == CAUSE_TURN_ENDED)
+    node.waits_for(iter, &[CAUSE_TURN_ENDED])
 }
 
 /// Whether the answer to a native question may lift the wait `(node, iter)`
-/// shows: the node awaits on its latest iteration with the cause `declared`
-/// only (a marker with no cause counts as declared, as for [`liftable`]). Never
+/// shows: the cause `declared` only. Never
 /// a refused completion — only its release frees it (ADR-0068) — nor a
 /// `children_pending` marker.
 pub fn answer_liftable(node: &NodeWaitFacts, iter: i64) -> bool {
-    if node.iter != iter || !node.awaiting {
-        return false;
-    }
-    node.marker
-        .as_ref()
-        .is_none_or(|a| a.cause == CAUSE_DECLARED)
+    node.waits_for(iter, &[CAUSE_DECLARED])
 }
 
 /// The banner of a wait the native question tool opens, read off the JSON input
@@ -397,6 +338,7 @@ pub fn banner_from_hook_input(input: &str) -> Option<String> {
 }
 
 pub use super::input_signal::{classify_input, InputSignal};
+pub use super::wait_facts::{AwaitingMarker, IterationFacts, NodeWaitFacts, WaitFacts};
 
 #[cfg(test)]
 mod tests {
@@ -594,6 +536,7 @@ mod tests {
                 iter,
                 holds_session: true,
                 interactive: false,
+                wait: None,
             }],
         }
     }
@@ -677,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_needs_a_live_run_and_a_node_holding_its_latest_session() {
+    fn a_wait_needs_a_live_run_and_an_iteration_holding_a_session() {
         assert_eq!(check_target(None, 1), Err(WaitRefusal::RunNotFound));
         let mut dead = facts(Some(started(1, None)));
         dead.run_live = false;
@@ -703,9 +646,67 @@ mod tests {
         assert_eq!(
             check_target(Some(&live), 1),
             Err(WaitRefusal::NodeSessionNotLive),
-            "not the latest iteration"
+            "an iteration with no session"
         );
         assert_eq!(check_target(Some(&live), 2), Ok(()));
+    }
+
+    /// Three items of a collection at work: item 1 asks `question`, the node
+    /// speaks for it; item 3 waits after its turn.
+    fn three_items(question: &str) -> NodeWaitFacts {
+        let marker = |cause: &str, message: Option<&str>| AwaitingMarker {
+            cause: cause.into(),
+            message: message.map(str::to_string),
+            proposed: Default::default(),
+        };
+        let asked = marker(CAUSE_DECLARED, Some(question));
+        let waits = [
+            Some(asked.clone()),
+            None,
+            Some(marker(CAUSE_TURN_ENDED, None)),
+        ];
+        NodeWaitFacts {
+            iter: 1,
+            awaiting: true,
+            marker: Some(asked),
+            iterations: (1..=3)
+                .zip(waits)
+                .map(|(iter, wait)| IterationFacts {
+                    iter,
+                    holds_session: true,
+                    interactive: true,
+                    wait,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn each_item_of_a_collection_waits_for_itself() {
+        let node = three_items("Which DB?");
+        for iter in 1..=3 {
+            assert_eq!(check_target(Some(&facts(Some(node.clone()))), iter), Ok(()));
+        }
+        let declare = |iter, question| {
+            let none = ProposedAnswers::default();
+            plan_declaration(&node, iter, CAUSE_DECLARED, Some(question), &none).map(|(_, o)| o)
+        };
+        assert_eq!(declare(1, "Which DB?"), None, "a repeat");
+        assert_eq!(declare(1, "Which port?"), Some(DeclareOutcome::Refreshed));
+        assert_eq!(declare(2, "Which DB?"), Some(DeclareOutcome::Declared));
+        assert_eq!(declare(3, "Which DB?"), Some(DeclareOutcome::Refreshed));
+
+        let turn_end = |iter| plan_turn_end(&node, iter).map(|(_, outcome)| outcome);
+        assert_eq!(turn_end(1), None, "its question stays");
+        assert_eq!(turn_end(2), Some(DeclareOutcome::Declared));
+        assert_eq!(turn_end(3), Some(DeclareOutcome::Refreshed));
+
+        let which = |lifts: fn(&NodeWaitFacts, i64) -> bool| -> Vec<i64> {
+            (1..=3).filter(|iter| lifts(&node, *iter)).collect()
+        };
+        assert_eq!(which(liftable), [1, 3]);
+        assert_eq!(which(answer_liftable), [1]);
+        assert_eq!(which(lifted_by_background_work), [3]);
     }
 
     #[test]
@@ -713,6 +714,7 @@ mod tests {
         let running = started(1, None);
         let (payload, outcome) = plan_declaration(
             &running,
+            1,
             CAUSE_DECLARED,
             Some(" Which DB? "),
             &ProposedAnswers::default(),
@@ -735,6 +737,7 @@ mod tests {
         assert_eq!(
             plan_declaration(
                 &waiting,
+                1,
                 CAUSE_DECLARED,
                 Some("Which DB?"),
                 &ProposedAnswers::default()
@@ -743,6 +746,7 @@ mod tests {
         );
         let (_, outcome) = plan_declaration(
             &waiting,
+            1,
             CAUSE_DECLARED,
             Some("Which cache?"),
             &ProposedAnswers::default(),
@@ -751,6 +755,7 @@ mod tests {
         assert_eq!(outcome, DeclareOutcome::Refreshed);
         let (payload, _) = plan_declaration(
             &running,
+            1,
             CAUSE_DECLARED,
             Some("   "),
             &ProposedAnswers::default(),
@@ -769,8 +774,14 @@ mod tests {
             options: vec!["CORE-363".into(), "CORE-365".into()],
             multi: true,
         };
-        let (payload, outcome) =
-            plan_declaration(&started(1, None), CAUSE_DECLARED, Some("Which?"), &proposed).unwrap();
+        let (payload, outcome) = plan_declaration(
+            &started(1, None),
+            1,
+            CAUSE_DECLARED,
+            Some("Which?"),
+            &proposed,
+        )
+        .unwrap();
         assert_eq!(
             payload,
             serde_json::json!({
@@ -791,7 +802,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which?"), &proposed),
+            plan_declaration(&waiting, 1, CAUSE_DECLARED, Some("Which?"), &proposed),
             None,
             "the same question with the same options"
         );
@@ -800,7 +811,7 @@ mod tests {
             multi: false,
         };
         let (payload, outcome) =
-            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which?"), &single).unwrap();
+            plan_declaration(&waiting, 1, CAUSE_DECLARED, Some("Which?"), &single).unwrap();
         assert_eq!(outcome, DeclareOutcome::Refreshed);
         assert_eq!(
             payload.get("multi"),
@@ -809,6 +820,7 @@ mod tests {
         );
         let (payload, outcome) = plan_declaration(
             &waiting,
+            1,
             CAUSE_DECLARED,
             Some("Which?"),
             &ProposedAnswers::default(),
@@ -832,6 +844,7 @@ mod tests {
     fn the_daemon_sentence_is_never_capped() {
         let (payload, _) = plan_declaration(
             &started(1, None),
+            1,
             CAUSE_COMPLETION_NOT_RELEASED,
             Some(COMPLETION_NOT_RELEASED_MESSAGE),
             &ProposedAnswers::default(),

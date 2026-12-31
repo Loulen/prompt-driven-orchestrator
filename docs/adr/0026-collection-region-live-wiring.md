@@ -1,6 +1,7 @@
 # ADR-0026 — Câblage live des régions `collection` et retrait de ForEach
 
-Date : 2026-07-12 · Statut : accepté · Issue : #269 (Direction C, ratifiée 2026-07-03)
+Date : 2026-07-12 · Statut : accepté · Issue : #269 (Direction C, ratifiée 2026-07-03) ·
+Amendé le 2026-12-31 (CORE-676) : le statut d'un membre se lit sur ses items
 
 ## Contexte
 
@@ -21,8 +22,8 @@ Compléter la verticale en un seul mouvement :
    fois quand tous les laps sont complétés. Collection vide ⇒ barrière immédiate. Projection keyée
    par **id de région** (miroir de `foreach_states`).
    - `ready_nodes` ne spawne jamais un membre nourri par un producteur externe (le fan-out s'en
-     charge) ; une cible de barrière n'est prête que région `done` — le statut nœud reflète le
-     *dernier* événement, donc un membre peut projeter `Completed` en plein fan-out.
+     charge) ; une cible de barrière n'est prête que région `done`, jamais sur le statut du membre
+     (voir l'amendement).
    - Un Run ne se termine jamais au milieu d'un fan-out : la complétion exige toutes les régions
      collection `done`.
 2. **Geste canvas** — menu contextuel sur le(s) membre(s) sélectionné(s) : « Fan out over "<field>" »
@@ -49,3 +50,27 @@ mais le moteur ne barrière correctement que le cas mono-membre sanctionné par 
 - Deux moteurs de fan-out ne coexistent pas sur `main` : ForEach est retiré dans le même mouvement.
 - Les YAML legacy `for-each` ne parsent plus tant que `pdo migrate` n'a pas tourné — refus
   **bruyant et actionnable**, choisi contre la coercition silencieuse.
+
+## Amendement (2026-12-31, CORE-676) : le nœud parle pour ses items
+
+À l'origine, le statut d'un membre reflétait le *dernier* événement reçu, quel que soit l'item. Une
+question posée par un item disparaissait donc dès qu'un autre démarrait ou finissait : le Run
+continuait, et personne n'était prévenu.
+
+Tant que la région est ouverte, le statut du membre se lit désormais sur l'ensemble de ses items :
+
+- **Un item attend l'utilisateur** : le nœud est `awaiting_user`, donc le Run aussi, quoi que
+  fassent les autres items, qui continuent. Un item échoué passe avant : il arrête le Run.
+- **Plusieurs items attendent** : le nœud parle pour le **premier qui a demandé** (une question
+  reformulée garde son rang) et compte les autres (`awaiting.item`, `awaiting.others_waiting`). Un
+  item qui attend ses Runs enfants passe après toute question. `node.iter` désigne l'item nommé :
+  le panneau s'ouvre dessus.
+- **Aucun item n'attend** : le nœud est `running` tant qu'un item travaille, et `completed` une fois
+  tous les items terminés.
+
+Chaque item porte sa propre attente (`iterations[].awaiting`). Les gestes qui nomment un item
+(déclarer, répondre, donner un secret, lever l'attente d'un dialogue) lisent la sienne, jamais celle
+du nœud.
+
+Écarté : une liste d'attentes sur le nœud. Toutes les surfaces lisent `node.awaiting` au singulier,
+et la personne ne répond qu'à une question à la fois.

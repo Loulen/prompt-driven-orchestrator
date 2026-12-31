@@ -107,14 +107,16 @@ pub struct LastResume {
 }
 
 impl SetAside {
-    /// Keep `answer`, replacing an earlier one to the same node.
+    /// Keep `answer`, replacing an earlier one to the same lap of its node.
     pub fn keep(&mut self, answer: KeptAnswer) {
-        self.answers.retain(|kept| kept.node_id != answer.node_id);
+        let to = |kept: &KeptAnswer| kept.node_id == answer.node_id && kept.iter == answer.iter;
+        self.answers.retain(|kept| !to(kept));
         self.answers.push(answer);
     }
 
-    /// The answer kept for `node_id`, if any.
-    pub fn answer_to(&self, node_id: &str) -> Option<&KeptAnswer> {
-        self.answers.iter().find(|kept| kept.node_id == node_id)
+    /// The answer kept for lap `iter` of `node_id`, if any.
+    pub fn answer_to(&self, node_id: &str, iter: i64) -> Option<&KeptAnswer> {
+        let mut answers = self.answers.iter();
+        answers.find(|kept| kept.node_id == node_id && kept.iter == iter)
     }
 }

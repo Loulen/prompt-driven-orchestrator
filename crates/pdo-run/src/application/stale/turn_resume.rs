@@ -72,7 +72,7 @@ pub(crate) async fn lift_resumed_turn(
     harness: &str,
 ) {
     let run_id = &run.run_id;
-    let Some(wait) = run.nodes.get(node_id).and_then(|n| n.awaiting.as_ref()) else {
+    let Some(wait) = run.nodes.get(node_id).and_then(|n| n.lap_awaiting(iter)) else {
         return;
     };
     let Some(event) = assess_turn_resume(probes, run_id, node_id, iter, wait, harness) else {
@@ -80,7 +80,7 @@ pub(crate) async fn lift_resumed_turn(
     };
     let still_waiting = match load_events(state, run_id).await {
         Ok(events) => projection::project(&events)
-            .and_then(|fresh| fresh.nodes.get(node_id)?.awaiting.clone())
+            .and_then(|fresh| fresh.nodes.get(node_id)?.lap_awaiting(iter).cloned())
             .is_some_and(|fresh| &fresh == wait),
         Err(_) => false,
     };
@@ -161,6 +161,8 @@ mod tests {
             multi: false,
             dialog: None,
             secret: None,
+            item: None,
+            others_waiting: None,
         }
     }
 

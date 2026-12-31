@@ -17,6 +17,7 @@ pub(super) fn node_completion_released(state: &mut RunState, event: &Event) {
             if let Some(it) = node.iterations.iter_mut().find(|i| i.iter == iter) {
                 it.status = NodeStatus::Running;
                 it.completion_released = true;
+                it.awaiting = None;
             }
         }
     }
@@ -172,6 +173,7 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
                         completion_released: false,
                         waited_ms: 0,
                         open_wait_since: None,
+                        awaiting: None,
                     }],
                     frontmatter_retries: 0,
                     frontmatter_violations: Vec::new(),
@@ -206,6 +208,7 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
 
 pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
     if let Some(ref node_id) = event.node_id {
+        let is_item = event.iter.is_some_and(|i| state.is_open_item(node_id, i));
         if let Some(node) = state.nodes.get_mut(node_id) {
             node.status = NodeStatus::AwaitingUser;
             let iter = event.iter.unwrap_or(node.iter);
@@ -250,7 +253,7 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
                 .and_then(|p| p.get("secret"))
                 .and_then(|v| v.as_str())
                 .map(str::to_string);
-            node.awaiting = Some(AwaitingInfo {
+            let wait = AwaitingInfo {
                 cause,
                 message,
                 since: event.ts.clone(),
@@ -259,7 +262,13 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
                 options,
                 multi,
                 secret,
-            });
+                item: None,
+                others_waiting: None,
+            };
+            if is_item {
+                node.item_asks(iter, &wait);
+            }
+            node.awaiting = Some(wait);
         }
     }
 }
@@ -274,6 +283,7 @@ pub(super) fn node_resumed(state: &mut RunState, event: &Event) {
             if let Some(it) = node.iterations.iter_mut().find(|i| i.iter == iter) {
                 if it.status == NodeStatus::AwaitingUser {
                     it.status = NodeStatus::Running;
+                    it.awaiting = None;
                 }
             }
             if iter == node.iter && node.status == NodeStatus::AwaitingUser {

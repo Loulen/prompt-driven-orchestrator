@@ -186,6 +186,8 @@ impl AwaitingTree for RunState {
             options: Vec::new(),
             multi: false,
             secret: None,
+            item: None,
+            others_waiting: None,
         });
     }
 }

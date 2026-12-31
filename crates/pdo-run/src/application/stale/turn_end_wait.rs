@@ -70,8 +70,7 @@ fn last_hand_back(events: &[Event], node_id: &str, iter: i64) -> Option<SystemTi
 /// when its agent resumed (CORE-495); a node at work has it declared when
 /// [`assess_swept_turn_end`] says so (CORE-498), through the session context's
 /// own turn-end rule (which reads the background work again and never
-/// replaces another wait). The latest lap only: a node carries one wait, which
-/// the questions of the other items of a collection would overwrite.
+/// replaces another wait). Each item of a collection carries its own wait.
 pub(crate) async fn follow_turn(
     state: &Runs,
     probes: &impl NodeProbes,
@@ -81,9 +80,6 @@ pub(crate) async fn follow_turn(
     harness: &str,
     now: SystemTime,
 ) {
-    if run.nodes.get(node_id).is_none_or(|n| n.iter != iter) {
-        return;
-    }
     if awaiting {
         super::turn_resume::lift_resumed_turn(state, probes, run, node_id, iter, harness).await;
         return;

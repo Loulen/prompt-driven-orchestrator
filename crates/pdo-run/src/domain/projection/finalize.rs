@@ -13,7 +13,8 @@ use crate::domain::state::*;
 /// `waiting` node keeps the lap it waits to start, an `interrupted` one the lap
 /// that died, and an item that waits for a slot leaves its node to the ones at
 /// work), (2) let an interrupted lap of an open collection give its node
-/// its status, and (3) derive run-level `AwaitingUser` from node states — a
+/// its status, unless an item asks a question: its node waits for the user
+/// first, and (3) derive run-level `AwaitingUser` from node states — a
 /// `Running` run with any awaiting node is itself awaiting the user.
 pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     // CORE-441: a Run that ended while it was prepared is prepared nowhere.
@@ -38,6 +39,7 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
     }
 
     surface_interrupted_laps(state, events);
+    speak_for_items(state);
     tell_lost_launches(state, events);
 
     // Derive run-level awaiting_user from node states. Two causes, one status
@@ -83,6 +85,11 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
         if node.status != NodeStatus::AwaitingUser {
             node.awaiting = None;
         }
+        for lap in &mut node.iterations {
+            if lap.status != NodeStatus::AwaitingUser {
+                lap.awaiting = None;
+            }
+        }
     }
 
     // #588: a **declared** wait carries its message as the run's prose reason —
@@ -102,11 +109,8 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
             })
             .min_by(|a, b| a.0.cmp(b.0))
         {
-            state.awaiting_reason = node.awaiting.as_ref().and_then(|a| match &a.dialog {
-                // CORE-400: a harness's dialog names its node and where to answer.
-                Some(dialog) => Some(harness_dialog_reason(&node.node_id, &dialog.summary)),
-                None => a.message.clone(),
-            });
+            let wait = node.awaiting.as_ref();
+            state.awaiting_reason = wait.and_then(|wait| wait_reason(&node.node_id, wait));
         }
     }
 
@@ -178,10 +182,42 @@ fn tell_lost_launches(state: &mut RunState, events: &[Event]) {
     }
 }
 
-/// The Run's reason while `node_id` waits on its harness's dialog (CORE-400):
-/// which node, what it asks, where to answer.
-fn harness_dialog_reason(node_id: &str, summary: &str) -> String {
-    format!("{node_id}: {summary} · answer in the node's terminal")
+/// A member of an open collection speaks for its items at work, the first that
+/// asked a question before any other (CORE-676). Read off the laps once the fold
+/// is over, like [`surface_interrupted_laps`].
+fn speak_for_items(state: &mut RunState) {
+    if state.status.is_terminal() {
+        return;
+    }
+    let collections = &state.collection_states;
+    let open = |id: &str| collections.values().any(|c| !c.done && c.governs(id));
+    for node in state.nodes.values_mut().filter(|n| open(&n.node_id)) {
+        node.speak_for_items_at_work();
+    }
+}
+
+/// The Run's reason while `node_id` waits on `wait`: its message, and for a
+/// harness's dialog (CORE-400) which node, what it asks, where to answer. The
+/// item of a collection that asks is named, then how many others wait.
+fn wait_reason(node_id: &str, wait: &AwaitingInfo) -> Option<String> {
+    let mut reason = match (&wait.dialog, wait.item) {
+        (Some(dialog), item) => {
+            let item = item.map_or(String::new(), |item| format!(", item {item}"));
+            let summary = &dialog.summary;
+            format!("{node_id}{item}: {summary} · answer in the node's terminal")
+        }
+        (None, None) => wait.message.clone()?,
+        (None, Some(item)) if wait.cause == AWAITING_CAUSE_DECLARED => {
+            format!("Item {item} asks: {}", wait.message.as_ref()?)
+        }
+        (None, Some(item)) => format!("Item {item}: {}", wait.message.as_ref()?),
+    };
+    match wait.others_waiting {
+        Some(1) => reason.push_str(" · 1 more item waits"),
+        Some(others) => reason.push_str(&format!(" · {others} more items wait")),
+        None => {}
+    }
+    Some(reason)
 }
 
 /// Is this Run *stalled* (#180)? A run with no node currently `running` or
@@ -315,7 +351,8 @@ mod tests {
         log.extend([lap(NodeInterrupted, 1), lap(NodeAwaitingUser, 2)]);
         let run = in_a_collection(&log);
         assert_eq!(run.nodes["item"].status, NodeStatus::AwaitingUser);
-        assert_eq!(run.awaiting_reason.as_deref(), Some("Colour?"));
+        let asked = "Item 2 asks: Colour?";
+        assert_eq!(run.awaiting_reason.as_deref(), Some(asked));
         assert_eq!(run.awaiting_reason_code, None);
 
         log.push(lap(NodeResumed, 2));
@@ -441,7 +478,8 @@ mod tests {
             lap(NodeWaiting, 2),
         ]);
         assert_eq!(run.status, RunStatus::AwaitingUser);
-        assert_eq!(run.awaiting_reason.as_deref(), Some("Colour?"));
+        let asked = "Item 1 asks: Colour?";
+        assert_eq!(run.awaiting_reason.as_deref(), Some(asked));
     }
 
     /// One lap at a time: a later one replaces the interrupted one.

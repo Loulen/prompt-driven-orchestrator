@@ -148,7 +148,7 @@ fn a_set_aside_run_keeps_its_wait_gives_its_runner_back_and_keeps_an_answer() {
     events.push(event(EventKind::RunResumeWaits, serde_json::json!({})));
     let aside = project(&events).unwrap().affectation.set_aside.unwrap();
     assert_eq!(aside.phase, crate::domain::state::SetAsidePhase::Waiting);
-    assert_eq!(aside.answer_to("a").unwrap().text, "blue");
+    assert_eq!(aside.answer_to("a", 1).unwrap().text, "blue");
 
     events.push(event(
         EventKind::RunResuming,

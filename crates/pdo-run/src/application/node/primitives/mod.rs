@@ -556,6 +556,7 @@ mod tests {
                 completion_released: false,
                 waited_ms: 0,
                 open_wait_since: None,
+                awaiting: None,
             }],
             frontmatter_retries: 0,
             frontmatter_violations: Vec::new(),
@@ -593,6 +594,7 @@ mod tests {
                 completion_released: false,
                 waited_ms: 0,
                 open_wait_since: None,
+                awaiting: None,
             }],
             frontmatter_retries: 0,
             frontmatter_violations: Vec::new(),
@@ -1460,6 +1462,7 @@ mod tests {
                     completion_released: false,
                     waited_ms: 0,
                     open_wait_since: None,
+                    awaiting: None,
                 })
                 .collect(),
             frontmatter_retries: 0,

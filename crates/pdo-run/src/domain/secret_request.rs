@@ -1,30 +1,27 @@
 //! What the agent of a node that requested a **Secret confié** is told once a
 //! person gave or refused it: its name, never its value.
 
-use crate::domain::state::{NodeState, NodeStatus, RunState, SecretRequestState};
+use crate::domain::state::{NodeState, RunState, SecretRequestState};
 
 /// Whether iteration `iter` of `node` waits for the secret `name`.
 pub fn awaits(node: &NodeState, iter: i64, name: &str) -> bool {
-    node.iter == iter && awaited(node) == Some(name)
+    awaited(node, iter) == Some(name)
 }
 
-/// The secret `node` waits for.
-fn awaited(node: &NodeState) -> Option<&str> {
-    let wait = node.awaiting.as_ref()?;
-    (node.status == NodeStatus::AwaitingUser)
-        .then_some(wait.secret.as_deref())
-        .flatten()
+/// The secret iteration `iter` of `node` waits for.
+fn awaited(node: &NodeState, iter: i64) -> Option<&str> {
+    node.lap_awaiting(iter)?.secret.as_deref()
 }
 
-/// What the agent of `node_id` reads when it resumes: what became of the
+/// What the agent of `(node_id, iter)` reads when it resumes: what became of the
 /// secret it waits for, `None` while nobody said.
-pub fn news(run: &RunState, node_id: &str) -> Option<String> {
+pub fn news(run: &RunState, node_id: &str, iter: i64) -> Option<String> {
     let node = run.nodes.get(node_id)?;
-    let name = awaited(node)?;
+    let name = awaited(node, iter)?;
     if run.secrets.has(name) {
         return Some(given_message(name));
     }
-    let request = run.secrets.last_request(node_id, node.iter)?;
+    let request = run.secrets.last_request(node_id, iter)?;
     (request.name == name && request.state == SecretRequestState::Refused)
         .then(|| refused_message(name))
 }
@@ -77,7 +74,7 @@ mod tests {
                 payload: Some(payload.clone()),
             })
             .collect();
-        news(&project(&events).unwrap(), "a")
+        news(&project(&events).unwrap(), "a", 1)
     }
 
     #[test]

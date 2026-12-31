@@ -452,6 +452,10 @@ impl NodeWaits for Waits {
             {
                 node.awaiting = false;
                 node.marker = None;
+                let attempts = node.iterations.iter_mut();
+                for attempt in attempts.filter(|attempt| attempt.iter == iter) {
+                    attempt.wait = None;
+                }
             }
             Ok(())
         })

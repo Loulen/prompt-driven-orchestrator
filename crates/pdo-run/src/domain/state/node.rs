@@ -215,6 +215,15 @@ pub struct AwaitingInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub secret: Option<String>,
+    /// The rank of the item that asks, when the node speaks for one item of a
+    /// collection still open: the first that asked (CORE-676).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub item: Option<i64>,
+    /// How many other items of that collection wait too. Absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub others_waiting: Option<i64>,
 }
 
 /// A harness's blocking dialog, as the surfaces say it (CORE-400): words of

@@ -113,6 +113,7 @@ impl NodeState {
             completion_released: false,
             waited_ms: 0,
             open_wait_since: None,
+            awaiting: None,
         });
     }
 
@@ -169,8 +170,18 @@ impl NodeState {
         if self.status == NodeStatus::Interrupted && !has_row {
             self.iter
         } else {
-            self.iter + 1
+            self.latest_lap() + 1
         }
+    }
+
+    /// The latest lap of this node: the one it reads, unless it speaks for an
+    /// item of a collection at work before later ones (CORE-676).
+    pub fn latest_lap(&self) -> i64 {
+        if !self.status.holds_session() {
+            return self.iter;
+        }
+        let laps = self.iterations.iter().map(|row| row.iter);
+        laps.fold(self.iter, i64::max)
     }
 }
 

@@ -93,10 +93,9 @@ impl Runs {
             .affectation
             .set_aside
             .as_ref()
-            .and_then(|aside| aside.answer_to(node_id).cloned())
-            .filter(|kept| kept.iter == iter)
+            .and_then(|aside| aside.answer_to(node_id, iter).cloned())
             .map(|kept| kept.text);
-        let news = crate::domain::secret_request::news(&fresh, node_id);
+        let news = crate::domain::secret_request::news(&fresh, node_id, iter);
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
             Err(why) => Some(why),
             Ok(()) => {
@@ -174,7 +173,8 @@ impl Runs {
             }
         }
         let (node_id, iter) = (key.node_id.as_str(), key.iter);
-        let awaiting = before.nodes.get(node_id).and_then(|n| n.awaiting.as_ref());
+        let node = before.nodes.get(node_id);
+        let awaiting = node.and_then(|n| n.lap_awaiting(iter));
         let payload = match awaiting {
             Some(wait) => declared_again(wait),
             None => serde_json::json!({ "cause": "declared" }),

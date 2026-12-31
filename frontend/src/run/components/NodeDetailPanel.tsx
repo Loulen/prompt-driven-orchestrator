@@ -21,6 +21,7 @@ import { useTerminalView } from "./nodeDetail/useTerminalView";
 import { useArtifactModal } from "./nodeDetail/useArtifactModal";
 import { isMarkCompletable, iterationStatusOnShow, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
+import { nodeOnShow } from "../model/nodeItem";
 import { nodeIterationTimings } from "../model/iterationDuration";
 import { noteModal, type NodeDetailPanelProps as Props } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
@@ -83,6 +84,8 @@ function NodeDetailPanelOfRun({
   // CORE-383: none on a Run without repository (it has no diff).
   const reviewTarget = noRepo ? null : nodeReviewTarget(node);
   const { selectedIter, selectIter: setSelectedIter, showIter } = useSelectedIter(runId, node);
+  // CORE-676: the item of a collection on screen, with its own status and wait.
+  const shown = useMemo(() => nodeOnShow(node, selectedIter), [node, selectedIter]);
   // The status of the iteration **on screen**, not the node's rollup (#617). They
   // agree on the latest iteration; they part when the IterSelector sits on an older
   // one, whose session was reaped long ago even though the node is running again.
@@ -141,7 +144,7 @@ function NodeDetailPanelOfRun({
     releaseCompletion,
     killStale,
     restartIteration,
-  } = useNodeRun(runId, node, selectedIter, {
+  } = useNodeRun(runId, shown, selectedIter, {
     isArchived,
     nodeName,
     perItem,
@@ -159,7 +162,7 @@ function NodeDetailPanelOfRun({
   const refused = useNodeGestureRefusals(runId, node.node_id);
   // The daemon would complete the node: the command field offers it on the same condition (paletteItems.ts).
   const effectiveRunStatus: RunStatus = isArchived ? "archived" : (runStatus ?? "running");
-  const markCompletable = isMarkCompletable(node.status, effectiveRunStatus);
+  const markCompletable = isMarkCompletable(shown.status, effectiveRunStatus);
 
   const sessionName = `pdo-${runId}-${node.node_id}-iter-${selectedIter}`;
   // The laps on offer, one that never started included (CORE-684).
@@ -173,20 +176,20 @@ function NodeDetailPanelOfRun({
   // the `awaiting` info — even if the iteration row itself still reads
   // `running` (a derived child wait, FP #793 finding 1).
   const nodeAwaitsOnLatestIter =
-    selectedIter === node.iter && node.status === "awaiting_user" && node.awaiting != null;
+    selectedIter === shown.iter && shown.status === "awaiting_user" && shown.awaiting != null;
   const iterLive = !isArchived && (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user");
   // CORE-363: the Conversation or the Terminal; under the Conversation no terminal reports.
   // CORE-365: the Réponse under both, on the current iteration while it lives.
-  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive, setAside, lastResume, secretRequests });
+  const session = useSessionView({ runId, node: shown, isScript, iter: selectedIter, live: iterLive, setAside, lastResume, secretRequests });
   const awaitsApproval =
-    nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
+    nodeAwaitsOnLatestIter && shown.awaiting?.cause === "completion_not_released";
 
   // CORE-628: the pages the node mounted, newest first: listed in I/O, the newest in its wait banner.
   const pages = useNodePages(runId, node.node_id);
-  const { approveRef, approveRinged, showApprove } = useShowApprove(node.iter, awaitsApproval, setTerminalView);
+  const { approveRef, approveRinged, showApprove } = useShowApprove(shown.iter, awaitsApproval, setTerminalView);
   // Approve ▾ reads the same in the panel and in the enlarged terminal.
   const approveProps = {
-    node,
+    node: shown,
     selectedIter,
     runStatus: effectiveRunStatus,
     outputs: outputsIter === selectedIter ? outputs : null,
@@ -239,7 +242,7 @@ function NodeDetailPanelOfRun({
         {!isArchived && actionVerdict && <ActionVerdictBanner actionVerdict={actionVerdict} />}
         {!isArchived && (
           <NodeVerdicts
-            status={node.status}
+            status={shown.status}
             selectedIter={selectedIter}
             releaseVerdict={releaseVerdict}
             markVerdict={markVerdict}
@@ -267,11 +270,12 @@ function NodeDetailPanelOfRun({
           runId={runId}
           setAside={setAside}
           latestPage={pages[0] ?? null}
+          onShowItem={setSelectedIter}
         />
       </div>
 
       <TerminalSection
-        node={node}
+        node={shown}
         nodeName={nodeName} runName={runName}
         runId={runId}
         isArchived={isArchived}
@@ -287,7 +291,7 @@ function NodeDetailPanelOfRun({
         {...session.zone}
         // #44, CORE-212: the enlarged terminal carries the panel's Approve ▾, in the normal size.
         completion={{
-          show: approveShown(node, selectedIter, effectiveRunStatus),
+          show: approveShown(shown, selectedIter, effectiveRunStatus),
           released: completionReleased,
           releaseVerdict,
           markVerdict,
@@ -309,7 +313,7 @@ function NodeDetailPanelOfRun({
         }}
         detailsPane={
           <DetailsPane
-            node={node}
+            node={shown}
             runId={runId}
             isArchived={isArchived}
             showOrchestration={showOrchestration}

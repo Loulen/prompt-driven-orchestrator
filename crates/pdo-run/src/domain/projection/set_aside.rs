@@ -140,16 +140,20 @@ fn resume_done(state: &mut RunState, event: &Event) {
 }
 
 /// A node set aside that leaves its wait (stopped, interrupted, resumed)
-/// is no longer set aside.
+/// is no longer set aside. The items of a collection leave theirs one by one:
+/// their node is set aside as long as one of them holds its place.
 pub(super) fn settle(state: &mut RunState, event: &Event) {
-    let node = event
-        .node_id
-        .as_deref()
-        .and_then(|id| state.nodes.get_mut(id));
-    if let Some(node) = node {
-        if node.status != crate::domain::state::NodeStatus::AwaitingUser {
-            node.set_aside = false;
-        }
+    use crate::domain::state::NodeStatus::AwaitingUser;
+    let Some(node_id) = event.node_id.as_deref() else {
+        return;
+    };
+    let is_item = event.iter.is_some_and(|i| state.is_open_item(node_id, i));
+    if let Some(node) = state.nodes.get_mut(node_id) {
+        let waits = match is_item {
+            true => node.iterations.iter().any(|row| row.status == AwaitingUser),
+            false => node.status == AwaitingUser,
+        };
+        node.set_aside &= waits;
     }
 }
 

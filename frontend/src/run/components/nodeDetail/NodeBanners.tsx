@@ -4,7 +4,7 @@ import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
-import AwaitingBanner from "./AwaitingBanner";
+import WaitBanner from "./WaitBanner";
 import SetAsideBanner from "./SetAsideBanner";
 import type { SetAside } from "../../../shared/generated/SetAside";
 import {
@@ -20,6 +20,7 @@ import {
 import type { NodeGestureRefusals } from "./types";
 import type { ListedPageMount } from "../../../platform/api/pages";
 import { OpenNodePageButton } from "../../../platform/components/NodePagesSection";
+import { nodeOnShow } from "../../model/nodeItem";
 
 // The prefix the daemon puts on a merge-back conflict's interruption reason
 // (`merge_conflict: <detail>`, #601).
@@ -224,6 +225,7 @@ export default function NodeBanners({
   runId,
   setAside = null,
   latestPage = null,
+  onShowItem,
 }: {
   node: NodeState;
   isArchived?: boolean;
@@ -236,7 +238,6 @@ export default function NodeBanners({
   /** Approve ▾ is on the panel: « Show Approve » brings it to the screen and rings it. */
   onShowApprove?: () => void;
   onOpenChildRun?: (childRunId: string) => void;
-  /** A parent node: the waiting banner's Open Orchestration switches to the tab. */
   onOpenOrchestration?: () => void;
   /** The node's failed child runs, read live, and the first of them. */
   failedChildren?: number;
@@ -253,8 +254,10 @@ export default function NodeBanners({
   setAside?: SetAside | null;
   /** CORE-628: the newest page the node mounted, which the wait of its latest iteration opens. */
   latestPage?: ListedPageMount | null;
+  onShowItem?: (iter: number) => void;
 }) {
-  const shownAside = !isArchived && node.set_aside === true && selectedIter === node.iter ? setAside : null;
+  const isCurrent = selectedIter === nodeOnShow(node, selectedIter).iter;
+  const shownAside = !isArchived && node.set_aside === true && isCurrent ? setAside : null;
   // While its Reprise is under way or waits for a Runner, that banner says what comes next.
   const asideHidesWait = shownAside != null && shownAside.phase !== "set_aside";
   // A failed node is retried from its banner too.
@@ -265,17 +268,14 @@ export default function NodeBanners({
   );
   return (
     <>
-      {/* #588 / ADR-0069 — the declared wait, on the iteration on screen. Only
-          the latest iteration carries `node.awaiting`; an older awaiting
-          iteration (a reaped one) renders the bare shape. A *derived* wait (a
-          child awaiting) is a read-time overlay on the node rollup: the latest
-          iteration is trusted through `node.awaiting` as well, so the banner
-          cannot vanish when the two disagree. */}
-      {(selectedIterStatus === "awaiting_user" || nodeAwaitsOnLatestIter) &&
-        !completionReleased &&
-        !asideHidesWait && (
-        <AwaitingBanner
-          awaiting={selectedIter === node.iter ? node.awaiting : null}
+      {!asideHidesWait && (
+        <WaitBanner
+          node={node}
+          selectedIter={selectedIter}
+          selectedIterStatus={selectedIterStatus}
+          completionReleased={completionReleased}
+          nodeAwaitsOnLatestIter={nodeAwaitsOnLatestIter}
+          onShowItem={onShowItem}
           terminalLive={terminalLive ?? true}
           terminalSpectating={terminalSpectating}
           onShowApprove={onShowApprove}
@@ -283,7 +283,7 @@ export default function NodeBanners({
           onOpenOrchestration={onOpenOrchestration}
           failedChildren={failedChildren}
           failedChildId={failedChildId}
-          pageAction={latestPage && selectedIter === node.iter && <OpenNodePageButton page={latestPage} />}
+          pageAction={latestPage && <OpenNodePageButton page={latestPage} />}
         />
       )}
       {shownAside && <SetAsideBanner runId={runId} setAside={shownAside} />}

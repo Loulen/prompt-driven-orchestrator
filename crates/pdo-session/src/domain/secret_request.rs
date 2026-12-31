@@ -8,10 +8,9 @@ use super::proposed_answers::ProposedAnswers;
 /// The agent requested a Secret confié.
 pub const CAUSE_SECRET_REQUESTED: &str = "secret_requested";
 
-/// The node waits for a secret its agent requested.
-pub fn awaits_secret(node: &NodeWaitFacts) -> bool {
-    let cause = node.marker.as_ref().map(|marker| marker.cause.as_str());
-    node.awaiting && cause == Some(CAUSE_SECRET_REQUESTED)
+/// Iteration `iter` waits for a secret its agent requested.
+pub fn awaits_secret(node: &NodeWaitFacts, iter: i64) -> bool {
+    node.waits_for(iter, &[CAUSE_SECRET_REQUESTED])
 }
 
 /// The `NodeAwaitingUser` payload of the request of the secret `name`. Its
@@ -28,14 +27,16 @@ fn request_message(name: &str) -> String {
     format!("secret {name}")
 }
 
-/// What the request of the secret `name` writes, over whatever wait the node
-/// shows; nothing when it already waits for that one.
+/// What the request of the secret `name` by iteration `iter` writes, over
+/// whatever wait it shows; nothing when it already waits for that one.
 pub fn plan_secret_request(
     node: &NodeWaitFacts,
+    iter: i64,
     name: &str,
 ) -> Option<(serde_json::Value, DeclareOutcome)> {
     let (_, outcome) = plan_declaration(
         node,
+        iter,
         CAUSE_SECRET_REQUESTED,
         Some(&request_message(name)),
         &ProposedAnswers::default(),
@@ -47,7 +48,7 @@ pub fn plan_secret_request(
 /// PDO: its hook's own wait holds it, or the secret requested before it, which
 /// that hook left in place and the answer does not lift.
 pub fn question_held(node: &NodeWaitFacts, iter: i64) -> bool {
-    answer_liftable(node, iter) || (node.iter == iter && awaits_secret(node))
+    answer_liftable(node, iter) || awaits_secret(node, iter)
 }
 
 #[cfg(test)]
@@ -70,25 +71,25 @@ mod tests {
 
     #[test]
     fn a_request_names_the_secret_once_over_any_other_wait() {
-        let (payload, outcome) = plan_secret_request(&node(None), "DEMO").unwrap();
+        let (payload, outcome) = plan_secret_request(&node(None), 1, "DEMO").unwrap();
         let named = serde_json::json!({
             "cause": "secret_requested", "message": "secret DEMO", "secret": "DEMO"
         });
         assert_eq!((payload, outcome), (named, DeclareOutcome::Declared));
 
         let after_a_turn = node(Some((CAUSE_TURN_ENDED, "")));
-        let (_, outcome) = plan_secret_request(&after_a_turn, "DEMO").unwrap();
+        let (_, outcome) = plan_secret_request(&after_a_turn, 1, "DEMO").unwrap();
         assert_eq!(outcome, DeclareOutcome::Refreshed);
 
         let asked = node(Some((CAUSE_SECRET_REQUESTED, "secret DEMO")));
-        assert_eq!(plan_secret_request(&asked, "DEMO"), None);
+        assert_eq!(plan_secret_request(&asked, 1, "DEMO"), None);
     }
 
     #[test]
     fn a_question_leaves_the_request_in_place_and_can_still_be_answered() {
         let asked = node(Some((CAUSE_SECRET_REQUESTED, "secret DEMO")));
         let none = ProposedAnswers::default();
-        let question = plan_declaration(&asked, CAUSE_DECLARED, Some("Which DB?"), &none);
+        let question = plan_declaration(&asked, 1, CAUSE_DECLARED, Some("Which DB?"), &none);
         assert_eq!(question, None);
         assert!(question_held(&asked, 1));
         assert!(!question_held(&asked, 2));

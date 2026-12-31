@@ -118,10 +118,19 @@ const LIFTS: ReadonlySet<string> = new Set([
   "node_interrupted",
 ]);
 
+/** The iteration a lift closes, or `null` for the whole node: a reset (`node_invalidated`) names its item apart. */
+function lapLifted(event: NonNullable<WsMessage["event"]>): number | null {
+  if (event.kind !== "node_invalidated") return event.iter ?? null;
+  const item = event.payload?.["lap"];
+  return typeof item === "number" ? item : null;
+}
+
 /**
  * The waits this tab saw open. The daemon writes a `node_awaiting_user` again
  * when a node already waiting changes its question: a refresh, not a
- * transition, so no second alert. A lift closes the wait; a `resync` forgets
+ * transition, so no second alert. A lift closes the wait of its iteration (the
+ * items of a collection wait side by side, CORE-676), or every wait of the node
+ * when it names none; a `resync` forgets
  * them all (a lift may have been missed while away).
  */
 export function createWaitMemory() {
@@ -135,9 +144,10 @@ export function createWaitMemory() {
       }
       const event = msg.type === "event" ? msg.event : undefined;
       if (!event?.node_id) return false;
-      const node = `${event.run_id}:${event.node_id}:`;
       if (LIFTS.has(event.kind)) {
-        for (const key of [...open]) if (key.startsWith(node)) open.delete(key);
+        const lap = lapLifted(event);
+        const node = `${event.run_id}:${event.node_id}:`;
+        for (const key of [...open]) if (lap === null ? key.startsWith(node) : key === `${node}${lap}`) open.delete(key);
         return false;
       }
       const t = event.kind === "node_awaiting_user" ? waitingTransitionOf(msg) : null;

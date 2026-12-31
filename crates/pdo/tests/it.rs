@@ -809,6 +809,8 @@ mod review_comment_actor;
 #[path = "review_delivery.rs"]
 mod review_delivery;
 
+#[path = "collection_item_waits.rs"]
+mod collection_item_waits;
 #[path = "collection_lap_death.rs"]
 mod collection_lap_death;
 

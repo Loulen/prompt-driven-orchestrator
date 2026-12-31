@@ -49,4 +49,13 @@ dialog?: AwaitingDialog,
  * The name of the secret its agent requested, for the
  * `secret_requested` cause only.
  */
-secret?: string, };
+secret?: string, 
+/**
+ * The rank of the item that asks, when the node speaks for one item of a
+ * collection still open: the first that asked (CORE-676).
+ */
+item?: number, 
+/**
+ * How many other items of that collection wait too. Absent when none.
+ */
+others_waiting?: number, };

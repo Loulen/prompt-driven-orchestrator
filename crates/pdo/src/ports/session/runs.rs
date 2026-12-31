@@ -119,15 +119,16 @@ impl NodeWaits for RunSide {
             let Some(run) = project(&events) else {
                 return Ok(None);
             };
-            let asked = |node: &&pdo_run::domain::state::NodeState| {
-                node.set_aside && iter.is_none_or(|iter| iter == node.iter)
-            };
-            let Some(node) = run.nodes.get(node_id).filter(asked) else {
+            let Some(node) = run.nodes.get(node_id).filter(|node| node.set_aside) else {
                 return Ok(None);
             };
+            let iter = iter.unwrap_or(node.iter);
+            if !node.lap_is_at_work(iter) {
+                return Ok(None);
+            }
             let answer = KeptAnswer {
                 node_id: node_id.to_string(),
-                iter: node.iter,
+                iter,
                 text: text.to_string(),
             };
             let cause = ResumeCause::Answer {
@@ -136,7 +137,7 @@ impl NodeWaits for RunSide {
             };
             let asked = gesture::by(actor, run_id, runs.ask_resume(run_id, cause)).await?;
             Ok(asked.map(|resumption| SetAsideResume {
-                iter: node.iter,
+                iter,
                 phase: serde_json::to_value(resumption.phase)
                     .ok()
                     .and_then(|v| v.as_str().map(String::from))
@@ -213,8 +214,11 @@ impl NodePanes for RunSide {
             let iteration = node.iterations.iter().find(|i| i.iter == iter);
             // ADR-0133: a node set aside shows its last screen, as an
             // interrupted one: reading its pane never resumes it.
+            // The items of a collection are at work side by side.
+            let current = node.iter == iter || node.lap_is_at_work(iter);
             let interrupted = iteration.is_some_and(|i| i.status.is_interrupted())
-                || (node.iter == iter && (node.status.is_interrupted() || node.set_aside));
+                || (node.iter == iter && node.status.is_interrupted())
+                || (current && node.set_aside);
             let terminal = iteration.is_some_and(|i| {
                 matches!(
                     i.status,
@@ -226,7 +230,7 @@ impl NodePanes for RunSide {
                 )
             });
             Ok(Some(PaneTarget {
-                latest_iter: node.iter == iter,
+                latest_iter: current,
                 terminal,
                 pending: node.status == NodeStatus::Pending,
                 interrupted,

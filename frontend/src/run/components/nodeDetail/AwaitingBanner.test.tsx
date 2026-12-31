@@ -141,3 +141,29 @@ describe("AwaitingBanner with a page of the node (CORE-628)", () => {
     expect(screen.getByTestId("awaiting-banner").querySelector("button")).toBeNull();
   });
 });
+
+describe("AwaitingBanner for an item of a collection (CORE-676)", () => {
+  const since = "2026-12-31T10:00:00Z";
+  const title = () => screen.getByTestId("awaiting-banner-title").textContent;
+
+  it("names the item that asks and counts the others that wait", () => {
+    const awaiting = { cause: "declared", message: "Which colour?", since, item: 1 };
+    const { rerender } = render(<AwaitingBanner awaiting={awaiting} terminalLive />);
+    expect(title()).toBe("Item 1 asks");
+    expect(screen.getByTestId("awaiting-banner-message")).toHaveTextContent("Which colour?");
+    expect(screen.queryByTestId("awaiting-banner-others")).toBeNull();
+
+    rerender(<AwaitingBanner awaiting={{ ...awaiting, others_waiting: 1 }} terminalLive />);
+    expect(screen.getByTestId("awaiting-banner-others")).toHaveTextContent("1 more item waits");
+    rerender(<AwaitingBanner awaiting={{ ...awaiting, others_waiting: 2 }} terminalLive />);
+    expect(screen.getByTestId("awaiting-banner-others")).toHaveTextContent("2 more items wait");
+  });
+
+  it("names the item before the words of any other cause", () => {
+    const dialog = { id: "folder_trust", title: "Claude Code is asking you", hint: "h", summary: "s" };
+    const { rerender } = render(<AwaitingBanner awaiting={{ cause: "harness_dialog", since, item: 2, dialog }} terminalLive />);
+    expect(title()).toBe("Item 2 · Claude Code is asking you");
+    rerender(<AwaitingBanner awaiting={{ cause: "declared", since, item: 3 }} terminalLive />);
+    expect(title()).toBe("Item 3 awaits you");
+  });
+});

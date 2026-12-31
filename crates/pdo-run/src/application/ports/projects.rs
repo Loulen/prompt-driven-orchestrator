@@ -2,11 +2,11 @@
 //! workspace context (ADR-0087).
 
 use pdo_kernel::Actor;
-use pdo_workspace::domain::branches::FetchError;
 use pdo_workspace::domain::declared_env::{DeclaredVar, EnvOwner};
 use pdo_workspace::domain::default_source::DefaultSource;
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
+use pdo_workspace::domain::remote_reads::CutOutcome;
 
 use super::BoxFuture;
 
@@ -36,8 +36,8 @@ pub trait Projects: Send + Sync {
     }
     /// The default branche source of the repository at `path` after a fetch
     /// for `actor` in `project` (CORE-380), `fixed` being the branch it
-    /// fixes there, and the fetch's failure; `None` when `path` is no
-    /// repository. The workspace context fetches and reads git: the decision
+    /// fixes there, and whether a Run may be cut from it; `None` when `path`
+    /// is no repository. The workspace context fetches and reads git: the decision
     /// side never does (CORE-387). None by default.
     fn default_source_after_fetch<'a>(
         &'a self,
@@ -45,7 +45,19 @@ pub trait Projects: Send + Sync {
         _path: &'a str,
         _fixed: Option<&'a str>,
         _project: Option<&'a str>,
-    ) -> BoxFuture<'a, Option<(DefaultSource, Option<FetchError>)>> {
+    ) -> BoxFuture<'a, Option<(DefaultSource, CutOutcome)>> {
+        Box::pin(async { None })
+    }
+    /// Whether a Run may be cut from `branch`, named in the repository at
+    /// `path`, after a fetch for `actor` in `project`; `None` when it is cut
+    /// as it is, without one. None by default.
+    fn named_source_after_fetch<'a>(
+        &'a self,
+        _actor: &'a Actor,
+        _path: &'a str,
+        _branch: &'a str,
+        _project: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<CutOutcome>> {
         Box::pin(async { None })
     }
     /// Store the Run layer `vars` of the Run `run_id`, at its creation.

@@ -416,6 +416,42 @@ describe("the sync popover", () => {
     expect(screen.getByTestId("branch-sync-switch")).toBeInTheDocument();
   });
 
+  // A repository with several remotes: each is read on its own.
+  describe("with several remotes", () => {
+    const second = {
+      remote: "second",
+      url: "https://forge-b/acme/app.git",
+      host: "forge-b",
+      message: "The daemon's git credentials were refused for forge-b",
+    };
+    const branches = [...BRANCHES, remote("second/feature")];
+
+    it("names the one that was not read, and keeps the numbers of the others", () => {
+      setup({ branches, value: "origin/feature-remote-only", unreadRemotes: [second] });
+      expect(screen.getByTestId("branch-unread-remotes")).toHaveTextContent(
+        /^Remote second \(forge-b\) was not read$/,
+      );
+      expect(screen.getByTestId("branch-sync")).toHaveAttribute("data-sync-state", "remote");
+    });
+
+    it("says a Run from a branch of the unread one is refused", () => {
+      setup({ branches, value: "second/feature", unreadRemotes: [second] });
+      expect(screen.getByTestId("branch-unread-remotes")).toHaveTextContent(
+        "Remote second (forge-b) was not read: a Run from this branch is refused",
+      );
+      openSync();
+      const popover = screen.getByTestId("branch-sync-popover");
+      expect(popover).not.toHaveTextContent("Launching is still possible");
+      expect(screen.getByTestId("branch-sync-needed-remote")).toHaveTextContent("forge-b");
+      expect(screen.getByTestId("branch-sync-stderr")).toHaveTextContent("refused for forge-b");
+    });
+
+    it("says nothing when they were all read", () => {
+      setup({ branches });
+      expect(screen.queryByTestId("branch-unread-remotes")).toBeNull();
+    });
+  });
+
   it("admits when there has never been a successful fetch", () => {
     setup({
       value: "main",

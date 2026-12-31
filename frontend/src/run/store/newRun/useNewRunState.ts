@@ -50,6 +50,7 @@ export function useNewRunState(open: boolean) {
     // the sync button, which is the only place the écart amont is stated.
     lastFetchAt,
     fetchError: branchFetchError,
+    unreadRemotes,
     fetching: branchesFetching,
     refetchRemotes,
     rereadBranches,
@@ -237,7 +238,7 @@ export function useNewRunState(open: boolean) {
     pipelines, projects, selectedPipeline, selectedPipelineId, setSelectedPipelineId,
     pipelineChosen, setPipelineChosen, loadPipelines, branches, defaultSource, fixedBranchOf,
     branchesLoading, sourceBranch, setSourceBranch, seedSourceBranch, loadBranches, clearBranches, lastFetchAt,
-    branchFetchError, branchesFetching, refetchRemotes, rereadBranches, fastForward,
+    branchFetchError, unreadRemotes, branchesFetching, refetchRemotes, rereadBranches, fastForward,
     targetRepo, repoValid, repoError, repoValidating, validatedRepo, handleRepoChange,
     resetRepo, runName, setRunName, autoName, setAutoName, input, setInput, overrides,
     setOverrides, mode, setMode, editingTriggerId, setEditingTriggerId, triggerName,

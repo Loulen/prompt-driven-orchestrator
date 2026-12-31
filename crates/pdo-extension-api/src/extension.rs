@@ -308,9 +308,9 @@ pub trait Extension: Send + Sync + 'static {
     /// hand a secret through a variable a credential helper reads
     /// (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`
     /// naming a helper, and the secret under a name of its own), never inside
-    /// the helper's command, which git passes to a shell. A fetch reaches
-    /// every remote of the repository with the environment given for its
-    /// `origin`: scope the helper to that host
+    /// the helper's command, which git passes to a shell. A fetch asks
+    /// once per remote, with its URL, and what is given reaches that remote
+    /// only (since contract 1.12): scope the helper to its host all the same
     /// (`credential.https://<host>.helper`). The rules of [`Self::node_env`]
     /// hold: the core never overwrites one of its own
     /// variables (`GIT_TERMINAL_PROMPT`, `GIT_ASKPASS`, `SSH_ASKPASS_REQUIRE`,

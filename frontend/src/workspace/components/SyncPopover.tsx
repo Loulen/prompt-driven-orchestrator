@@ -195,11 +195,21 @@ export function SyncPopover({
             Gap unknown — fetch failed
           </Title>
           <Body>
-            {state.lastFetchAt
-              ? `Last successful fetch ${relativeLong(state.lastFetchAt)}.`
-              : "No successful fetch on record."}{" "}
-            Launching is still possible: the run will cut from{" "}
-            <span className="font-mono text-text-2">{branchName}</span> as it is on disk.
+            {state.needed ? (
+              <span data-testid={`${testIdPrefix}-sync-needed-remote`}>
+                <span className="font-mono text-text-2">{branchName}</span> comes from the remote{" "}
+                <span className="font-mono text-text-2">{state.needed.remote}</span> ({state.needed.host}),
+                which was not read: a Run from it is refused until it answers.
+              </span>
+            ) : (
+              <>
+                {state.lastFetchAt
+                  ? `Last successful fetch ${relativeLong(state.lastFetchAt)}.`
+                  : "No successful fetch on record."}{" "}
+                Launching is still possible: the run will cut from{" "}
+                <span className="font-mono text-text-2">{branchName}</span> as it is on disk.
+              </>
+            )}
           </Body>
           <div
             className="mt-2 max-h-16 overflow-y-auto rounded border border-line bg-surface-1 px-1.5 py-1 font-mono text-text-3 text-2xs"
@@ -231,7 +241,8 @@ export function SyncPopover({
               <span data-testid={`${testIdPrefix}-sync-trigger-note`}>
                 {" "}
                 Fetched before the cut on each fire. A failed fetch still fires: the Run cuts
-                from the last known state and records the reason.
+                from the last known state and records the reason. With several remotes, the
+                fire is refused when the one this branch comes from cannot be read.
               </span>
             )}
           </Body>

@@ -10,7 +10,7 @@ use std::time::Duration;
 use pdo_kernel::Actor;
 use pdo_platform::domain::audit::NewAuditEntry;
 use pdo_skill::domain::selection::SkillRef;
-use pdo_workspace::domain::branches::FetchError;
+use pdo_workspace::domain::remote_reads::CutReads;
 
 use crate::domain::fire_decision::GuardResult;
 use crate::domain::fire_outcome::OutcomeFilter;
@@ -102,21 +102,30 @@ pub trait TriggerPipelines: Send + Sync {
     fn resolve(&self, pipeline_id: &str) -> Option<Result<PipelineFacts, String>>;
 }
 
+/// A repository a fire cuts from, and the branch the Trigger names in it;
+/// `None` for its local HEAD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchTarget {
+    pub repo: String,
+    pub branch: Option<String>,
+}
+
 /// The repositories a Trigger names (the workspace context).
 pub trait Repositories: Send + Sync {
     /// A **required** target repo at a write or fire boundary (ADR-0033): the
     /// validated path, or the message saying why it is refused.
     fn required(&self, field: Option<&str>) -> Result<PathBuf, String>;
     /// Fetch every remote of `targets` (primary first) before a fire cuts
-    /// from them (#804), with the credentials the extensions provide for
-    /// `editor` in `project`, else the daemon's: the primary's failure, `None`
-    /// when it worked.
+    /// from them (#804), each with the credentials the extensions provide for
+    /// `editor` in `project` on its host, else the daemon's. Answers what the
+    /// primary's reads leave the Run to say; `Err` when a repository with
+    /// several remotes could not read the one its branch comes from.
     fn refresh<'a>(
         &'a self,
-        targets: &'a [String],
+        targets: &'a [FetchTarget],
         editor: &'a Actor,
         project: Option<&'a str>,
-    ) -> BoxFuture<'a, Option<FetchError>>;
+    ) -> BoxFuture<'a, Result<CutReads, RunNotStarted>>;
 }
 
 /// The Projets a Trigger launches its Runs in (ADR-0087), checked as a Run's
@@ -150,18 +159,19 @@ pub trait SandboxProfiles: Send + Sync {
 }
 
 /// A Run a Trigger fires: the Trigger (its Run template), the input the
-/// decision resolved, and why the pre-cut fetch did not happen, if it did not.
+/// decision resolved, and what the pre-cut fetch could not read.
 #[derive(Debug, Clone)]
 pub struct RunFromTrigger {
     pub trigger: Trigger,
     pub input: String,
-    pub source_fetch_error: Option<FetchError>,
+    pub reads: CutReads,
 }
 
 /// Why the Run of a fire was not created.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunNotStarted {
-    /// The Runner provider refused it (API 0.46): no Runner can carry it.
+    /// The Runner provider refused it (API 0.46): no Runner can carry it; or
+    /// the remote its branch comes from was not read.
     /// The fire's outcome is then `refused`, else `error`.
     pub refused: bool,
     pub reason: String,

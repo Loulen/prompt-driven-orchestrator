@@ -23,11 +23,12 @@ use std::path::{Path, PathBuf};
 
 use pdo_kernel::extension_host::GitCredentials;
 
-use crate::application::ports::{BoxFuture, Git};
+use crate::application::ports::{BoxFuture, Git, RemoteFetch};
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::clone::CloneFailure;
 use crate::domain::default_source::DefaultSource;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefused};
+use crate::domain::remote_reads::Remote;
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
 /// The [`Git`] port over the `git` executable.
@@ -46,9 +47,9 @@ impl Git for GitCli {
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
-        credentials: &'a GitCredentials,
-    ) -> BoxFuture<'a, Option<FetchError>> {
-        Box::pin(fetch::fetch_all_remotes(repo, &credentials.env))
+        remotes: &'a [RemoteFetch],
+    ) -> BoxFuture<'a, Vec<Option<FetchError>>> {
+        Box::pin(fetch::fetch_remotes(repo, remotes))
     }
 
     fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource {
@@ -65,6 +66,10 @@ impl Git for GitCli {
         branch: &str,
     ) -> Result<FastForwardDone, FastForwardRefused> {
         fast_forward::fast_forward_branch(repo, branch)
+    }
+
+    fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String> {
+        repository::remotes(repo)
     }
 
     fn remote_url(&self, repo: &Path) -> Option<String> {

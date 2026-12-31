@@ -2,6 +2,8 @@
 
 > Amendée par ADR-0117 : à défaut de branche choisie, la coupe se fait sur la branche distante, après un fetch.
 
+> Amendée le 30/12/2026 pour un dépôt à **plusieurs remotes** : chaque remote est lue à part, avec les identifiants demandés pour son adresse, sous un seul délai. La remote dont vient la branche source doit répondre, sinon le Run (ou le tir du Trigger) est refusé, en nommant son adresse et son hôte ; l'échec d'une autre est dit par New Run et par le Run, sans rien arrêter. Une réf de suivi choisie y est donc lue avant la coupe (décision 3) ; une branche locale et un Run créé par un nœud restent coupés sans fetch. Un dépôt à une seule remote ne change pas.
+
 > Statut : accepted (grilling #800). Vocabulaire : CONTEXT.md § « Branche source », « Écart amont », « Synchro de la branche source », « Dérive de la source ». Amende #571 (« la fraîcheur appartient à l'opérateur, jamais au daemon ») et précise ADR-0042 (la coupe reste sans fetch).
 
 ## Contexte

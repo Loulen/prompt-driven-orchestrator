@@ -1,5 +1,6 @@
 //! A fake git, source tree and filesystem for the use-case tests (stage 2).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -12,6 +13,7 @@ use crate::domain::clone::CloneFailure;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefusal, FastForwardRefused};
 use crate::domain::project::StoredSetting;
 use crate::domain::provisioning::{ProvisioningPlan, ScopedRules};
+use crate::domain::remote_reads::Remote;
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
 use super::ready;
@@ -21,6 +23,8 @@ use super::ready;
 #[derive(Default)]
 pub struct FakeGit {
     fetch_error: Mutex<Option<FetchError>>,
+    /// The remotes that fail, by name, whatever `fetch_error` says.
+    failing: Mutex<HashMap<String, FetchError>>,
     fetched: Mutex<Vec<String>>,
     moved: Mutex<Vec<String>>,
     created: Mutex<Vec<PathBuf>>,
@@ -38,6 +42,9 @@ pub struct FakeGit {
 impl FakeGit {
     pub fn fail_fetch(&self, error: FetchError) {
         *self.fetch_error.lock().unwrap() = Some(error);
+    }
+    pub fn fail_remote(&self, name: &str, error: FetchError) {
+        self.failing.lock().unwrap().insert(name.into(), error);
     }
     pub fn fetched(&self) -> Vec<String> {
         self.fetched.lock().unwrap().clone()
@@ -89,6 +96,7 @@ impl Git for FakeGit {
             }],
             last_fetch_at: None,
             fetch_error: None,
+            unread_remotes: Vec::new(),
             default_source: None,
         })
     }
@@ -114,17 +122,43 @@ impl Git for FakeGit {
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
-        credentials: &'a GitCredentials,
-    ) -> BoxFuture<'a, Option<FetchError>> {
-        self.credentials.lock().unwrap().push(credentials.clone());
+        remotes: &'a [RemoteFetch],
+    ) -> BoxFuture<'a, Vec<Option<FetchError>>> {
         self.fetched
             .lock()
             .unwrap()
             .push(repo.display().to_string());
-        ready(self.fetch_error.lock().unwrap().clone())
+        let every = self.fetch_error.lock().unwrap().clone();
+        let failing = self.failing.lock().unwrap();
+        let outcomes = remotes
+            .iter()
+            .map(|remote| {
+                let given = remote.credentials.clone();
+                self.credentials.lock().unwrap().push(given);
+                failing.get(&remote.name).cloned().or(every.clone())
+            })
+            .collect();
+        ready(outcomes)
+    }
+    /// `origin` of [`Self::remote_url`]; `/two` also has `second`, on another
+    /// host.
+    fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String> {
+        let remote = |name: &str, url: String| Remote {
+            name: name.into(),
+            url: Some(url),
+            skipped: false,
+        };
+        if repo == Path::new("/two") {
+            return Ok(vec![
+                remote("origin", "https://example.com/acme/two.git".into()),
+                remote("second", "https://forge-b/acme/two.git".into()),
+            ]);
+        }
+        let origin = self.remote_url(repo).map(|url| remote("origin", url));
+        Ok(origin.into_iter().collect())
     }
     fn is_local_branch(&self, _repo: &Path, branch: &str) -> bool {
-        !branch.starts_with("origin/")
+        !branch.contains('/')
     }
     fn fast_forward(
         &self,

@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use pdo_workspace::domain::remote_reads::UnreadRemote;
+
 /// A secondary repository pinned to a Run (#465, ADR-0042).
 ///
 /// `target_repos[0]` is the **primary** repo and mirrors the legacy scalar

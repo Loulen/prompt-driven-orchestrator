@@ -233,7 +233,7 @@ export default function RepoCombobox({
                 if (narrowing || (searchOnly && value.trim() === "")) setDropdownOpen(true);
               }}
               onBlur={() => {
-                // The rows and the chevron keep the focus here (mousedown is
+                // The list and the chevron keep the focus here (mousedown is
                 // cancelled on them): a blur is leaving the field.
                 setFocused(false);
                 closeList();
@@ -317,7 +317,12 @@ export default function RepoCombobox({
         role="listbox"
         aria-label="Repositories"
       >
-        <div className="d-pop__list" data-testid={grouped ? "repo-groups-dropdown" : "recent-repos-dropdown"}>
+        {/* A click beside the rows (a group's name, a note) keeps the focus in the field, as on a row. */}
+        <div
+          className="d-pop__list"
+          onMouseDown={(e) => e.preventDefault()}
+          data-testid={grouped ? "repo-groups-dropdown" : "recent-repos-dropdown"}
+        >
           {shownGroups.map((group) => (
             <div key={group.projectId ?? group.label} role="group" aria-label={group.label} data-testid="repo-group" data-project-id={group.projectId}>
               <div className="d-caps d-pop__group ln-repo__group" title={group.label}>

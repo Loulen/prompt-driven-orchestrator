@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import RepoCombobox from "./RepoCombobox";
 
 // CORE-108: the chosen path is cut in its middle (the last segment stays whole,
@@ -127,6 +128,15 @@ describe("RepoCombobox — when its list opens (CORE-116)", () => {
     expect(screen.queryByTestId("repo-groups-dropdown")).toBeNull();
     fireEvent.click(screen.getByTestId("repo-groups-trigger"));
     expect(screen.getByTestId("repo-groups-dropdown")).toBeInTheDocument();
+  });
+
+  it("keeps the focus and the list on a click beside the rows", async () => {
+    renderCombobox({ recentRepos: [DEEP] });
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("repo-list-trigger"));
+    await user.click(screen.getByText("Recent"));
+    expect(screen.getByTestId("target-repo-input")).toHaveFocus();
+    expect(screen.getByTestId("recent-repos-dropdown")).toBeInTheDocument();
   });
 
   it("steps aside once a listed path is typed whole", () => {

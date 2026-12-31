@@ -21,6 +21,7 @@ import {
   type PipelineVariables,
 } from "../../model/chatPath";
 import type { LoopDecision } from "../../../pipeline/model/loopDecision";
+import { wasReached } from "../../model/lastRan";
 import { isTerminalRun } from "../../model/runStatus";
 import ChatFiles from "./ChatFiles";
 import PathCard from "./PathCard";
@@ -157,10 +158,10 @@ export default function ChatPath({
       {settled ? "Back to the end" : "Live node"}
     </Button>
   );
-  // The other nodes that started (running in parallel, or finished): one click reads them.
+  // The other nodes the Run got to (running in parallel, finished, skipped): one click reads them.
   const inPath = new Set([at, ...path.previous.map((p) => p.id), ...exits.map((x) => x.target.id)]);
   const others: PathNode[] = run.node_defs
-    .filter((d) => !inPath.has(d.id) && run.nodes[d.id] && run.nodes[d.id].status !== "pending")
+    .filter((d) => !inPath.has(d.id) && wasReached(run.nodes[d.id]))
     .map((d) => ({ id: d.id, name: d.name || d.id, status: run.nodes[d.id].status }));
   const openedExit = exits.find((x) => x.key === opened) ?? null;
 

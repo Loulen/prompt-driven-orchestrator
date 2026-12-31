@@ -11,3 +11,5 @@ level: minor
   Chat view opens on the last node that ran, not on a skipped one.
 - The prompt of a node that was skipped before it ran is no longer requested, which answered with an
   error.
+- In the Path, the card of a next node sits under its arrow, and a node that waits for its first session
+  slot is no longer listed among those that ran.

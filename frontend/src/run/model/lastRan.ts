@@ -23,6 +23,19 @@ function lapsOf(node: NodeState) {
   );
 }
 
+/** Stopped with the Run while it waited for its first session: nothing of it ran. */
+const stoppedUnrun = (lap: { status: NodeStatus; started_at?: string | null }) => lap.status === "stopped" && !lap.started_at;
+
+/**
+ * Whether the Run got to a node: it ran, was skipped, or its launch failed. One
+ * that waits for its first session, or was stopped while it did, is still ahead.
+ */
+export function wasReached(node: NodeState | undefined): boolean {
+  if (!node || node.status === "pending") return false;
+  if (node.status !== "waiting" && node.status !== "stopped") return true;
+  return !!node.started_at || (node.iterations ?? []).some((it) => !!it.started_at || it.status === "skipped");
+}
+
 /** The iteration that started last among those that ran, skips left out; `null` when no node ran. */
 export function lastRanOf(run: RunState): RanNode | null {
   let last: RanNode | null = null;
@@ -31,10 +44,10 @@ export function lastRanOf(run: RunState): RanNode | null {
     if (def.node_type && def.node_type !== "agent" && def.node_type !== "script") continue;
     const node = run.nodes[def.id];
     if (!node) continue;
-    for (const { iter, status, started_at } of lapsOf(node)) {
-      const at = Date.parse(started_at ?? "") || 0;
-      if (NOT_RUN.has(status) || at < lastAt) continue;
-      last = { id: def.id, iter };
+    for (const lap of lapsOf(node)) {
+      const at = Date.parse(lap.started_at ?? "") || 0;
+      if (NOT_RUN.has(lap.status) || stoppedUnrun(lap) || at < lastAt) continue;
+      last = { id: def.id, iter: lap.iter };
       lastAt = at;
     }
   }

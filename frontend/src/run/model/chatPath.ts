@@ -9,6 +9,7 @@ import type { LapBranch } from "../../shared/generated/LapBranch";
 import type { RunBranches } from "../../shared/generated/RunBranches";
 import { branchesOfEdges, lapOf } from "./branches";
 import { conditionLabel } from "./conditionLabel";
+import { wasReached } from "./lastRan";
 import { LIMIT_LABEL } from "../../lib/limitEdge";
 import { regionLapText } from "../../pipeline/model/loopRegionLap";
 import type { OperandReader } from "../../lib/conditionText";
@@ -161,9 +162,9 @@ export function chatPathOf(
   }
   // Once the node ran, a source that never did is not what led to it: the source of a loop's back
   // edge on the first lap, an untaken branch. A node not reached yet keeps them all (a join waits
-  // on each). « Ran » counts a skipped or stale node: it was reached.
+  // on each). « Ran » counts a skipped or stale node: it was reached (`wasReached`).
   const reached = !!run.nodes[nodeId] && run.nodes[nodeId].status !== "pending";
-  const shown = reached ? previous.filter((p) => p.status !== "pending") : previous;
+  const shown = reached ? previous.filter((p) => p.status === null || p.status === "completed" || wasReached(run.nodes[p.id])) : previous;
   const out: [EdgeDef, EdgeBranches | null][] = edges.flatMap((e, i) => (e.source.node === nodeId ? [[e, answers[i]]] : []));
   const value = runOperandReader(run, variables);
   const exits: PathExit[] = out.map(([edge, branch], i) => {

@@ -173,6 +173,36 @@ describe("the Path of a Run with no node at work", () => {
     expect(screen.queryByTestId("chat-files")).toBeNull();
   });
 
+  /** A node that waits for a session slot: its lap has no row, its times are those of the lap before. */
+  const queued = (id: string, ran: Lap[] = [], status: NodeStatus = "waiting") => {
+    const rows = ran.length ? node(id, ran) : null;
+    return { ...node(id, [["pending", 0]]), status, iter: ran.length + 1, started_at: rows?.started_at ?? null, completed_at: null, iterations: rows?.iterations ?? [] } as unknown as ReturnType<typeof node>;
+  };
+
+  it.each([
+    ["halted", queued("impl"), "The Run was cancelled"],
+    ["running", queued("impl"), "The Run waits for a free session slot"],
+    // Stopped with the Run, by its cancel or its archive, before its first session.
+    ["halted", queued("impl", [], "stopped"), "The Run was cancelled"],
+    ["archived", { ...queued("impl", [], "stopped"), iterations: [{ iter: 1, status: "stopped", started_at: null, completed_at: at(2) }] }, "The Run was archived"],
+  ])("%s while its first node waited for a session slot: its state, no node", (status, impl, sentence) => {
+    render(page(run(status as string, [impl as ReturnType<typeof node>], { failure_reason: "cancelled" })));
+    expect(screen.getByTestId("chat-run-end")).toHaveTextContent(sentence as string);
+    expect(within(screen.getByTestId("chat-path")).queryByTestId("node-card")).toBeNull();
+  });
+
+  it("does not list before a loop's node the next one, which waits for its first slot", () => {
+    const looped = [edge("impl", "test"), edge("test", "impl")];
+    const { rerender } = render(page(run("running", [node("impl", [["completed", 1]]), queued("test")]), { edges: looped }));
+    expect(names("chat-path-last")).toEqual(["impl"]);
+    expect(screen.queryByTestId("chat-path-previous")).toBeNull();
+    expect(screen.queryByTestId("chat-path-others")).toBeNull();
+    // At lap 2 it did run, and led there.
+    rerender(page(run("running", [node("impl", [["completed", 1], ["completed", 5]]), queued("test", [["completed", 3]])]), { edges: looped }));
+    expect(names("chat-path-last")).toEqual(["impl"]);
+    expect(names("chat-path-previous")).toEqual(["test"]);
+  });
+
   it("a Run whose nodes are not known yet says its state too", () => {
     render(page(run("waiting_for_runner", [], { node_defs: [] })));
     expect(screen.getByTestId("chat-run-end")).toHaveTextContent("The Run waits for a Runner");

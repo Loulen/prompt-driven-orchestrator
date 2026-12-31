@@ -283,6 +283,11 @@
   .chat-flow__current .cv-n {
     width: 100%;
   }
+  /* The last node that ran keeps its compact card: centred on the arrows (CORE-757). */
+  .chat-flow__current > .chat-path__pick,
+  .chat-flow__current > .cv-n[data-compact] {
+    align-self: center;
+  }
   /* Approve right under the card, no frame of its own (CORE-489). */
   .chat-flow__approve:not(:empty) {
     display: flex;
@@ -359,10 +364,12 @@
   .chat-flow__cond:hover {
     color: var(--text);
   }
-  /* The exits share the column's width, never overlapping (CORE-484). */
+  /* An exit's card sits under its arrow, never wider than its column (CORE-484). */
+  .chat-flow__exit .chat-path__pick {
+    width: auto;
+  }
   .chat-flow__exit .chat-path__pick,
   .chat-flow__exit .cv-n {
-    width: 100%;
     min-width: 0;
     max-width: 100%;
   }
@@ -782,6 +789,7 @@
     }
     .chat-page__head .ri-approve .d-btn,
     .chat-flow__approve button,
+    .chat-path__end button,
     .chat-working .d-icon,
     .chat-page .ri-cv__briefline {
       min-width: 44px;

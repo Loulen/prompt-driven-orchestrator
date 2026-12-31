@@ -171,6 +171,62 @@ async fn every_lap_at_work_of_a_collection_after_the_retried_node_is_stopped() {
     assert_eq!(stop_and_reset(&w, "second", 2).0, None, "lap 2 was done");
 }
 
+/// `worker`, then `second` once per topic.
+const FAN: &str = r#"
+name: relay
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: worker, name: worker, type: agent, outputs: [{ name: out }] }
+  - { id: second, name: second, type: agent, outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: worker, port: task } }
+  - { source: { node: worker, port: out }, target: { node: second, port: task } }
+  - { source: { node: second, port: out }, target: { node: end, port: result } }
+loops:
+  - { id: fan, kind: collection, over: topics, members: [second] }
+"#;
+
+/// The collection after the retried node is played again whole (CORE-722): the
+/// reset of its entry says so, once its items are stopped.
+#[tokio::test]
+async fn the_reset_of_a_collection_after_the_retried_node_is_on_its_entry_only() {
+    let w = world();
+    seed_run_of(&w, "r1", FAN).await;
+    record(&w, EventKind::NodeStarted, "worker", 1).await;
+    record(&w, EventKind::NodeCompleted, "worker", 1).await;
+    let mut opened = event("r1", EventKind::CollectionStarted, None);
+    opened.payload = Some(serde_json::json!({
+        "region_id": "fan", "entry": "second", "members": ["second"], "total_items": 3,
+    }));
+    w.runs.append_event().execute(&opened).await.unwrap();
+    for item in 1..=3 {
+        record(&w, EventKind::NodeStarted, "second", item).await;
+    }
+    record(&w, EventKind::NodeCompleted, "second", 2).await;
+    w.tmux.live.lock().unwrap().clear();
+    for item in [1, 3] {
+        w.tmux.live.lock().unwrap().insert(session("second", item));
+    }
+
+    retry(&w, "worker").await;
+
+    assert_eq!(live(&w), [session("worker", 2)]);
+    assert_stopped_then_reset(&w, "second", 1);
+    assert_stopped_then_reset(&w, "second", 3);
+    let events = w.store.events.lock().unwrap();
+    let resets: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == EventKind::NodeInvalidated)
+        .map(|e| {
+            let collection = e.payload.as_ref().unwrap().get("collection").cloned();
+            (e.node_id.as_deref().unwrap(), collection)
+        })
+        .collect();
+    let fan = Some(serde_json::json!("fan"));
+    assert_eq!(resets, [("worker", None), ("end", None), ("second", fan)]);
+}
+
 #[tokio::test]
 async fn a_node_already_done_after_the_retried_one_is_not_stopped() {
     let w = worker_done().await;

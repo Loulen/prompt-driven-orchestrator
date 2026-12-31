@@ -209,7 +209,6 @@ fn ends_of_settled_producers(
                 run_state,
                 frontmatter_by_node,
                 vars,
-                None,
             ))
             .filter(ends_the_run),
     );

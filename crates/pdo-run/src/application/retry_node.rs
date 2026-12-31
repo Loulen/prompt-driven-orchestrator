@@ -256,12 +256,14 @@ impl Runs {
         //  ③ from lap 2 on, only this lap and the later ones are reset (`LapReset`): the
         //     laps before keep their files and are read again (CORE-643);
         //  ④ in a collection a lap is an item: it alone is reset and replayed, with the
-        //     members after it on the same item (CORE-644).
+        //     members after it on the same item (CORE-644);
+        //  ⑤ a collection after the node is played again whole (CORE-722).
         let next_iter = target.start;
         let RetryReset {
             downstream,
             relap,
             lap,
+            collections,
             sessions,
         } = RetryReset::of(&pipeline_def, &run_state, &events, &node_id, target.lap);
         // Everything the Retry resets stops before it is reset.
@@ -280,6 +282,7 @@ impl Runs {
                     artifacts_dir: &artifacts_dir,
                     keep_artifacts,
                     lap: lap.as_ref(),
+                    collections: &collections,
                 });
             for ev in &reset.events {
                 if let Err(e) = append_event(state, ev).await {

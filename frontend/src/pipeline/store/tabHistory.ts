@@ -262,6 +262,17 @@ export function placeOpenedTab(state: EditState, tab: OpenPipeline): Partial<Edi
   return replaceWithTab(state, tab, victims);
 }
 
+/**
+ * `tab` opened without coming to the front, the user having gone elsewhere while
+ * it loaded. Single-tab mode has no place for it: it does not open.
+ */
+export function placeTabBehind(state: EditState, tab: OpenPipeline): Partial<EditState> {
+  if (state.singleTabMode || state.openTabs.some((t) => t.id === tab.id)) return {};
+  const tabSelections = { ...state.tabSelections };
+  delete tabSelections[tab.id];
+  return { openTabs: [...state.openTabs, tab], tabSelections };
+}
+
 export function edgeReferencesNode(edge: EdgeDef, nodeId: string): boolean {
   if (edge.source.node === nodeId) return true;
   return "node" in edge.target && (edge.target as { node: string }).node === nodeId;

@@ -1,11 +1,17 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { useRightPaneRouter } from "./useRightPaneRouter";
 import type { RightPaneRouterArgs } from "./useRightPaneRouter";
+import { useEditStore } from "../pipeline/store/editStore";
+import { useMountedPages } from "../platform/store/mountedPages";
+import type { ListedPageMount } from "../platform/api/pages";
 import type { Selection } from "../pipeline/store/editState";
 import type { Trigger } from "../shared/generated/Trigger";
 import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
 import type { RunState } from "../shared/generated/RunState";
+
+const askTabAgain = () => useEditStore.setState((s) => ({ frontAsked: s.frontAsked + 1 }));
+const askPage = () => useMountedPages.getState().openPage({ name: "page" } as ListedPageMount);
 
 const NO_SEL: Selection = { kind: "none", id: null };
 const nodeSel = (id: string): Selection => ({ kind: "node", id });
@@ -129,6 +135,27 @@ describe("useRightPaneRouter — #320 canvas-reclaim reconciliation", () => {
     );
     expect(setSelectedTriggerId).toHaveBeenCalledTimes(1);
     expect(setSelectedTriggerId).toHaveBeenCalledWith(null);
+  });
+
+  // CORE-706: its Pipeline still loading, the tab in front does not change.
+  it.each([
+    ["gives the pane back to the tab in front, asked for again", "other", askTabAgain, 1],
+    ["leaves the Trigger for a mounted page opened over another tab", "other", askPage, 1],
+    ["keeps the Trigger on its own tab asked for again", "p1", askTabAgain, 0],
+  ])("%s", (_what, editActiveTabId, ask, cleared) => {
+    const setSelectedTriggerId = vi.fn();
+    const args = baseArgs({
+      selectedTriggerId: "t1",
+      triggers: [trigger("t1", "p1")],
+      selection: nodeSel("n1"),
+      editActiveTabId,
+      triggerOpenedTabId: "p1",
+      setSelectedTriggerId,
+    });
+    renderHook(() => useRightPaneRouter(args));
+    expect(setSelectedTriggerId).not.toHaveBeenCalled();
+    act(ask);
+    expect(setSelectedTriggerId).toHaveBeenCalledTimes(cleared);
   });
 
   it("the Trigger's OWN openPipeline landing does NOT clear it (#320)", () => {

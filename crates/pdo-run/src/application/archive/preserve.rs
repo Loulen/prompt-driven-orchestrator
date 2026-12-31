@@ -64,10 +64,12 @@ fn staging_of(dst: &std::path::Path) -> std::path::PathBuf {
     dst.with_file_name(name)
 }
 
-/// [`copy_dir_whole`] for one file.
+/// [`copy_dir_whole`] for one file. Its mtime is kept: that of a Run's pipeline
+/// says since when its edges are what they are (`domain::branches`).
 fn copy_file_whole(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     let staging = staging_of(dst);
     std::fs::copy(src, &staging)?;
+    keep_mtime(src, &staging);
     std::fs::rename(&staging, dst)
 }
 
@@ -182,6 +184,17 @@ mod tests {
 
         assert_eq!(mtime(&dst.join("top.md")), top_t);
         assert_eq!(mtime(&dst.join("node/iter-1/out/output.md")), nested_t);
+    }
+
+    /// The date of a Run's pipeline tells the laps played before its last edit.
+    #[test]
+    fn copy_file_whole_keeps_the_mtime() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst) = (tmp.path().join("a.yaml"), tmp.path().join("b.yaml"));
+        std::fs::write(&src, "a").unwrap();
+        let written = age(&src, Duration::from_secs(3600));
+        copy_file_whole(&src, &dst).unwrap();
+        assert_eq!(mtime(&dst), written);
     }
 
     /// CORE-282: a read-only file keeps its mtime too (`std::fs::copy` carries

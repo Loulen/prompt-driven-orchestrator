@@ -1275,6 +1275,7 @@ pub async fn seed_frozen(w: &World, run_id: &str, yaml: &str) {
         "target_repo": repo.to_string_lossy(),
         "node_defs": node_defs,
         "edges": edges,
+        "routing_rules": pdo_run::domain::branches::Rules::of(&pipeline),
     }));
     if pipeline.wait_for_started_nodes {
         started.payload.as_mut().unwrap()["wait_for_started_nodes"] = serde_json::json!(true);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  acrossFromPill,
   conditionLabelOffset,
   conditionPillPlacement,
   conditionPillRect,
@@ -338,5 +339,18 @@ describe("outputLabelSlots", () => {
         { departure: "a/x", labelCount: 1 },
       ]),
     ).toEqual([0, 0]);
+  });
+});
+
+describe("acrossFromPill", () => {
+  const points = [{ x: 0, y: 0 }, { x: 200, y: 0 }];
+
+  it("takes the other side of the wire", () => {
+    expect(acrossFromPill(points, { at: { x: 100, y: -15 }, wire: { x: 100, y: 0 } })).toEqual({ x: 100, y: 30 });
+  });
+
+  it("leaves the wire to a pill that sits on it", () => {
+    const wire = { x: 100, y: 0 };
+    expect(Math.abs(acrossFromPill(points, { at: wire, wire }).y)).toBe(30);
   });
 });

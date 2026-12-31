@@ -221,6 +221,12 @@ export function conditionPillRect(center: Point, cards: Rect[], label: string): 
   return { x: x - width / 2, y: center.y - HALF_HEIGHT, width, height: 2 * HALF_HEIGHT };
 }
 
+/** Where a condition pill goes: `at` its anchor, `wire` the point of the path it sits by. */
+export interface PillSpot {
+  at: Point;
+  wire: Point;
+}
+
 /** Where a condition pill is tried, in order: spots along the wire, each on one
  *  side of it (1: above or left, as `conditionLabelOffset`), then on the other. */
 interface PillOrder {
@@ -241,8 +247,6 @@ export const LIMIT_PILL_ORDER: PillOrder = { stops: [0.2, 0.3, 0.4, 0.5, 0.6, 0.
  * first one clear of both; failing that, the first clear of the other pills.
  * Two pills on one line hid each other: a wire that skips a card runs right
  * under the pill of the edge to that card.
- *
- * `at` is the pill's anchor, `wire` the point of the path it sits beside.
  */
 export function conditionPillSpot(
   points: Point[],
@@ -250,10 +254,10 @@ export function conditionPillSpot(
   label: string,
   taken: Rect[],
   { stops, sides }: PillOrder = PILL_ORDER,
-): { at: Point; wire: Point } {
+): PillSpot {
   const overlaps = (a: Rect, b: Rect) =>
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  const spots: { at: Point; wire: Point }[] = [];
+  const spots: PillSpot[] = [];
   for (const stop of stops) {
     const wire = pathPointAt(points, stop);
     if (!wire) break;
@@ -271,4 +275,11 @@ export function conditionPillSpot(
     spots.find(clearOfPills) ??
     spots[0]
   );
+}
+
+/** The spot across the wire from a condition pill, for a second label neither of them hides. */
+export function acrossFromPill(points: Point[], { at, wire }: PillSpot): Point {
+  // A pill on the wire itself has no side: the second label takes the default one.
+  const off = at.x === wire.x && at.y === wire.y ? conditionLabelOffset(midpointAxis(points, wire)) : { x: wire.x - at.x, y: wire.y - at.y };
+  return { x: wire.x + 2 * off.x, y: wire.y + 2 * off.y };
 }

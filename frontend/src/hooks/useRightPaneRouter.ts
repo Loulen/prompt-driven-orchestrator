@@ -4,6 +4,7 @@ import type { RightPaneOwner } from "../lib/rightPaneOwner";
 import { shouldClearTriggerOnCanvasFocus } from "../trigger/model/triggerCanvasReconcile";
 import { shouldCloseInfoOnTabChange } from "../lib/infoPanelReconcile";
 import type { Selection } from "../pipeline/store/editState";
+import { useFrontAsked } from "../pipeline/store/useFrontAsked";
 import type { Trigger } from "../shared/generated/Trigger";
 import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
 import type { RunState } from "../shared/generated/RunState";
@@ -138,6 +139,16 @@ export function useRightPaneRouter(
     ) {
       setSelectedTriggerId(null);
     }
+  }
+
+  // CORE-706: a Trigger whose Pipeline still loads gives way to the tab in front
+  // asked for again (a click on it) or to a mounted page, which change neither
+  // the tab nor the selection. Its own tab in front, it stays.
+  const frontAsked = useFrontAsked();
+  const [lastFrontAsked, setLastFrontAsked] = useState(frontAsked);
+  if (lastFrontAsked !== frontAsked) {
+    setLastFrontAsked(frontAsked); // UNCONDITIONAL — mirrors the block above
+    if (selectedTriggerId !== null && editActiveTabId !== triggerOpenedTabId) setSelectedTriggerId(null);
   }
 
   // #385: the Pipeline Info peek overlay is tab-scoped and shadows the right

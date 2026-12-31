@@ -20,11 +20,13 @@
 //!   when it no longer does, and when the last branch of a join is not taken.
 //! - [`limit_reached`]: the « limit reached » edge of a loop that asks for a lap it
 //!   does not have.
+//! - [`branch_taken`]: whether an edge was taken, as a Run displays it.
 //! - [`end_wait`]: the end of a Run whose started nodes are still alive
 //!   (ADR-0086).
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
 //!   holds `waiting`.
 
+mod branch_taken;
 mod closed_loop;
 #[cfg(test)]
 mod collection_end_tests;
@@ -91,6 +93,7 @@ mod route_too_late_tests;
 mod route_wait;
 mod untaken_branch;
 
+pub use branch_taken::*;
 use closed_loop::closed_unrouted;
 pub use closed_loop::{closed_loop_reason, is_closed_loop};
 pub use collection_entry::*;
@@ -116,8 +119,8 @@ use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
 use required_input::*;
 pub use route_too_late::{already_ran_after, too_late_reason};
-use route_wait::a_forced_route_goes_on;
 pub use route_wait::awaited_by_a_route;
+use route_wait::{a_forced_route_goes_on, nodes_that_hold};
 pub use untaken_branch::reopened_by_a_lap;
 use untaken_branch::*;
 

@@ -16,7 +16,7 @@ vi.mock("./draftSessions", async (original) => ({
   draftSessionOf: () => (sessions.content ? { content: sessions.content } : undefined),
 }));
 vi.mock("../api/versions", () => ({ fetchPipelineVersion: vi.fn(), fetchPipelineVersions: vi.fn() }));
-const { savePipeline } = await import("../api/pipelines");
+const { fetchPipeline, savePipeline } = await import("../api/pipelines");
 const { fetchPipelineVersion } = await import("../api/versions");
 
 const v1 = {
@@ -142,5 +142,58 @@ describe("versions in the editor's store (ADR-0088)", () => {
     await refused;
     expect(useEditStore.getState().openTabs[0].prompts).toEqual({ a: "New." });
     vi.useRealTimers();
+  });
+
+  // CORE-706: a slow answer must not take the center back.
+  it("leaves the center to what was opened while a version loads", async () => {
+    let answer!: () => void;
+    vi.mocked(fetchPipelineVersion).mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(v1))));
+    useEditStore.setState({ openTabs: [tab()], activeTabId: "flow" });
+    const opening = useEditStore.getState().openPipelineVersion("flow", 1);
+    useEditStore.getState().setActiveTab("flow");
+    answer();
+    await opening;
+    expect(useEditStore.getState().activeTabId).toBe("flow");
+    expect(useEditStore.getState().openTabs.map((t) => t.id)).toEqual(["flow"]);
+  });
+
+  it.each(["version", "draft"])("restores behind what was opened while the %s loads", async (slow) => {
+    const synced = { ...INITIAL_DRAFT_STATE, synced: true, canWrite: true };
+    let answer!: () => void;
+    const late = <T,>(value: T) => new Promise<T>((resolve) => (answer = () => resolve(value)));
+    const detail = { ...tab(), diagnostics: [] } as never;
+    if (slow === "version") vi.mocked(fetchPipelineVersion).mockReturnValueOnce(late(v1));
+    vi.mocked(fetchPipeline).mockReturnValueOnce(slow === "draft" ? late(detail) : Promise.resolve(detail));
+    useEditStore.setState({ openTabs: [tab({ id: "other" })], activeTabId: "other" });
+    const restoring = useEditStore.getState().restoreVersion("flow", 1);
+    useEditStore.getState().setActiveTab("other");
+    answer();
+    await vi.waitFor(() => expect(useEditStore.getState().openTabs).toHaveLength(2));
+    useEditStore.setState((s) => ({ openTabs: s.openTabs.map((t) => (t.id === "flow" ? { ...t, draft: synced } : t)) }));
+    await restoring;
+    const { activeTabId, openTabs } = useEditStore.getState();
+    expect(activeTabId).toBe("other");
+    expect(openTabs.find((t) => t.id === "flow")?.prompts).toEqual({ a: "Old." });
+  });
+
+  it("leaves the center alone when the version to restore cannot be read", async () => {
+    vi.mocked(fetchPipelineVersion).mockRejectedValueOnce(new Error("unreachable"));
+    useEditStore.setState({ openTabs: [tab(), tab({ id: "other" })], activeTabId: "other" });
+    await expect(useEditStore.getState().restoreVersion("flow", 1)).rejects.toThrow("unreachable");
+    expect(useEditStore.getState().activeTabId).toBe("other");
+  });
+
+  it("says at once that the draft did not open (left meanwhile in single-tab mode)", async () => {
+    const detail = { ...tab(), diagnostics: [] } as never;
+    let answer!: () => void;
+    vi.mocked(fetchPipeline).mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(detail))));
+    useEditStore.setState({ openTabs: [tab({ id: "other" })], activeTabId: "other", singleTabMode: true });
+    const restoring = useEditStore.getState().restoreVersion("flow", 1);
+    await vi.waitFor(() => expect(fetchPipeline).toHaveBeenCalled());
+    useEditStore.getState().setActiveTab("other");
+    answer();
+    await expect(restoring).rejects.toThrow("did not open");
+    expect(useEditStore.getState().openTabs.map((t) => t.id)).toEqual(["other"]);
+    useEditStore.setState({ singleTabMode: false });
   });
 });

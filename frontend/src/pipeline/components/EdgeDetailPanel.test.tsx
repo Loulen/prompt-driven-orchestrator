@@ -507,3 +507,36 @@ describe("EdgeDetailPanel", () => {
     });
   });
 });
+
+describe("EdgeDetailPanel on a Run", () => {
+  const laps = [7, 6, 5, 4, 3, 2, 1].map((lap) => ({ lap, outcome: "not_taken" as const, forced: false, read: [], reason: null }));
+  const branches = {
+    edges: [
+      { source_node: "reviewer", source_ports: ["verdict"], target_node: "impl", target_port: baseEdge.target.port, laps, waits_for: [] },
+    ],
+  };
+
+  it("opens on what the Run did with the edge", () => {
+    seedEdge(baseEdge);
+    render(<EdgeDetailPanel run={{ branches, failed: false, retry: () => {} }} />);
+    const titles = [...screen.getByTestId("edge-detail-panel").querySelectorAll(".d-sec__title")].map((t) => t.textContent);
+    expect(titles[0]).toBe("In this run");
+    expect(titles).not.toContain("Runtime");
+  });
+
+  it("lets the reader of a followed Run unfold its laps, and edit nothing", () => {
+    seedEdge(baseEdge);
+    render(<EdgeDetailPanel run={{ branches, failed: false, retry: () => {} }} locked />);
+    expect(screen.getByTestId("inspector-locked")).toBeDisabled();
+    const earlier = screen.getByTestId("edge-run-earlier");
+    expect(earlier).toBeEnabled();
+    fireEvent.click(earlier);
+    expect(screen.getAllByRole("term").filter((t) => t.textContent?.startsWith("Lap"))).toHaveLength(7);
+  });
+
+  it("says nothing of a Run on a template", () => {
+    seedEdge(baseEdge);
+    render(<EdgeDetailPanel />);
+    expect(screen.queryByTestId("edge-run-section")).toBeNull();
+  });
+});

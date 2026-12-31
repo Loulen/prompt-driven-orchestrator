@@ -1,10 +1,8 @@
-// The Outputs, Routing and trigger-status sections of the edge detail panel.
+// The Outputs and Routing sections of the edge detail panel.
 import { Activity, Lock, RefreshCw } from "lucide-react";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
-import { EmptyState, IconButton, KeyValue } from "../../shared/ui/kit";
-import type { EdgeTriggerStatus } from "../model/pipeline";
+import { EmptyState, IconButton } from "../../shared/ui/kit";
 import { FormRow } from "./InspectorPrimitives";
-import IterMark from "../../run/components/IterMark";
 
 /**
  * The Outputs section (#843): one checkbox per output the source node declares,
@@ -100,53 +98,4 @@ export function RoutingSection({
       </FormRow>
     </div>
   );
-}
-
-export function TriggerStatusView({ trigger }: { trigger: EdgeTriggerStatus | null }) {
-  if (!trigger) {
-    return (
-      <div data-testid="trigger-status-empty" title="Shown here while a run evaluates this edge, never on the canvas">
-        <EmptyState icon={Activity} layout="row">
-          No run yet
-        </EmptyState>
-      </div>
-    );
-  }
-  return (
-    <div data-testid="trigger-status">
-      <KeyValue
-        rows={[
-          { k: "Fired", v: trigger.fired ? "fired" : "not fired" },
-          ...(trigger.condition != null ? [{ k: "Condition", v: trigger.condition, mono: true }] : []),
-          ...(trigger.iter != null || trigger.evaluated_at != null
-            ? [
-                {
-                  k: "Evaluated",
-                  mono: true,
-                  v: (
-                    <>
-                      {trigger.iter != null && <IterMark iter={trigger.iter} />}
-                      {trigger.iter != null && trigger.evaluated_at ? " · " : ""}
-                      {trigger.evaluated_at ? formatTime(trigger.evaluated_at) : ""}
-                    </>
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
-    </div>
-  );
-}
-
-function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
 }

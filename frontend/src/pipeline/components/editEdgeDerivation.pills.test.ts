@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { deriveEditEdges } from "./editEdgeDerivation";
 import { conditionPillWidth } from "../../lib/edgeLabels";
+import type { LapBranch } from "../../shared/generated/LapBranch";
 import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 
 const node = (id: string, outputs: string[]): EditorNodeDef => ({
@@ -132,5 +133,55 @@ describe("deriveEditEdges — a « limit reached » edge", () => {
   it("leaves its source card when the loop has no frame", () => {
     const [limit] = deriveEditEdges(pipeline(["tester"]));
     expect(limit.data).toMatchObject({ label: "limit reached", isLimit: true, frameId: null });
+  });
+});
+
+describe("deriveEditEdges — twins between the same two nodes", () => {
+  type Edge = EditorPipelineDef["edges"][number];
+  const to = (target: string, extra: Partial<Edge>): Edge => ({
+    source: { node: "tester", port: "out" },
+    target: { node: target, port: "in" },
+    ...extra,
+  });
+  const lanes = (edges: Edge[]) =>
+    deriveEditEdges({ name: "p", version: "1.0", variables: {}, nodes: [node("tester", ["out"]), node("ship", []), node("fix", [])], edges }).map(
+      (e) => e.data?.twins,
+    );
+  const pass = { when: { verdict: { eq: "PASS" } } };
+
+  it("puts each in its own lane, and tells it the pills of the others", () => {
+    const pills = ["verdict = PASS", "else"];
+    expect(lanes([to("ship", pass), to("fix", pass), to("ship", { else: true })])).toEqual([{ lane: 0, pills }, null, { lane: 1, pills }]);
+  });
+
+  it("leaves alone the edges whose routes differ already", () => {
+    const byHand = { mode: "manual" as const, waypoints: [{ x: 1, y: 2 }] };
+    expect(lanes([to("ship", pass), to("ship", byHand), to("ship", { target_side: "top" })])).toEqual([null, null, null]);
+  });
+});
+
+describe("deriveEditEdges — the branches of a Run", () => {
+  const pipeline: EditorPipelineDef = {
+    name: "p",
+    version: "1.0",
+    variables: {},
+    nodes: [node("tester", ["out"]), node("ship", [])],
+    edges: [{ source: { node: "tester", port: "out" }, target: { node: "ship", port: "in" }, when: { verdict: { eq: "PASS" } } }],
+  };
+  const lap = (outcome: LapBranch["outcome"], forced = false): LapBranch => ({ lap: null, outcome, forced, read: [], reason: null });
+  const shown = (laps: LapBranch[]) =>
+    deriveEditEdges(pipeline, null, [
+      { source_node: "tester", source_ports: ["out"], target_node: "ship", target_port: "in", laps, waits_for: [] },
+    ])[0].data;
+
+  it("draws the latest lap", () => {
+    expect(shown([lap("taken", true), lap("not_taken")])).toMatchObject({ branch: "taken", forced: true });
+    expect(shown([lap("not_taken"), lap("taken")])).toMatchObject({ branch: "not_taken", forced: false });
+  });
+
+  it("leaves an edge not judged as it is drawn", () => {
+    expect(shown([lap("pending")])?.branch).toBeUndefined();
+    expect(shown([lap("unknown")])?.branch).toBeUndefined();
+    expect(deriveEditEdges(pipeline)[0].data?.branch).toBeUndefined();
   });
 });

@@ -220,13 +220,12 @@ export interface TabHistory {
 
 export interface EditState {
   pipelines: PipelineListEntry[];
-  /**
-   * CORE-248: the sentence when the caller may not read the pipelines (`GET /pipelines`
-   * refused); `null` when the list was read (or not yet asked).
-   */
+  /** CORE-248: why the caller may not read the pipelines, `null` once the list is read (or not yet asked). */
   pipelinesRefused: string | null;
   openTabs: OpenPipeline[];
   activeTabId: string | null;
+  /** How many times the tab in front was asked for again: what was opening then is given up. */
+  frontAsked: number;
   selection: Selection;
   /**
    * The selection each tab had when another one came to the front: back on
@@ -255,8 +254,10 @@ export interface EditState {
   loadPipelines: () => Promise<void>;
   /** ADR-0088: the shared draft of the listed pipeline `id`, as announced. */
   showListedDraft: (id: string, draft: DraftSummary) => void;
-  openPipeline: (id: string, scope?: PipelineScope) => Promise<void>;
-  openRunPipeline: (runId: string) => Promise<void>;
+  /** Dropped once something else is asked for. With `stillAsked` (the gesture began before), its tab then opens behind. */
+  openPipeline: (id: string, scope?: PipelineScope, stillAsked?: () => boolean) => Promise<void>;
+  /** Dropped once something else is asked for. Its tab waits for `ready`. */
+  openRunPipeline: (runId: string, ready?: Promise<void>) => Promise<void>;
   closeRunPipeline: (runId: string) => void;
   closeTab: (id: string) => void;
   // Atomic mass-close (#342): removes every id in ONE `set()`. Never loop

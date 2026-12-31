@@ -16,6 +16,7 @@ use crate::application::node::project_tiers::project_skills;
 use crate::application::node::prompt::{default_auto_name_with, RunNameHint};
 use crate::application::ports::InstanceDefaults;
 use crate::application::session_claim::SessionClaim;
+use crate::domain::branches::{Rules, RULES_KEY};
 use crate::domain::event::{
     edge_info_from_pipeline, node_def_from_pipeline, EdgeInfo, Event, EventKind, NodeDefInfo,
 };
@@ -85,6 +86,8 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
         "input": req.input,
         "edges": edge_infos,
         "node_defs": node_def_infos,
+        // Nothing else says later which edges an edit of the Run rewrote.
+        (RULES_KEY): Rules::of(pipeline),
     });
     if let Some(vars) = variables_json {
         run_payload["variables"] = vars;

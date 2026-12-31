@@ -11,6 +11,8 @@ import TopBar from "./TopBar";
 import { useShellSelection } from "./useShellSelection";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
+import { askCenter } from "../pipeline/store/centerAsk";
+import { useInfoRequest } from "../pipeline/store/infoRequest";
 import { useMountedPages } from "../platform/store/mountedPages";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
 import ExtensionContextProvider from "../shared/extensions/ExtensionContextProvider";
@@ -123,6 +125,7 @@ beforeEach(() => {
   resetPages();
   resetToasts();
   resetPipelineReturn();
+  useInfoRequest.setState({ request: null });
   useStats.setState({ intent: null });
   useMountedPages.getState().reset();
   setBundleLoader(async () => ({ PanelTab: () => null, Page: () => null }));
@@ -330,5 +333,176 @@ describe("a mounted page's tab shown", () => {
     fireEvent.click(screen.getByTestId("home"));
     await settle();
     expect(window.location.hash).toBe("");
+  });
+});
+
+// CORE-706: the tab in front stays, so its address does not move by itself.
+describe("a link given up by a click on the tab already in front", () => {
+  const asked = () => act(() => useEditStore.getState().setActiveTab(RUN_TAB.id));
+
+  it.each(["#/runs/r-1b", "#/pipelines/instance/delivery", "#/pipelines/delivery"])(
+    "gives the address back to that tab, in place (%s)",
+    async (link) => {
+      await mountOn("/#/runs/r-1", RUN_TAB);
+      let answer!: () => void;
+      const { openPipeline } = useEditStore.getState();
+      const slow = new Promise<void>((resolve) => (answer = resolve));
+      // The Run's state for a link toward a Run; the pipeline for the others.
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url === "/pipelines") return Response.json(library);
+          await slow;
+          return Response.json({ run_id: "r-1b", nodes: {}, node_defs: [] });
+        }),
+      );
+      useEditStore.setState({ openPipeline: () => slow, pipelines: library as never });
+      await follow(link);
+      const entries = window.history.length;
+      asked();
+      expect(window.location.hash).toBe("#/runs/r-1");
+      expect(window.history.length).toBe(entries);
+
+      act(() => answer());
+      await settle();
+      expect(window.location.hash).toBe("#/runs/r-1");
+      expect(useEditStore.getState().activeTabId).toBe(RUN_TAB.id);
+      // No « Back to … » nor Pipeline info for a Pipeline that did not open.
+      expect(screen.queryByTestId("pipeline-link-back")).toBeNull();
+      expect(useInfoRequest.getState().request).toBeNull();
+      useEditStore.setState({ openPipeline });
+    },
+  );
+
+  it("gives it back to the mounted page in front, asked for again", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    act(() => useMountedPages.getState().openPage({ name: "conges" } as never));
+    let answer!: () => void;
+    useEditStore.setState({ openPipeline: () => new Promise<void>((resolve) => (answer = resolve)) });
+    await follow("#/pipelines/delivery");
+    expect(window.location.hash).toBe("#/pipelines/instance/delivery");
+    act(() => useMountedPages.getState().showPage("conges"));
+    expect(window.location.hash).toBe("#/pages/conges");
+    act(() => answer());
+  });
+
+  it("leaves alone a link that names it, its node included", async () => {
+    await mountOn("/#/runs/r-1/nodes/work", RUN_TAB);
+    asked();
+    expect(window.location.hash).toBe("#/runs/r-1/nodes/work");
+  });
+});
+
+describe("a link whose first request answers after something else was asked for, still opening", () => {
+  it.each(["#/runs/r-1b", "#/pipelines/instance/delivery", "#/pipelines/delivery"])(
+    "is given up, the address back to the tab in front (%s)",
+    async (link) => {
+      await mountOn("/#/runs/r-1", RUN_TAB);
+      const { openPipeline } = useEditStore.getState();
+      const opening = vi.fn(async () => {});
+      let answer!: () => void;
+      const slow = new Promise<void>((resolve) => (answer = resolve));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          await slow;
+          return Response.json(url === "/pipelines" ? library : { run_id: "r-1b", nodes: {}, node_defs: [] });
+        }),
+      );
+      useEditStore.setState({ openPipeline: opening, loadPipelines: () => slow, pipelines: library as never });
+      await follow(link);
+      askCenter("still-opening");
+      act(() => answer());
+      await settle();
+      expect(opening).not.toHaveBeenCalled();
+      expect(useEditStore.getState().activeTabId).toBe(RUN_TAB.id);
+      expect(window.location.hash).toBe("#/runs/r-1");
+      useEditStore.setState({ openPipeline });
+    },
+  );
+});
+
+describe("a link followed while something else is opening", () => {
+  it("counts from its click: what was opening is given up", async () => {
+    await mountOn("/", null);
+    const wanted = askCenter("still-opening");
+    await follow("#/runs/r-1");
+    expect(wanted()).toBe(false);
+    expect(window.location.hash).toBe("#/runs/r-1");
+  });
+
+  it("followed twice, opens once, without giving its address back in between", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    useEditStore.setState({ loadPipelines: () => slow, pipelines: library as never });
+    await follow("#/pipelines/instance/delivery");
+    const entries = window.history.length;
+    act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+    act(() => answer());
+    await settle();
+    expect(useEditStore.getState().activeTabId).toBe("delivery");
+    expect(window.location.hash).toBe("#/pipelines/instance/delivery");
+    expect(window.history.length).toBe(entries);
+  });
+});
+
+describe("a link toward a mounted page", () => {
+  const conges = { name: "conges", port: 6612 } as PageMount;
+
+  /** The browser follows it itself: an `<a href>`, the address bar. */
+  async function followPage(link: string) {
+    act(() => {
+      window.location.hash = link;
+    });
+    await settle();
+    expect(window.location.hash).toBe(link);
+  }
+
+  /** `/pages`, answered when the returned function is called. */
+  function slowPages(mounts: PageMount[]): () => void {
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        await slow;
+        return Response.json(mounts);
+      }),
+    );
+    return () => act(() => answer());
+  }
+
+  it("counts from its click: what was opening is given up, the page opens", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    const wanted = askCenter("still-opening");
+    const answer = slowPages([conges]);
+    await followPage("#/pages/conges");
+    expect(wanted()).toBe(false);
+    answer();
+    await settle();
+    expect(useMountedPages.getState().active).toBe("conges");
+    expect(window.location.hash).toBe("#/pages/conges");
+  });
+
+  it("is given up for what was asked for after it, the address back to the tab in front", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    const answer = slowPages([conges]);
+    await followPage("#/pages/conges");
+    const wanted = askCenter("still-opening");
+    answer();
+    await settle();
+    expect(wanted()).toBe(true);
+    expect(useMountedPages.getState().active).toBeNull();
+    expect(window.location.hash).toBe("#/runs/r-1");
+  });
+
+  it("toward a page nobody mounted gives the address back to the tab in front", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    const answer = slowPages([]);
+    await followPage("#/pages/ghost");
+    answer();
+    await settle();
+    expect(window.location.hash).toBe("#/runs/r-1");
   });
 });

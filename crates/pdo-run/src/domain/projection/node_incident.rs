@@ -1,6 +1,8 @@
-//! A node fails, is interrupted, stopped, goes stale, is invalidated, retries
-//! its frontmatter, or delivers onto the Run's branch.
+//! A node fails, is interrupted, stopped (alone or with its Run, archived),
+//! goes stale, is invalidated, retries its frontmatter, or delivers onto the
+//! Run's branch.
 
+use super::support::settled_row;
 use crate::domain::event::{Event, RESET_NODES};
 use crate::domain::state::*;
 
@@ -155,6 +157,36 @@ pub(super) fn node_stopped(state: &mut RunState, event: &Event) {
                 it.status = NodeStatus::Stopped;
                 it.completed_at = Some(event.ts.clone());
             }
+        }
+    }
+}
+
+/// Why a node reads stopped once its Run is archived.
+const ARCHIVED_BEFORE_ITS_END: &str = "the Run was archived before this node ended";
+
+/// Every other end of a Run records the stop of what is still at work in it;
+/// its archive kills the sessions and records `event` alone. What ran, waited
+/// for someone or for a session slot stops there. A node that says how it
+/// ended keeps it, an interrupted one its incident.
+pub(super) fn stopped_by_archive(state: &mut RunState, event: &Event) {
+    for node in state.nodes.values_mut() {
+        // A lap that waits for its slot may have no row yet: without one the
+        // node would read its previous lap.
+        let waits_for = (node.status == NodeStatus::Waiting).then_some(node.iter);
+        if let Some(iter) = waits_for.filter(|i| !node.iterations.iter().any(|l| l.iter == *i)) {
+            let row = settled_row(iter, NodeStatus::Stopped, event);
+            node.iterations.push(row);
+        }
+        for lap in &mut node.iterations {
+            if lap.status.can_progress() {
+                lap.status = NodeStatus::Stopped;
+                lap.completed_at = Some(event.ts.clone());
+            }
+        }
+        if node.status.can_progress() {
+            node.status = NodeStatus::Stopped;
+            node.completed_at = Some(event.ts.clone());
+            node.failure_reason = Some(ARCHIVED_BEFORE_ITS_END.to_string());
         }
     }
 }

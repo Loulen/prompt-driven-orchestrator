@@ -58,15 +58,55 @@ fn erase_with_run(state: &mut RunState, event: &Event) {
 }
 
 pub fn project(events: &[Event]) -> Option<RunState> {
-    if events.is_empty() {
-        return None;
+    let mut fold = Fold::over(events)?;
+    for event in events {
+        fold.apply(event);
+    }
+    fold.sealed(events)
+}
+
+/// The state of the Run after each of `lengths`, a number of events of its log in
+/// ascending order, handed to `visit` one at a time: what [`project`] says of each
+/// of these beginnings, for one single fold. Not called for a beginning that says
+/// nothing yet.
+pub fn project_along(
+    events: &[Event],
+    lengths: impl IntoIterator<Item = usize>,
+    mut visit: impl FnMut(usize, &RunState),
+) {
+    let Some(mut fold) = Fold::over(events) else {
+        return;
+    };
+    let mut done = 0;
+    for length in lengths {
+        while done < length.min(events.len()) {
+            fold.apply(&events[done]);
+            done += 1;
+        }
+        if let Some(state) = fold.clone().sealed(&events[..done]) {
+            visit(length, &state);
+        }
+    }
+}
+
+/// A Run's log being folded, event after event.
+#[derive(Clone)]
+struct Fold {
+    state: RunState,
+    waits: DeclaredWaitLedger,
+}
+
+impl Fold {
+    fn over(events: &[Event]) -> Option<Self> {
+        let run_id = events.first()?.run_id.clone();
+        Some(Self {
+            state: RunState::new(run_id, String::new()),
+            waits: DeclaredWaitLedger::default(),
+        })
     }
 
-    let run_id = events[0].run_id.clone();
-    let mut state = RunState::new(run_id, String::new());
-    let mut waits = DeclaredWaitLedger::default();
-
-    for event in events {
+    fn apply(&mut self, event: &Event) {
+        let Self { state, waits } = self;
         waits.observe(event);
         match event.kind {
             EventKind::RunStarted
@@ -87,13 +127,16 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunInterrupted
             | EventKind::SandboxPrepStarted
             | EventKind::SandboxPrepReady => {
-                apply_run_event(&mut state, event);
-                set_aside::end_with_run(&mut state);
-                erase_with_run(&mut state, event);
+                apply_run_event(state, event);
+                if event.kind == EventKind::RunArchived {
+                    waits.close_all(&event.ts);
+                }
+                set_aside::end_with_run(state);
+                erase_with_run(state, event);
             }
             EventKind::RunSecretGiven => {
                 state.secrets.give(event);
-                erase_with_run(&mut state, event);
+                erase_with_run(state, event);
             }
             EventKind::RunSetAside
             | EventKind::RunResumeAsked
@@ -102,8 +145,8 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunResumeRefused
             | EventKind::RunResumeDone
             | EventKind::NodeRelaunchAsked => {
-                set_aside::apply(&mut state, event);
-                secret_requests::follow_resume(&mut state, event);
+                set_aside::apply(state, event);
+                secret_requests::follow_resume(state, event);
             }
 
             EventKind::NodeWaiting
@@ -120,34 +163,34 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::NodeStale
             | EventKind::NodeInvalidated
             | EventKind::FrontmatterRetryPending => {
-                apply_node_event(&mut state, event);
-                secret_requests::follow_node(&mut state, event);
-                set_aside::settle(&mut state, event);
+                apply_node_event(state, event);
+                secret_requests::follow_node(state, event);
+                set_aside::settle(state, event);
             }
 
             EventKind::MergeConflictDetected
             | EventKind::MergeResolvedInNodeFavour
             | EventKind::MergeResolverStarted
             | EventKind::MergeResolverCompleted
-            | EventKind::MergeResolverFailed => apply_merge_event(&mut state, event),
+            | EventKind::MergeResolverFailed => apply_merge_event(state, event),
 
-            EventKind::SwitchRouted => apply_switch_event(&mut state, event),
+            EventKind::SwitchRouted => apply_switch_event(state, event),
 
             EventKind::LoopIterStarted
             | EventKind::LoopBreakReceived
             | EventKind::LoopMaxReached
-            | EventKind::LoopDone => apply_loop_event(&mut state, event),
+            | EventKind::LoopDone => apply_loop_event(state, event),
 
             EventKind::ForEachStarted
             | EventKind::ForEachEmpty
             | EventKind::ForEachBreakReceived
-            | EventKind::ForEachDone => apply_foreach_event(&mut state, event),
+            | EventKind::ForEachDone => apply_foreach_event(state, event),
             EventKind::CollectionStarted
             | EventKind::CollectionEmpty
-            | EventKind::CollectionDone => apply_collection_event(&mut state, event),
+            | EventKind::CollectionDone => apply_collection_event(state, event),
 
             EventKind::PipelineLint | EventKind::PipelineModified => {
-                apply_pipeline_event(&mut state, event)
+                apply_pipeline_event(state, event)
             }
 
             // Informational only: the node stays Running, no node/run state touched.
@@ -171,29 +214,33 @@ pub fn project(events: &[Event]) -> Option<RunState> {
                 crate::domain::review_comment::fold(&mut state.review_comments, event)
             }
 
-            EventKind::CommandIssued => apply_command_event(&mut state, event),
+            EventKind::CommandIssued => apply_command_event(state, event),
         }
     }
 
-    // #328: a log with no RunStarted is an invalid fragment (e.g. a late event
-    // appended after a forget) — never surface it as a phantom Running run.
-    state.started_at.as_ref()?;
+    /// The state once every event was applied. `None` for a log that opens no Run.
+    fn sealed(self, events: &[Event]) -> Option<RunState> {
+        let Self { mut state, waits } = self;
+        // #328: a log with no RunStarted is an invalid fragment (e.g. a late event
+        // appended after a forget) — never surface it as a phantom Running run.
+        state.started_at.as_ref()?;
 
-    // Each iteration carries its declared waits — the closed ones Stats ›
-    // Performance subtracts, and the one still open — so the node panel
-    // derives the Active duration by the same rule.
-    for node in state.nodes.values_mut() {
-        for iteration in &mut node.iterations {
-            iteration.waited_ms = waits.waited_ms(&node.node_id, iteration.iter).round() as i64;
-            iteration.open_wait_since = waits
-                .open_since(&node.node_id, iteration.iter)
-                .map(str::to_string);
+        // Each iteration carries its declared waits — the closed ones Stats ›
+        // Performance subtracts, and the one still open — so the node panel
+        // derives the Active duration by the same rule.
+        for node in state.nodes.values_mut() {
+            for iteration in &mut node.iterations {
+                iteration.waited_ms = waits.waited_ms(&node.node_id, iteration.iter).round() as i64;
+                iteration.open_wait_since = waits
+                    .open_since(&node.node_id, iteration.iter)
+                    .map(str::to_string);
+            }
         }
+
+        finalize(&mut state, events);
+
+        Some(state)
     }
-
-    finalize(&mut state, events);
-
-    Some(state)
 }
 
 #[cfg(test)]
@@ -1846,6 +1893,107 @@ mod tests {
             state.completed_at.as_deref(),
             Some("2026-01-01T00:05:00.000Z")
         );
+    }
+
+    /// The log of a Run of `nodes`, archived at 00:05 by its last event.
+    fn archived_at_five(nodes: Vec<Event>) -> Vec<Event> {
+        let mut events = vec![make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "archival-test" }),
+        )];
+        events.extend(nodes);
+        events.push(Event {
+            ts: "2026-01-01T00:05:00.000Z".into(),
+            ..make_event(EventKind::RunArchived, None, None)
+        });
+        events
+    }
+
+    #[test]
+    fn what_was_at_work_in_an_archived_run_stops_with_it() {
+        let state = project(&archived_at_five(vec![
+            make_event(EventKind::NodeStarted, Some("runs"), Some(1)),
+            make_event(EventKind::NodeStarted, Some("asks"), Some(1)),
+            Event {
+                payload: Some(serde_json::json!({ "cause": "declared", "message": "which?" })),
+                ..make_event(EventKind::NodeAwaitingUser, Some("asks"), Some(1))
+            },
+        ]))
+        .unwrap();
+
+        let end = Some("2026-01-01T00:05:00.000Z");
+        for id in ["runs", "asks"] {
+            let node = &state.nodes[id];
+            assert_eq!(node.status, NodeStatus::Stopped, "{id}");
+            assert_eq!(node.completed_at.as_deref(), end, "{id}");
+            assert_eq!(
+                node.failure_reason.as_deref(),
+                Some("the Run was archived before this node ended"),
+                "{id}"
+            );
+            assert_eq!(node.iterations[0].status, NodeStatus::Stopped, "{id}");
+            assert_eq!(node.iterations[0].completed_at.as_deref(), end, "{id}");
+        }
+        assert!(state.laps_at_work().is_empty());
+        // Its wait ends with it: the panel counts no more time.
+        let asks = &state.nodes["asks"];
+        assert!(asks.awaiting.is_none());
+        assert_eq!(asks.iterations[0].open_wait_since, None);
+        assert_eq!(asks.iterations[0].waited_ms, 5 * 60 * 1000);
+    }
+
+    #[test]
+    fn a_node_waiting_for_a_slot_in_an_archived_run_stops_at_the_lap_it_waited_for() {
+        let state = project(&archived_at_five(vec![
+            make_event(EventKind::NodeStarted, Some("w"), Some(1)),
+            make_event(EventKind::NodeCompleted, Some("w"), Some(1)),
+            make_event(EventKind::NodeWaiting, Some("w"), Some(2)),
+        ]))
+        .unwrap();
+
+        let node = &state.nodes["w"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Stopped, 2));
+        let laps: Vec<_> = node
+            .iterations
+            .iter()
+            .map(|l| (l.iter, &l.status))
+            .collect();
+        assert_eq!(
+            laps,
+            [(1, &NodeStatus::Completed), (2, &NodeStatus::Stopped)]
+        );
+        assert_eq!(node.iterations[1].started_at, None);
+    }
+
+    #[test]
+    fn a_node_that_ended_before_the_archive_keeps_its_end() {
+        let state = project(&archived_at_five(vec![
+            make_event(EventKind::NodeStarted, Some("done"), Some(1)),
+            make_event(EventKind::NodeCompleted, Some("done"), Some(1)),
+            make_event(EventKind::NodeStarted, Some("failed"), Some(1)),
+            Event {
+                payload: Some(serde_json::json!({ "reason": "boom" })),
+                ..make_event(EventKind::NodeFailed, Some("failed"), Some(1))
+            },
+            make_event(EventKind::NodeStarted, Some("died"), Some(1)),
+            make_event(EventKind::NodeInterrupted, Some("died"), Some(1)),
+        ]))
+        .unwrap();
+
+        assert_eq!(state.nodes["done"].status, NodeStatus::Completed);
+        assert_eq!(state.nodes["failed"].status, NodeStatus::Failed);
+        assert_eq!(
+            state.nodes["failed"].failure_reason.as_deref(),
+            Some("boom")
+        );
+        assert_eq!(state.nodes["died"].status, NodeStatus::Interrupted);
+        for id in ["done", "failed"] {
+            assert_eq!(
+                state.nodes[id].completed_at.as_deref(),
+                Some("2026-01-01T00:00:00.000Z")
+            );
+        }
     }
 
     #[test]

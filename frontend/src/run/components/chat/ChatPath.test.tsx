@@ -7,12 +7,19 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
+import type { LapBranch } from "../../../shared/generated/LapBranch";
 import type { RunState } from "../../../shared/generated/RunState";
 
 const fetchNodeIO = vi.fn();
 vi.mock("../../api/nodes", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchNodeIO: (...args: unknown[]) => fetchNodeIO(...args),
+}));
+
+const fetchRunBranches = vi.fn();
+vi.mock("../../api/runs", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchRunBranches: (id: string) => fetchRunBranches(id),
 }));
 
 const { default: ChatPath } = await import("./ChatPath");
@@ -55,6 +62,15 @@ const run = {
 
 const file = (path: string) => ({ path, exists: true, size: 100, frontmatter: null });
 
+/** What the daemon says of the exits of `test`: the latest lap first. */
+function answers(toShip: Partial<LapBranch>[], toImpl: Partial<LapBranch>[] = []) {
+  const laps = (given: Partial<LapBranch>[]) => given.map((l) => ({ lap: null, outcome: "pending", forced: false, read: [], reason: null, ...l }));
+  const of = (target_node: string, given: Partial<LapBranch>[]) => ({
+    source_node: "test", source_ports: ["out"], target_node, target_port: "in", laps: laps(given), waits_for: [],
+  });
+  fetchRunBranches.mockResolvedValue({ edges: [of("ship", toShip), of("impl", toImpl)] });
+}
+
 function renderPath() {
   return render(
     <ChatPath run={run} nodeId="test" edges={edges} live={false} />,
@@ -62,6 +78,8 @@ function renderPath() {
 }
 
 beforeEach(() => {
+  fetchRunBranches.mockReset();
+  fetchRunBranches.mockResolvedValue({ edges: [] });
   fetchNodeIO.mockReset();
   fetchNodeIO.mockImplementation((_r: string, _n: string, iter: number) =>
     Promise.resolve({
@@ -153,45 +171,39 @@ describe("ChatPath", () => {
     expect(screen.getByTestId("chat-exit-predicate")).toHaveTextContent("iter gte 5");
   });
 
-  it("says which iteration took the exit once the node has been evaluated", () => {
-    const done = {
+  const verdict = (value: string) => [{ field: "verdict", value }];
+
+  it("says what the Run did with an exit, and the value read", async () => {
+    answers([{ lap: 2, outcome: "taken", read: verdict("Pass") }]);
+    renderPath();
+    expect(await screen.findByTestId("chat-exit-taken")).toHaveTextContent("taken");
+    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
+    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Lap 2 · taken · verdict = Pass");
+  });
+
+  it("reads the daemon alone: a target that ran by another way is no exit taken", async () => {
+    answers([{ outcome: "not_taken", read: verdict("Fail") }]);
+    const ran = {
       ...run,
       nodes: { ...run.nodes, test: st("test", "completed"), ship: st("ship", "running") },
     } as unknown as RunState;
-    render(<ChatPath run={done} nodeId="test" edges={edges} live={false} />);
+    render(<ChatPath run={ran} nodeId="test" edges={edges} live={false} />);
     fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
-    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · taken");
-    expect(screen.getByTestId("chat-exit-taken")).toBeInTheDocument();
-  });
-
-  it("does not call taken an exit whose target the Run pruned", () => {
-    const pruned = {
-      ...run,
-      nodes: { ...run.nodes, test: st("test", "completed"), ship: { ...st("ship", "skipped"), pruned: true } },
-    } as unknown as RunState;
-    render(<ChatPath run={pruned} nodeId="test" edges={edges} live={false} />);
-    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
-    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · not taken");
+    expect(await screen.findByTestId("chat-exit-iter")).toHaveTextContent("In this run · not taken · verdict = Fail");
     expect(screen.queryByTestId("chat-exit-taken")).toBeNull();
   });
 
-  it("does not call taken the exit going back when the node passed", () => {
-    const lap = (started: string, ended: string) => ({
-      started_at: started,
-      completed_at: ended,
-      iterations: [{ iter: 1, status: "completed", started_at: started, completed_at: ended }],
-    });
-    const passed = {
-      ...run,
-      nodes: {
-        ...run.nodes,
-        impl: { ...st("impl", "completed"), ...lap("2026-12-25T10:00:00Z", "2026-12-25T10:01:00Z") },
-        test: { ...st("test", "completed"), ...lap("2026-12-25T10:02:00Z", "2026-12-25T10:03:00Z") },
-      },
-    } as unknown as RunState;
-    render(<ChatPath run={passed} nodeId="test" edges={edges} live={false} />);
-    fireEvent.click(screen.getAllByTestId("chat-exit-condition")[1]);
-    expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · not taken");
+  it("says the lap of the iteration on screen, the exit going back included", async () => {
+    answers([{ lap: 2, outcome: "taken" }, { lap: 1, outcome: "not_taken" }], [{ lap: 2, outcome: "not_taken" }, { lap: 1, outcome: "taken" }]);
+    render(<ChatPath run={run} nodeId="test" iter={1} onScreen edges={edges} live={false} />);
+    const taken = await screen.findByTestId("chat-exit-taken");
+    expect(screen.getAllByTestId("chat-exit")[1]).toContainElement(taken);
+  });
+
+  it("says a route forced by hand", async () => {
+    answers([{ lap: 2, outcome: "taken", forced: true }]);
+    renderPath();
+    expect(await screen.findByTestId("chat-exit-taken")).toHaveTextContent("taken, forced");
   });
 
   it("explains the fallback exit", () => {

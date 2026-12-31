@@ -111,6 +111,19 @@ pub(crate) fn edge_fields(
     fields
 }
 
+/// The edges whose clause decides `edge`: its own, or, for an `else`, those of
+/// the siblings that carry one of its ports. None for an unconditional edge.
+pub fn deciding_edges<'a>(outgoing: &[&'a EdgeDef], edge: &'a EdgeDef) -> Vec<&'a EdgeDef> {
+    if edge.when.is_some() {
+        return vec![edge];
+    }
+    let shares_a_port = |e: &EdgeDef| e.source.ports.iter().any(|p| edge.source.carries(p));
+    let siblings = outgoing.iter().copied().filter(|_| edge.is_else);
+    siblings
+        .filter(|e| e.when.is_some() && shares_a_port(e))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

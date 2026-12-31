@@ -793,6 +793,8 @@ mod command_answers;
 mod forced_route_waits;
 #[path = "route_too_late.rs"]
 mod route_too_late;
+#[path = "run_branches.rs"]
+mod run_branches;
 
 #[path = "loop_member_first_lap.rs"]
 mod loop_member_first_lap;

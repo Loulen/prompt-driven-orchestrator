@@ -237,7 +237,7 @@ test("an archived Run says the diff is not preserved", async ({ page, baseURL })
   await page.getByTestId("info-tab-diff").click();
   await expect(page.getByTestId("diff-archived")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("diff-archived")).toHaveText("Diff not preserved");
-  await expect(page.getByTestId("diff-archived")).toHaveAttribute("title", "The run branch was deleted at cleanup");
+  await expect(page.getByTestId("diff-archived")).toHaveAttribute("title", "The run branch was deleted when the run was archived");
   await expect(page.getByText("No changes")).toHaveCount(0);
   await page.getByTestId("pipeline-info-panel").screenshot({
     path: path.join(SHOTS, "748-diff-tab-archived.png"),

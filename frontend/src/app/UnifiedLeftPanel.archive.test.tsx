@@ -18,6 +18,8 @@ import { resetOperations } from "../shared/http/operations";
 import Toaster from "../shared/ui/Toaster";
 import { resetToasts } from "../shared/ui/toast";
 import { useSelectionStore } from "../stores/selectionStore";
+import CommandField from "./palette/CommandField";
+import { usePalette } from "./palette/paletteStore";
 import UnifiedLeftPanel from "./UnifiedLeftPanel";
 
 const run = (run_id: string, over: Partial<RunListEntry> = {}) =>
@@ -116,6 +118,7 @@ function Page({ selected }: { selected: string | null }) {
       {!collapsed && (
         <UnifiedLeftPanel runs={runs} selectedRunId={selected} selectedRunArchived={archived} onSelectRun={() => {}} onNewRun={() => {}} />
       )}
+      <CommandField />
       <textarea aria-label="Reply" />
       <div className="xterm"><textarea aria-label="Terminal" /></div>
       <ArchiveHost runs={runs} closeSurfaces={closeSurfaces} />
@@ -176,6 +179,19 @@ describe("the archive of a finished Run, from its row", () => {
     expect(row("epic")).toBeNull();
     expect(screen.getAllByTestId("toast-success")).toHaveLength(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves the shortcuts to the person while the row waits, the focus still on its button", async () => {
+    daemon.hold = [];
+    open([run("a")]);
+    await userEvent.click(archiveButton("a"));
+    expect(archiveButton("a")).toHaveFocus();
+    expect(archiveButton("a")).toHaveAttribute("aria-busy", "true");
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(usePalette.getState().open).toBe(true);
+    act(() => usePalette.setState({ open: false }));
+    await act(async () => daemon.hold!.forEach((go) => go()));
+    expect(await screen.findByTestId("toast-success")).toHaveTextContent("1 run archived");
   });
 
   it("does the same from the menu, without a dialog", async () => {

@@ -98,7 +98,7 @@ export function ManagerTab({
                 size="sm"
                 tone="danger"
                 label="Stop manager"
-                description="The session survives until cleanup otherwise"
+                description="Otherwise, the session lasts until the run is archived"
                 disabledReason={stopRefused}
                 onClick={() => setConfirmingStop(true)}
                 data-testid="manager-stop"

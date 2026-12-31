@@ -187,7 +187,7 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
   // --- states ---------------------------------------------------------------
   if (isArchived) {
     return (
-      <div className="pi-center" data-testid="diff-archived" title="The run branch was deleted at cleanup">
+      <div className="pi-center" data-testid="diff-archived" title="The run branch was deleted when the run was archived">
         <EmptyState icon={Archive}>Diff not preserved</EmptyState>
       </div>
     );

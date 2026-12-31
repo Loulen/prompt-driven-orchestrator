@@ -33,7 +33,7 @@ vi.mock("../api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../../settings/api/settings")),
 }));
-vi.mock("../api/commands", () => ({ killNode: vi.fn(), restartNode: vi.fn() }));
+vi.mock("../api/commands", () => ({ killNode: vi.fn(), recoverNode: vi.fn(), restartNode: vi.fn() }));
 vi.mock("../api/completion", () => ({ markNodeDone: vi.fn(), releaseNodeCompletion: vi.fn() }));
 vi.mock("../api/nodes", () => ({
   fetchPrompt: vi.fn().mockResolvedValue(""),
@@ -112,6 +112,28 @@ afterEach(() => {
 });
 
 describe("the gestures of the view of a Run (CORE-42, CORE-205)", () => {
+  it("greys Reopen on the right to recover the node, Relaunch on the one to retry it (CORE-763)", async () => {
+    const refusing = (action: string) => async (questions: OperationQuestion[]) =>
+      questions.map((q): Decision =>
+        typeof q.verb === "object" && q.verb.action === action
+          ? { decision: "deny", reason: "the test rules refuse this gesture", sentence: SENTENCE }
+          : { decision: "allow" },
+      );
+    asked.mockImplementation(refusing("recover_node"));
+    const dead = (failure_reason: string) => node({ status: "interrupted", failure_reason });
+    const { rerender } = render(<RunView state={dead("session_died: gone")} />);
+    await waitFor(() => expect(greyed("interrupted-reopen-btn")).toBe(true));
+    const { recoverNode } = await import("../api/commands");
+    fireEvent.click(screen.getByTestId("interrupted-reopen-btn"));
+    expect(recoverNode).not.toHaveBeenCalled();
+    expect(greyed("play-retry-btn")).toBe(false);
+    await userEvent.setup().hover(screen.getByTestId("interrupted-reopen-btn"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(SENTENCE);
+
+    rerender(<RunView state={dead("runner_lost: gone")} />);
+    expect(greyed("interrupted-reopen-btn")).toBe(false);
+  });
+
   it("greys Stop, Retry and Approve for a caller who may only read the Run, their tooltip saying the extension's sentence", async () => {
     asked.mockImplementation(async (q) => answerAsAlice(q));
     render(<RunView state={node()} />);

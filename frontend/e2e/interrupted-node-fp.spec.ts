@@ -234,7 +234,7 @@ test("interrupted node offers Play + Reopen, revives on Reopen, and hides all of
     "Le volet offre une sortie : banniere Reopen, bouton Play ; terminal minimise (plus de \"can't find session\").",
   ].join("\n"), [
     { testid: "interrupted-banner", label: "Banniere: Session died, sa cause dessous" },
-    { testid: "interrupted-reopen-btn", label: "Bouton Reopen (geste retry)" },
+    { testid: "interrupted-reopen-btn", label: "Bouton Reopen (recover_node : reprend la conversation, sinon agent neuf)" },
     { testid: "play-retry-btn", label: "Bouton Play dans node-controls" },
     { testid: "terminal-minimized", label: "Terminal minimise (session definitivement morte)" },
   ]);

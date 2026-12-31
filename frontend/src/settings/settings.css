@@ -1039,16 +1039,18 @@
     }
   }
   /* Too narrow for the fixed columns beside the path (CORE-729): the Role and
-     the Source branch go under it, sharing the width, and the row's actions
-     stay on the path's line, as high as they are even while they hide: showing
-     them on hover never moves a row. The heads follow the same two lines. */
+     the Source branch go under it, and the row's actions stay on the path's
+     line, as high as they are even while they hide: showing them on hover never
+     moves a row. The Role takes the width of its longest label, by which
+     read-write and read-only are told apart; the branch takes the rest. The
+     heads follow the same lines. */
   @container set-repos (max-width: 560px) {
     .set-pdet__repos .set-rrow {
       display: grid;
       grid-template:
         "icon path path also act" minmax(var(--h-control-sm), auto)
         ". role branch branch branch" auto
-        / 13px minmax(0, 1fr) minmax(0, 1fr) auto auto;
+        / 13px minmax(0, 148px) minmax(0, 1fr) auto auto;
       row-gap: 2px;
       height: auto;
       padding-block: var(--g-1);
@@ -1081,6 +1083,16 @@
     /* Collapsed, the action waits where it shows: on the first line. */
     .set-pdet__repos .set-rrow:not(:hover, :focus-within) .set-hover:last-child {
       top: calc(var(--g-1) + 10px);
+    }
+  }
+  /* Narrower still, the Role would leave the branch no room: a line each. */
+  @container set-repos (max-width: 280px) {
+    .set-pdet__repos .set-rrow {
+      grid-template:
+        "icon path path also act" minmax(var(--h-control-sm), auto)
+        ". role role role role" auto
+        ". branch branch branch branch" auto
+        / 13px minmax(0, 148px) minmax(0, 1fr) auto auto;
     }
   }
   .set-hover {

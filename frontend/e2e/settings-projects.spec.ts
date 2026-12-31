@@ -153,6 +153,18 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   await expect(repoRow(page, FRESH).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
   await expect(repoRow(page, LOCAL).getByTestId("project-repo-role")).toHaveAttribute("data-role", "included_read_write");
 
+  // Narrow, at the default UI scale (120 %; the suite runs at 100 %), the longest
+  // role still reads whole: read-write and read-only are told apart (CORE-729).
+  const zoom = (scale: string) =>
+    page.evaluate((s) => document.documentElement.style.setProperty("--app-zoom", s), scale);
+  await zoom("1.2");
+  for (const width of [800, 700]) {
+    await page.setViewportSize({ width, height: wide.height });
+    await expectReadsWhole(repoRow(page, LOCAL).getByTestId("project-repo-role"));
+  }
+  await zoom("1");
+  await page.setViewportSize(wide);
+
   // Live in the other browser.
   await other.getByTestId("projects-list-item").filter({ hasText: PROJECT_NAME }).click();
   await expect(other.locator(`[data-testid="project-repo-row"][data-path="${FRESH}"]`).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");

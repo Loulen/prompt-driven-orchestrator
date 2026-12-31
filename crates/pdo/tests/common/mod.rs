@@ -1186,6 +1186,16 @@ impl TestDaemon {
             .flood_bus(count);
     }
 
+    /// Close the daemon's database: what it still runs writes nothing any more
+    /// (test seam).
+    pub async fn close_db(&self) {
+        self.handle
+            .as_ref()
+            .expect("daemon handle")
+            .close_db()
+            .await;
+    }
+
     /// Force a Trigger's next fire into the past so the next tick treats it as
     /// due (test seam).
     pub async fn force_trigger_due(&self, trigger_id: &str) {

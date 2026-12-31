@@ -22,7 +22,7 @@ use crate::common::TestDaemon;
 use crate::provided_runner::{
     events, fixture, script, seed, wait_for, wait_node, Fixture, AGENT_YAML, PIPELINE, YAML,
 };
-use crate::provided_runner_preparation::{daemon_at, daemon_on_its_own_runtime};
+use crate::provided_runner_preparation::{daemon_at, daemon_on_its_own_runtime, kill_daemon};
 use crate::provided_runner_resume_point::{post, RUNNER_B};
 use crate::provided_runner_set_aside::{self as set_aside, is_set_aside, resumed, waiting_in};
 use crate::test_extension::runners::RUNNER;
@@ -191,9 +191,7 @@ async fn a_restart_during_the_preparation_keeps_the_project() {
     let run_id = launch(&daemon, &repo, json!({ "project_id": project })).await;
     let run = daemon.get_json(&format!("/runs/{run_id}")).await;
     assert_eq!(run["status"], "preparing", "{run:#}");
-    first.runners.cut(RUNNER, true);
-    drop(daemon);
-    runtime.shutdown_background();
+    kill_daemon(runtime, daemon, &first).await;
 
     let (daemon, control) = daemon_at(root.path(), machine_b.path()).await;
     let f = Fixture { daemon, control };
@@ -229,9 +227,7 @@ async fn a_node_relaunched_after_a_restart_keeps_the_project() {
     let run_id = launch(&daemon, &repo, json!({ "project_id": project })).await;
     wait_node(&daemon, &run_id, "a", "completed").await;
     wait_node(&daemon, &run_id, "b", "running").await;
-    first.runners.cut(RUNNER, true);
-    drop(daemon);
-    runtime.shutdown_background();
+    kill_daemon(runtime, daemon, &first).await;
     // Its Runner goes with it: `b` ends nowhere but where it is relaunched.
     drop(first_runner);
 

@@ -227,7 +227,7 @@ fn primary_first(run_repo_root: &std::path::Path, req: &CreateRunRequest) -> Res
 }
 
 /// The pipeline a new Run runs, read from the instance registry.
-pub(super) struct Launchable {
+pub(crate) struct Launchable {
     pub pipeline: PipelineDef,
     /// The template file it was read from, copied into the Run's directory.
     pub pipeline_path: PathBuf,
@@ -250,9 +250,10 @@ pub(super) async fn version_of(state: &Runs, req: &CreateRunRequest) -> Option<P
 }
 
 /// Load the pipeline and refuse one a Run cannot run: unreadable or
-/// unparsable, a dangling edge, an empty script, a cost cap whose `$var` does
-/// not resolve to a positive amount, a required prompt missing.
-pub(super) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Launchable, Refusal> {
+/// unparsable, a node of a retired type, a dangling edge, an empty script, a
+/// cost cap whose `$var` does not resolve to a positive amount, a required
+/// prompt missing.
+pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Launchable, Refusal> {
     let (yaml, pipeline_path) = if let Some(ref pipeline_id) = req.pipeline_id {
         let path = resolve_pipeline_path(&state.repo_root, pipeline_id);
         match std::fs::read_to_string(&path) {
@@ -273,6 +274,13 @@ pub(super) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Laun
         warn!("pipeline {}: {}", req.pipeline, diag.message);
     }
     let pipeline = parse_result.pipeline;
+
+    // Before the dangling edges: nobody repairs the edge of a node they must
+    // remove (ADR-0011).
+    let retired = pipeline::retired_node_refusals(&pipeline);
+    if !retired.is_empty() {
+        return Err(bad_request(retired.join(" ")));
+    }
 
     // Dangling edge references are info-only warnings at EDIT time (ADR-0001) but
     // hard refusals at launch: a run started over a dangling port is guaranteed to

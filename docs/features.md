@@ -82,8 +82,10 @@ On a Run, select an edge: its panel opens on **In this run**, one line per lap, 
 out of a loop. It names the nodes the target of a taken edge still waits for, and says when a route
 was forced. On the canvas the latest lap shows: the edges taken in green, the others faded. The
 answer is worked out when you read it, from the Run's log and its artifacts, with the scheduler's
-own routing: a Run archived long ago has it too. An edge whose output is gone, or whose pipeline
-changed since, says that it cannot be judged.
+own routing: a Run archived long ago has it too. An edge whose output is gone says that it cannot be
+judged. So does one you drew or rewrote during the Run, for the laps played before your last save,
+and the end of a loop whose number of laps you changed. Edges between the same two nodes run side by
+side, each with its own condition.
 
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount

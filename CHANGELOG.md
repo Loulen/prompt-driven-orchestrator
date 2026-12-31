@@ -15,6 +15,17 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.6
+
+- A node stays "Running" while the subagent, command or monitor its agent launched in the background
+  still works, however much the agent wrote since the launch. Past 256 KiB of transcript, PDO forgot
+  that work: it could show "Awaiting you" for nothing, complete the node or set its Run aside, which
+  cut the work short.
+- Background work launched before a stopped session was resumed no longer counts: it died with that
+  session. A job with no end, such as a dev server, now keeps its node "Running" until it ends, the
+  agent stops it or the session is resumed; the agent calls `pdo wait-user` to ask you something
+  meanwhile.
+
 ## 2.146.5
 
 - Skill bank, Files: a click on the file already open, by its row or its pencil button, no longer

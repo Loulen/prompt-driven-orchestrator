@@ -297,6 +297,35 @@ async fn the_turn_end_never_replaces_a_wait_nor_waits_on_a_non_interactive_node(
     }
 }
 
+/// A harness blocked on a dialog ends no turn: the person answered before the
+/// daemon read the screen again. Its wait gives way, or the turn end is lost.
+#[tokio::test]
+async fn the_turn_end_replaces_the_wait_on_a_dialog_answered_since() {
+    let dialog = || AwaitingMarker {
+        cause: "harness_dialog".into(),
+        message: Some("Trust this repository?".into()),
+        proposed: Default::default(),
+    };
+    let world = World::new(interactive(running(Some(dialog()))), Host::allowing());
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Refreshed));
+    let awaiting = world.waits.awaiting.lock().unwrap().clone();
+    assert_eq!(awaiting.len(), 1);
+    assert_eq!(awaiting[0].3, serde_json::json!({ "cause": "turn_ended" }));
+
+    // A node that is not interactive waits on nobody once its turn is over.
+    let world = World::new(running(Some(dialog())), Host::allowing());
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Noop));
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+}
+
 /// CORE-496: the agent waits on its own background work, whose end will wake
 /// it — not on its user.
 #[tokio::test]

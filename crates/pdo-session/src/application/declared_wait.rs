@@ -224,8 +224,9 @@ impl DeclareWait {
     /// The harness signalled the turn end of `(node, iter)` (CORE-364, its
     /// `Stop` hook under `claude`): an interactive node now waits on its user,
     /// cause `turn_ended`. `Noop` on a node that is not interactive, that
-    /// already shows another wait — never replaced; a `turn_ended` wait is
-    /// refreshed (CORE-495) — or whose agent still has background work open:
+    /// already shows another wait — never replaced, but for the wait on a
+    /// harness's dialog, answered since; a `turn_ended` wait is refreshed
+    /// (CORE-495) — or whose agent still has background work open:
     /// it waits on that work, whose end will wake it (CORE-496, ADR-0113 §1).
     /// Such a turn end lifts a `turn_ended` wait still shown from an earlier
     /// turn: the agent went back to work before the sweep saw it.

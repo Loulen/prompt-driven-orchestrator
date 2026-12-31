@@ -230,6 +230,33 @@ describe("the exported session terminal", () => {
       expect(unattached()).toBe("starting");
     });
 
+    it("connects to one set aside only once its resume is done, its state unchanged meanwhile", async () => {
+      const aside = (phase: string) => ({ id: HOSTED, state: "awaiting_user", set_aside: { since: "t", phase } });
+      fetchHosted.mockResolvedValue(aside("resuming"));
+      mounts.count = 0;
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBe("set_aside"));
+      emit({ type: "hosted_session_changed", session: aside("resuming") } as WsMessage);
+      expect(unattached()).toBe("set_aside");
+      expect(mounts.count).toBe(1);
+      changed("running");
+      expect(unattached()).toBeUndefined();
+      expect(mounts.count, "it connects anew").toBe(2);
+    });
+
+    it("lets go of a session set aside while it shows it, and connects anew when it is back", async () => {
+      mounts.count = 0;
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBeUndefined());
+      const aside = { id: HOSTED, state: "awaiting_user", set_aside: { since: "t", phase: "set_aside" } };
+      emit({ type: "hosted_session_changed", session: aside } as WsMessage);
+      expect(unattached()).toBe("set_aside");
+      // It waits for a person again at once: its running was not seen.
+      changed("awaiting_user");
+      expect(unattached()).toBeUndefined();
+      expect(mounts.count).toBe(2);
+    });
+
     it("connects at once to a session it cannot read, or that is not hosted", async () => {
       fetchHosted.mockRejectedValue(new ApiError("no such session", { status: 404 }));
       const { unmount } = render(<SessionTerminal session="pdo-run1-impl-iter-1" />);

@@ -6,7 +6,7 @@
  * the extension gave with the refusal. Without an extension that restricts,
  * nothing is greyed.
  */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 import { pinTerminalPanel } from "../../test/appearance";
@@ -61,6 +61,7 @@ const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
 const { useGestureRightsStore, useRunViewGestures, refreshGestureRights } = await import(
   "../store/gestureRightsStore"
 );
+const { useResumeSetAside } = await import("../store/useResumeSetAside");
 const { NOTHING_REFUSED } = await import("../model/runGestures");
 
 const asked = vi.mocked(askAuthorization);
@@ -112,6 +113,29 @@ afterEach(() => {
 });
 
 describe("the gestures of the view of a Run (CORE-42, CORE-205)", () => {
+  it("asks for Resume again once its Run is set aside, whether a list shows it or not", async () => {
+    let aside = false;
+    asked.mockImplementation(async (qs) =>
+      qs.map((q) =>
+        typeof q.verb === "object" && q.verb.action === "resume_run" && !aside
+          ? { decision: "deny", reason: "it runs", sentence: "It runs." }
+          : { decision: "allow" },
+      ),
+    );
+    const { result, rerender } = renderHook(
+      ({ setAside }) => {
+        useRunViewGestures("r1", ["__session__"], setAside);
+        return useResumeSetAside("r1").refused;
+      },
+      { initialProps: { setAside: false } },
+    );
+    await waitFor(() => expect(result.current).toBe("It runs."));
+    aside = true;
+    rerender({ setAside: true });
+    await waitFor(() => expect(result.current).toBeUndefined());
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
   it("greys Stop, Retry and Approve for a caller who may only read the Run, their tooltip saying the extension's sentence", async () => {
     asked.mockImplementation(async (q) => answerAsAlice(q));
     render(<RunView state={node()} />);

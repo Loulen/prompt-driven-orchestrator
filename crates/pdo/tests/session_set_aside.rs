@@ -3,6 +3,8 @@
 //!
 //! - a finished turn waits for a person, without the agent saying so; at work,
 //!   a session is never set aside;
+//! - its turn over before the daemon saw a dialog of its harness answered, it
+//!   waits all the same;
 //! - its background work open, its turn end waits for nobody, however late the
 //!   daemon's mirror of its transcript is;
 //! - set aside, its place is given back, and its extension reads it in its
@@ -27,7 +29,9 @@ use crate::provided_runner_no_repository::project;
 use crate::provided_runner_resume_point::{until, RUNNER_B};
 use crate::provided_runner_set_aside::daemon_at;
 use crate::session_runs::press;
-use crate::session_runs_on_runner::{conversation, folder_of, live, opened, speaks, under_a_floor};
+use crate::session_runs_on_runner::{
+    conversation, folder_of, live, opened, speaks, under_a_floor, SAYS_WHERE, SHELL,
+};
 use crate::test_extension::runners::{Answer, RUNNER, RUNNER_NAME};
 use crate::test_extension::Refusal;
 
@@ -184,6 +188,44 @@ async fn answered_while_every_runner_is_full_it_resumes_elsewhere_with_its_work_
         kinds[..5],
         ["opened", "running", "awaiting_user", "set_aside", "resumed"]
     );
+}
+
+/// The person answers « Trust this repository? » and the turn is over while the
+/// daemon still reads the dialog on the screen: the wait on it gives way to the
+/// turn end, which the answered dialog does not lift.
+#[tokio::test]
+async fn its_turn_over_before_its_answered_dialog_is_seen_it_waits_and_is_set_aside() {
+    const DIALOG: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../pdo-harness/tests/fixtures/dialogs/claude-2.1.358-trust-repository.txt"
+    );
+    let f = under_a_floor(|setup| {
+        setup.tmux_cmd = Some(format!(
+            "{SAYS_WHERE}; cat '{DIALOG}'; read -r answer; pdo wait-user --turn-ended; \
+             for i in $(seq 1 60); do echo \"working $i\"; done; {SHELL}"
+        ));
+    })
+    .await;
+    let session = opened(&f, "k", json!({ "kind": "empty" }), None).await;
+    let run_id = session["run_id"].as_str().unwrap();
+    let folder = folder_of(&live(&f, "k", "where.md").await);
+    speaks(&f, run_id, &folder).await;
+    let asked = session_when(&f.daemon.url(), "k", |s| s["state"] == "awaiting_user").await;
+    let said = asked["wait_message"].as_str().unwrap_or_default();
+    assert!(said.starts_with("Trust this repository?"), "{asked:#}");
+
+    // Enter alone, as in the dialog: no typed answer lifts the wait.
+    press(&f.daemon, session["id"].as_str().unwrap(), b"\r").await;
+    session_when(&f.daemon.url(), "k", |s| {
+        s["state"] == "awaiting_user" && s.get("wait_message").is_none()
+    })
+    .await;
+    // The watch reads the screen again, twice: the dialog is gone from it.
+    tokio::time::sleep(pdo_run::application::harness_dialog::DIALOG_TICK * 3).await;
+    let run = run_state(&f.daemon, run_id).await;
+    let awaiting = &run["nodes"]["__session__"]["awaiting"];
+    assert_eq!(awaiting["cause"], "turn_ended", "{run:#}");
+    is_set_aside(&f, &session).await;
 }
 
 /// The command an agent left running is work: its turn end carries what its

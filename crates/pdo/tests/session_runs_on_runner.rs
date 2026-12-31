@@ -25,15 +25,17 @@ use crate::provided_runner_resume_point::{project_dir, until, RUNNER_B};
 use crate::session_runs::{press, QUESTION};
 use crate::test_extension::runners::{Answer, RunnerSetup, REFUSAL_CODE, RUNNER};
 
-/// The agent says where it works in a live artifact, then answers as a shell.
-const AGENT: &str = "mkdir -p \"$PDO_LIVE_DIR\"; \
-     { pwd; if [ -e .git ]; then git rev-parse HEAD; else echo none; fi; ls; } > \"$PDO_LIVE_DIR/where.md\"; \
-     PS1='$ ' exec bash --norc --noprofile -i";
+/// The agent says where it works in a live artifact.
+pub(crate) const SAYS_WHERE: &str = "mkdir -p \"$PDO_LIVE_DIR\"; \
+     { pwd; if [ -e .git ]; then git rev-parse HEAD; else echo none; fi; ls; } > \"$PDO_LIVE_DIR/where.md\"";
+
+/// It answers as a shell.
+pub(crate) const SHELL: &str = "PS1='$ ' exec bash --norc --noprofile -i";
 
 /// A daemon under the floor, its Runs on the Runners of the test extension.
 pub(crate) async fn under_a_floor(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
     let f = agent_fixture_with(|setup| {
-        setup.tmux_cmd = Some(AGENT.to_string());
+        setup.tmux_cmd = Some(format!("{SAYS_WHERE}; {SHELL}"));
         setup.completion_wait_ms = 1_500;
         tweak(setup);
     })

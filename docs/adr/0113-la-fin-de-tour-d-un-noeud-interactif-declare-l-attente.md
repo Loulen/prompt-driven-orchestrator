@@ -49,6 +49,10 @@ affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne
 6. **Reprise de la session.** Une reprise ferme le travail en arrière-plan lancé avant elle : l'arrêt
    de la session l'a tué, et sa fin peut ne jamais être écrite. Une session restée vivante pendant la
    perte de son Runner n'est pas une reprise.
+7. **Dialogue du harnais.** L'attente `harness_dialog`, que le daemon déclare en lisant l'écran, est
+   la seule qu'une fin de tour remplace : un harnais bloqué sur un dialogue ne finit pas de tour, la
+   personne a donc répondu avant que le daemon relise l'écran. Gardée, cette attente se lèverait à la
+   lecture suivante et la fin de tour serait perdue.
 
 ## Considered Options
 

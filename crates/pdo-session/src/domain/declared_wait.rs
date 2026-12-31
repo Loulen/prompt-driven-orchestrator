@@ -14,7 +14,8 @@
 //! - the turn end of an **interactive** node, signalled by its harness (the
 //!   `Stop` hook under `claude`) → cause `turn_ended` (CORE-364, ADR draft « la
 //!   fin de tour d'un nœud interactif déclare l'attente », amends ADR-0069);
-//!   never over a wait already declared, never on a non-interactive node.
+//!   never over a wait already declared, but for the wait on a harness's
+//!   dialog; never on a non-interactive node.
 //! - the orchestrator binding marker (ADR-0064) keeps its own `children_pending`.
 //! - the watch of the harness dialogs (CORE-400) → cause `harness_dialog`: the
 //!   harness blocks on a dialog, at start or while its agent works; the dialog
@@ -289,10 +290,16 @@ pub fn plan_declaration(
 /// — the iteration is not interactive (an autonomous node ends its turns
 /// waiting on nobody), or the node already shows another wait, which is never
 /// replaced (its message and cause stay, `pdo wait-user`'s question first of
-/// all). A wait of the same cause is refreshed (CORE-495): the agent resumed on
-/// its own and ended a new turn before the sweep lifted the first wait, which
-/// must now date from this turn end, never be lifted on the turn it closes. No
-/// message: the banner has its own words for the cause.
+/// all). Two waits give way:
+/// - one of the same cause is refreshed (CORE-495): the agent resumed on its
+///   own and ended a new turn before the sweep lifted the first wait, which
+///   must now date from this turn end, never be lifted on the turn it closes;
+/// - one on a harness's dialog is replaced: a harness blocked on a dialog ends
+///   no turn, so this one was answered, before the watch of the terminal saw
+///   it. Kept, that watch would lift it and nothing would tell the turn end
+///   again.
+///
+/// No message: the banner has its own words for the cause.
 pub fn plan_turn_end(
     node: &NodeWaitFacts,
     iter: i64,
@@ -303,7 +310,11 @@ pub fn plan_turn_end(
         .any(|attempt| attempt.iter == iter && attempt.interactive);
     let outcome = match (node.awaiting, node.marker.as_ref()) {
         (false, _) => DeclareOutcome::Declared,
-        (true, Some(marker)) if marker.cause == CAUSE_TURN_ENDED => DeclareOutcome::Refreshed,
+        (true, Some(marker))
+            if marker.cause == CAUSE_TURN_ENDED || marker.cause == CAUSE_HARNESS_DIALOG =>
+        {
+            DeclareOutcome::Refreshed
+        }
         (true, _) => return None,
     };
     interactive.then(|| (serde_json::json!({ "cause": CAUSE_TURN_ENDED }), outcome))

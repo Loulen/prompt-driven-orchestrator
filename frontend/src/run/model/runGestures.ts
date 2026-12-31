@@ -41,9 +41,10 @@ export type NodeGesture =
   | "restart_node"
   | "send_text";
 
-/** The gestures of the view of a Run on the Run itself (its toolbar, its loop regions, its manager, the Retry of an incomplete archive). */
+/** The gestures of the view of a Run on the Run itself (its toolbar, its Resume once set aside, its loop regions, its manager, the Retry of an incomplete archive). */
 export const RUN_VIEW_GESTURES: readonly RunGesture[] = [
   "cancel_run",
+  "resume_run",
   "reopen_run",
   "retry_all",
   "cleanup_run",

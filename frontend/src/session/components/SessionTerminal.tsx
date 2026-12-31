@@ -40,7 +40,7 @@ export interface SessionTerminalProps {
  * Prise de main, resizing and reconnection are the core's; its text follows
  * the session's Zoom du terminal, live, times the zoom the host imposes. A
  * Session hébergée is connected to once it is started, and anew when it is
- * relaunched after it ended.
+ * relaunched after it ended or resumes after it was set aside.
  */
 export default function SessionTerminal({ session, zoom = 1, hosted = true, ...rest }: SessionTerminalProps) {
   const { zoom: sessionZoom } = useTerminalZoom(session);

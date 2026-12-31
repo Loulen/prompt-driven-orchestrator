@@ -27,6 +27,8 @@ export default function FileEditor({
   const binary = editor.content?.binary ?? false;
   const dirty = files.dirty;
   const isSkillMd = editor.path === SKILL_MD;
+  // In a short window the pane scrolls: a question or an error never pushes the buttons out of reach.
+  const minHeight = editor.loading || binary ? "min-h-[320px] @max-[512px]:min-h-fit" : "min-h-fit";
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (locked || writeRefused) return;
@@ -38,7 +40,7 @@ export default function FileEditor({
 
   return (
     <div
-      className="flex min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-2"
+      className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-2 ${minHeight}`}
       data-testid="skill-file-editor"
       data-path={editor.path}
       data-dirty={dirty || undefined}
@@ -51,11 +53,35 @@ export default function FileEditor({
           data-testid="skill-file-editor-dot"
         />
         <span className="truncate font-mono text-text">{editor.path}</span>
-        {dirty && <span className="text-text-3">· unsaved</span>}
-        <span className="flex-1" />
-        {leave ? (
-          <span className="flex items-center gap-1.5" data-testid="skill-file-leave-prompt">
-            <span className="text-text-2">Unsaved changes.</span>
+        {dirty && <span className="shrink-0 whitespace-nowrap text-text-3">· unsaved</span>}
+        {/* One line high: without room beside the name, the hint wraps to a second line, out of view. */}
+        <span className="flex h-[1lh] flex-1 flex-wrap justify-end overflow-hidden">
+          <span className="h-full w-px" />
+          {!leave && <span className="whitespace-nowrap text-text-3">plain text · ⌘S saves</span>}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            if (dirty) return;
+            files.closeEditor();
+          }}
+          disabled={dirty}
+          aria-label="Close editor"
+          title={dirty ? "Save or revert first" : "Close"}
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-text-3 hover:bg-hover hover:text-text disabled:opacity-30"
+        >
+          ✕
+        </button>
+      </div>
+
+      {leave && (
+        // Its own line, under the file's name: the editor is too narrow to hold both.
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-3 py-2 text-xs"
+          data-testid="skill-file-leave-prompt"
+        >
+          <span className="text-text-2">Unsaved changes.</span>
+          <span className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -92,25 +118,8 @@ export default function FileEditor({
               Stay
             </button>
           </span>
-        ) : (
-          <span className="text-text-3 text-xs">
-            plain text · ⌘S saves
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            if (dirty) return;
-            files.closeEditor();
-          }}
-          disabled={dirty}
-          aria-label="Close editor"
-          title={dirty ? "Save or revert first" : "Close"}
-          className="grid h-5 w-5 place-items-center rounded text-text-3 hover:bg-hover hover:text-text disabled:opacity-30"
-        >
-          ✕
-        </button>
-      </div>
+        </div>
+      )}
 
       {editor.loading ? (
         <div className="p-3 text-text-3 text-xs">
@@ -129,7 +138,7 @@ export default function FileEditor({
           aria-label={`${editor.path} text`}
           aria-invalid={editor.error ? true : undefined}
           data-testid="skill-file-text"
-          className="min-h-[220px] flex-1 resize-none bg-surface-0 p-3 font-mono text-text outline-none text-xs" style={{ lineHeight: 1.55 }}
+          className="min-h-[240px] flex-1 resize-none bg-surface-0 p-3 font-mono text-text outline-none text-xs @max-[512px]:min-h-[96px]" style={{ lineHeight: 1.55 }}
         />
       )}
 

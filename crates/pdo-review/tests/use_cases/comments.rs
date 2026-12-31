@@ -3,6 +3,7 @@
 use pdo_kernel::Actor;
 use pdo_review::application::failure::Failure;
 use pdo_review::application::list_comments::ListComments;
+use pdo_review::application::ports::ReviewRuns;
 use pdo_review::application::reply::ReplyCommand;
 use pdo_review::application::send_comments::DraftComment;
 use pdo_review::domain::comments::decision::Decision;
@@ -106,6 +107,44 @@ async fn a_send_records_one_event_per_comment_and_hands_the_manager_one_message(
     let pasted = w.runs.pasted.lock().unwrap().clone();
     assert_eq!(pasted.len(), 1, "typed into the running manager");
     assert!(pasted[0].1.contains("[rc-003]"), "{}", pasted[0].1);
+}
+
+/// CORE-703: two sendings of one Run at once (two drafts, two tabs) are each
+/// recorded under their own id, and each message reaches the manager.
+#[tokio::test(start_paused = true)]
+async fn two_sendings_at_once_are_both_recorded_and_both_reach_the_manager() {
+    let w = World::new();
+    w.completed_run("r1").await;
+    w.runs.manager_shows("╭───╮\n│ > │\n╰───╯");
+    let actor = Actor::LocalOperator;
+    let (first, second) = tokio::join!(
+        w.review
+            .send_comments(&actor, "r1", vec![draft(1, "first")]),
+        w.review
+            .send_comments(&actor, "r1", vec![draft(2, "second")]),
+    );
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!(first["sent"][0]["id"], "rc-001");
+    assert_eq!(second["sent"][0]["id"], "rc-002");
+    let run = w.runs.load("r1").await.unwrap().unwrap();
+    let texts: Vec<&str> = run
+        .state
+        .review_comments
+        .iter()
+        .map(|c| c.text.as_str())
+        .collect();
+    assert_eq!(texts, vec!["first", "second"]);
+
+    // The first starts the manager with its message, the second is typed into it.
+    assert_eq!(first["manager_started"], true);
+    assert_eq!(second["manager_started"], false);
+    let launched = w.runs.launched_with.lock().unwrap().clone();
+    assert_eq!(launched.len(), 1, "started once");
+    assert!(launched[0].contains("[rc-001]"), "{}", launched[0]);
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let pasted = w.runs.pasted.lock().unwrap().clone();
+    assert_eq!(pasted.len(), 1);
+    assert!(pasted[0].1.contains("[rc-002]"), "{}", pasted[0].1);
 }
 
 /// CORE-61: the manager a send starts is started by the author of the

@@ -99,6 +99,12 @@ impl FileBrowser for FsBrowser {
         let resolved = resolve_browse_root(path, home.as_deref(), &self.repo_root)?;
         Ok(list_level(&resolved, include_files, hidden))
     }
+
+    /// Follows symlinks: a link to a folder is one.
+    fn is_folder(&self, path: &str) -> bool {
+        let path = Path::new(path);
+        path.is_absolute() && path.is_dir()
+    }
 }
 
 /// List one level of `resolved`.

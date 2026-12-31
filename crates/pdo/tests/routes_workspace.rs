@@ -45,10 +45,12 @@ async fn projects_are_listed_then_deleted_with_their_members() {
     let alpha = create_project(&daemon, "Alpha").await;
     let beta = create_project(&daemon, "Beta").await;
     let alpha_id = alpha["id"].as_str().unwrap().to_string();
+    let folder = tempfile::tempdir().unwrap();
+    let repo = folder.path().to_str().unwrap();
     let (status, _) = flow::post_json(
         &daemon,
         &format!("/projects/{alpha_id}/members"),
-        serde_json::json!({ "path": "/srv/alpha" }),
+        serde_json::json!({ "path": repo }),
     )
     .await;
     assert_eq!(status, 200);
@@ -71,7 +73,7 @@ async fn projects_are_listed_then_deleted_with_their_members() {
         .iter()
         .find(|p| p["id"] == alpha_id.as_str())
         .unwrap();
-    assert_eq!(listed_alpha["members"], serde_json::json!(["/srv/alpha"]));
+    assert_eq!(listed_alpha["members"], serde_json::json!([repo]));
 
     let resp = reqwest::Client::new()
         .delete(format!("{}/projects/{alpha_id}", daemon.url()))
@@ -93,7 +95,7 @@ async fn projects_are_listed_then_deleted_with_their_members() {
     let (status, body) = flow::post_json(
         &daemon,
         &format!("/projects/{beta_id}/members"),
-        serde_json::json!({ "path": "/srv/alpha" }),
+        serde_json::json!({ "path": repo }),
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -113,11 +115,13 @@ async fn removing_a_member_detaches_it_only_from_its_own_project() {
     let beta = create_project(&daemon, "Beta").await;
     let alpha_id = alpha["id"].as_str().unwrap();
     let beta_id = beta["id"].as_str().unwrap();
-    for (id, path) in [
-        (alpha_id, "/srv/a1"),
-        (alpha_id, "/srv/a2"),
-        (beta_id, "/srv/b1"),
-    ] {
+    let folders = tempfile::tempdir().unwrap();
+    let [a1, a2, b1] = ["a1", "a2", "b1"].map(|name| {
+        let folder = folders.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        folder.to_str().unwrap().to_string()
+    });
+    for (id, path) in [(alpha_id, &a1), (alpha_id, &a2), (beta_id, &b1)] {
         let (status, _) = flow::post_json(
             &daemon,
             &format!("/projects/{id}/members"),
@@ -127,20 +131,45 @@ async fn removing_a_member_detaches_it_only_from_its_own_project() {
         assert_eq!(status, 200);
     }
 
-    let (status, body) = remove_member(&daemon, alpha_id, "/srv/a1").await;
+    let (status, body) = remove_member(&daemon, alpha_id, &a1).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["members"], serde_json::json!(["/srv/a2"]));
+    assert_eq!(body["members"], serde_json::json!([a2]));
 
     // A path owned by another Projet is left alone: idempotent, answers the
     // unchanged Projet.
-    let (status, body) = remove_member(&daemon, alpha_id, "/srv/b1").await;
+    let (status, body) = remove_member(&daemon, alpha_id, &b1).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["members"], serde_json::json!(["/srv/a2"]));
+    assert_eq!(body["members"], serde_json::json!([a2]));
     let beta_now = daemon.get_json(&format!("/projects/{beta_id}")).await;
-    assert_eq!(beta_now["members"], serde_json::json!(["/srv/b1"]));
+    assert_eq!(beta_now["members"], serde_json::json!([b1]));
 
     let (status, _) = remove_member(&daemon, "no-such-project", "/srv/zz").await;
     assert_eq!(status, 404);
+}
+
+/// CORE-741: the Projet held a repository no Run could use.
+#[tokio::test]
+async fn a_path_that_is_not_a_folder_does_not_join_a_project() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let project = create_project(&daemon, "Alpha").await;
+    let id = project["id"].as_str().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("file.txt");
+    std::fs::write(&file, "x").unwrap();
+    for path in [folder.path().join("absent"), file] {
+        let (status, body) = flow::post_json(
+            &daemon,
+            &format!("/projects/{id}/members"),
+            serde_json::json!({ "path": path }),
+        )
+        .await;
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(
+            body["error"],
+            format!("no such folder on the daemon's machine: {}", path.display())
+        );
+        assert_eq!(daemon.get_json(&format!("/projects/{id}")).await, project);
+    }
 }
 
 #[tokio::test]

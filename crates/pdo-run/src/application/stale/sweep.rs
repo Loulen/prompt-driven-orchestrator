@@ -18,13 +18,12 @@ use crate::application::node::reap::reap_node_session;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
-use crate::application::stale::death_probe::gather_session_death_diagnostics;
 use crate::application::stale::detector as stale_detector;
 use crate::application::stale::restart_race::restarted_since_snapshot;
+use crate::application::stale::sweep_probes::SweepNodeProbes;
 use crate::application::supervision::run_isolated;
 use crate::domain::{projection, state};
 use crate::Runs;
-use pdo_runner::application::sessions::Sessions;
 
 /// Run one stale-detection sweep under panic isolation. The ~30 s background loop
 /// *and* the [`DaemonHandle::run_stale_detection_tick`] test seam both go through
@@ -36,79 +35,6 @@ pub async fn run_stale_detection_supervised(state: &Arc<Runs>) {
         run_stale_detection(&sweep_state).await
     })
     .await;
-}
-
-/// Sweep-time [`stale_detector::NodeProbes`] adapter: binds one running node's session (the Runner's)
-/// and filesystem context so [`stale_detector::assess_node`] can run the whole
-/// detection pipeline with real I/O injected. Every method MUST stay a
-/// side-effect-free read; the sweep performs the reap/spawn side effects itself.
-pub struct SweepNodeProbes<'a> {
-    sessions: &'a dyn Sessions,
-    session_name: &'a str,
-    working_dir: &'a Path,
-    /// The transcript store root: the sandboxed Run's staged home while it is live,
-    /// the host root otherwise. The encoded cwd segment is still derived from
-    /// `working_dir`, the single source of truth, never re-encoded here.
-    projects_root: &'a Path,
-    /// The agent session id this iteration was launched with, from its latest
-    /// `NodeStarted` payload. `Some` ⇒ resolve the transcript by identity; `None`
-    /// (a legacy row, a script node) ⇒ the newest-mtime fallback.
-    session_id: Option<&'a str>,
-    /// The node's frozen-at-spawn harness. Transcript resolution dispatches on it,
-    /// so this adapter never applies claude's resolution to a foreign harness.
-    harness: &'a str,
-    pipeline_path: &'a Path,
-    artifacts_dir: &'a Path,
-    run_id: &'a str,
-    node_id: &'a str,
-    iter: i64,
-    running: &'a [(String, i64)],
-}
-
-impl stale_detector::NodeProbes for SweepNodeProbes<'_> {
-    fn session_alive(&self) -> bool {
-        !self.sessions.session_dead(self.session_name)
-    }
-
-    fn transcript_tail(&self) -> Option<stale_detector::TranscriptTail> {
-        // Dispatch to the resolved harness's own implementation: a data-declared
-        // harness resolves `None` and no tail is read.
-        pdo_harness::adapters::transcripts::resolve_transcript(
-            self.harness,
-            self.projects_root,
-            self.working_dir,
-            self.session_id,
-        )
-        .as_deref()
-        .and_then(stale_detector::read_transcript_tail)
-    }
-
-    fn outputs_valid(&self) -> bool {
-        stale_detector::validate_outputs(
-            self.pipeline_path,
-            self.node_id,
-            self.iter,
-            self.artifacts_dir,
-        )
-    }
-
-    fn capture_pane(&self) -> Option<String> {
-        self.sessions.capture(self.session_name)
-    }
-
-    fn session_closed_at(&self) -> Option<std::time::SystemTime> {
-        self.sessions.session_closed_at(self.session_name)
-    }
-
-    fn session_death_diagnostics(&self) -> stale_detector::SessionDeathDiagnostics {
-        gather_session_death_diagnostics(
-            self.sessions,
-            self.run_id,
-            self.node_id,
-            self.iter,
-            self.running,
-        )
-    }
 }
 
 // Takes `&Arc<Runs>`, not `&Runs`: the turn-end arm calls the shared
@@ -257,6 +183,7 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                 run_id,
                 node_id,
                 iter: *iter,
+                events: &events,
                 running: &running,
             };
 

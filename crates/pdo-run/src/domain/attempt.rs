@@ -4,6 +4,8 @@
 //! after the loss of its Runner records the next one (ADR-0050 §2). A log written
 //! before attempts were recorded reads attempt 1.
 
+use std::time::SystemTime;
+
 use pdo_runner::AttemptKey;
 
 use crate::domain::event::{Event, EventKind};
@@ -78,6 +80,29 @@ pub fn settled_in_log(events: &[Event], node_id: &str, iter: i64) -> bool {
 /// lost, after a Relaunch elsewhere) is never applied (ADR-0050 §2).
 pub fn superseded_in_log(events: &[Event], key: &AttemptKey) -> bool {
     current_attempt(events, &key.node_id, key.iter) > key.attempt
+}
+
+/// The agent session a `NodeStarted` pinned.
+fn session_of(event: &Event) -> Option<&str> {
+    let session = event.payload.as_ref()?.get("session_id")?.as_str()?;
+    (!session.is_empty()).then_some(session)
+}
+
+/// When the session `(node, iter)` currently runs was last **resumed** after a
+/// stop, `None` when it never was: its last `NodeStarted` past the first that
+/// names it. The stop killed the background work launched before it (ADR-0113
+/// §6). A session that lived on (`Event::is_session_back`) was never
+/// stopped; a restart pins a session of its own, which it does not resume.
+pub fn session_resumed_at(events: &[Event], node_id: &str, iter: i64) -> Option<SystemTime> {
+    let current = starts_of(events, node_id, iter)
+        .last()
+        .and_then(session_of)?;
+    starts_of(events, node_id, iter)
+        .filter(|start| session_of(start) == Some(current))
+        .skip(1)
+        .filter(|start| !start.is_session_back())
+        .last()
+        .and_then(|start| pdo_kernel::clock::parse_iso(&start.ts))
 }
 
 #[cfg(test)]
@@ -158,5 +183,66 @@ mod tests {
         );
         assert_eq!(current_attempt(&log, "m", 1), 1);
         assert_eq!(current_attempt(&log, "x", 1), 1);
+    }
+
+    /// A `NodeStarted` of `n` at minute `minute`, on `session`.
+    fn at(minute: u32, iter: i64, session: &str, back: bool) -> Event {
+        let mut payload = serde_json::json!({ "session_id": session });
+        if back {
+            payload["back"] = true.into();
+        }
+        Event {
+            ts: format!("2026-11-30T00:{minute:02}:00.000Z"),
+            ..started("n", iter, Some(payload))
+        }
+    }
+
+    fn resumed(log: &[Event]) -> Option<SystemTime> {
+        session_resumed_at(log, "n", 1)
+    }
+
+    fn minute(minute: u32) -> Option<SystemTime> {
+        pdo_kernel::clock::parse_iso(&format!("2026-11-30T00:{minute:02}:00.000Z"))
+    }
+
+    #[test]
+    fn a_session_is_resumed_at_its_last_start_past_the_first() {
+        let mut log = vec![at(0, 1, "s", false)];
+        assert_eq!(resumed(&log), None, "a first start resumes nothing");
+        log.push(at(1, 1, "s", false));
+        assert_eq!(resumed(&log), minute(1));
+        // Resumed again, after the loss of its Runner: a new Tentative of the
+        // same conversation.
+        let mut elsewhere = at(2, 1, "s", false);
+        elsewhere.payload.as_mut().unwrap()["attempt"] = 2.into();
+        log.push(elsewhere);
+        assert_eq!(resumed(&log), minute(2));
+    }
+
+    #[test]
+    fn a_session_back_with_its_runner_is_not_resumed() {
+        let mut log = vec![at(0, 1, "s", false), at(1, 1, "s", true)];
+        assert_eq!(resumed(&log), None);
+        // An earlier resume still counts.
+        log.push(at(2, 1, "s", false));
+        log.push(at(3, 1, "s", true));
+        assert_eq!(resumed(&log), minute(2));
+    }
+
+    #[test]
+    fn a_restart_runs_a_session_never_resumed() {
+        let mut log = vec![at(0, 1, "s", false), at(1, 1, "s", false)];
+        log.push(at(2, 1, "fresh", false));
+        assert_eq!(resumed(&log), None);
+        log.push(at(3, 1, "fresh", false));
+        assert_eq!(resumed(&log), minute(3));
+    }
+
+    #[test]
+    fn another_iteration_or_a_start_without_a_session_resumes_nothing() {
+        assert_eq!(resumed(&[at(0, 1, "s", false), at(1, 2, "s", false)]), None);
+        let unpinned = || started("n", 1, None);
+        assert_eq!(resumed(&[unpinned(), unpinned()]), None);
+        assert_eq!(resumed(&[]), None);
     }
 }

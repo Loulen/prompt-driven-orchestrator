@@ -248,10 +248,16 @@ export function hunkToUnified(h: DiffHunk): string {
  * Every hunk of a file, as the component's `hunks` array. The component's
  * parser (GitHub Desktop's) reads a patch, not a bare hunk: it needs the
  * `---`/`+++` header before the first `@@`, so each entry carries one.
+ *
+ * A hunk followed by another ends its last line: until the text of the file is
+ * in, the component joins the lines of every hunk into one, and an unended line
+ * would shift all those after it (CORE-725). The last hunk stays unended: the
+ * daemon drops git's `\ No newline at end of file`, and this is what lets the
+ * component show a change of that newline alone.
  */
 export function fileHunks(f: DiffFile): string[] {
   const header = `--- ${f.old_path ? `a/${f.old_path}` : "/dev/null"}\n+++ ${f.new_path ? `b/${f.new_path}` : "/dev/null"}\n`;
-  return f.hunks.map((h) => header + hunkToUnified(h));
+  return f.hunks.map((h, i) => header + hunkToUnified(h) + (i < f.hunks.length - 1 ? "\n" : ""));
 }
 
 /** A rough language hint from the extension, for the component's `fileLang`. */

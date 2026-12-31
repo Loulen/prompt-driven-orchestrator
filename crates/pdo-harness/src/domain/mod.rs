@@ -2,6 +2,7 @@
 
 pub mod agent_choice;
 pub mod argv;
+pub mod background_work;
 pub mod catalogue;
 pub(crate) mod claude_background;
 pub mod claude_transcript;

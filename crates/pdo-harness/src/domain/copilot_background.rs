@@ -1,7 +1,7 @@
-//! Whether a GitHub Copilot CLI event-journal tail shows **background work**
-//! still open (CORE-498, ADR-0113): a shell command or a subagent the agent
-//! launched in the background, whose end will wake it. Pure: the tail in, a
-//! fact out.
+//! The **background work** a GitHub Copilot CLI event journal shows launched and
+//! ended (CORE-498, ADR-0113): a shell command or a subagent the agent launched
+//! in the background, whose end will wake it. Pure: a line in, the open work
+//! updated.
 //!
 //! Read off the forms of the journal schema `copilot` 1.0.62 ships (its
 //! session-event definitions and its shell and task tools; the fixtures under
@@ -32,10 +32,11 @@
 //!
 //! The direction of the error (ADR-0113 §4): the journal is no documented
 //! contract, so an unrecognized launch does not count, and an unrecognized end
-//! leaves the work open. A launch outside the tail's window is not seen, so it
-//! does not count either; an end whose launch is outside closes nothing.
+//! leaves the work open. An end whose launch is not recognized closes nothing.
 
 use serde_json::Value;
+
+use super::background_work::{launch_time, OpenWorks};
 
 /// The wordings a launch's result opens on, each followed by the work's id.
 const SHELL_LAUNCHES: &[&str] = &[
@@ -55,141 +56,101 @@ const AGENT_ENDS: &[&str] = &["agent_completed", "agent_idle"];
 /// The tools an agent stops a shell with; the input names it by `shellId`.
 const STOP_TOOLS: &[&str] = &["stop_bash", "stop_powershell"];
 
-/// One piece of background work seen launched in the tail.
+/// One tool call of the main agent under way: the tool it runs, and the shell
+/// it names when it is a stop.
 #[derive(Debug)]
-struct Work {
-    tool_call_id: String,
-    work_id: Option<String>,
+struct Call {
+    id: String,
+    tool: String,
+    stops: Option<String>,
 }
 
-#[derive(Default)]
-struct OpenWork(Vec<Work>);
+/// The main agent's tool calls under way. A call is forgotten once complete:
+/// the journal of a long session holds thousands.
+#[derive(Debug, Default)]
+pub(super) struct Calls(Vec<Call>);
 
-impl OpenWork {
-    /// Open the work launched by `tool_call_id`, or name it if already open.
-    fn launch(&mut self, tool_call_id: &str, work_id: Option<String>) {
-        match self.0.iter_mut().find(|w| w.tool_call_id == tool_call_id) {
-            Some(work) => work.work_id = work_id.or(work.work_id.take()),
-            None => self.0.push(Work {
-                tool_call_id: tool_call_id.to_string(),
-                work_id,
+impl Calls {
+    /// Note a call from its `name_field` (`name` in `toolRequests`,
+    /// `toolName` in `tool.execution_start`): the first to name the tool, and
+    /// the first to name the shell, count.
+    fn note(&mut self, call: &Value, name_field: &str) {
+        let (Some(id), Some(tool)) = (call["toolCallId"].as_str(), call[name_field].as_str())
+        else {
+            return;
+        };
+        let stops = STOP_TOOLS
+            .contains(&tool)
+            .then(|| call["arguments"]["shellId"].as_str())
+            .flatten()
+            .map(str::to_string);
+        match self.0.iter_mut().find(|known| known.id == id) {
+            Some(known) => known.stops = known.stops.take().or(stops),
+            None => self.0.push(Call {
+                id: id.to_string(),
+                tool: tool.to_string(),
+                stops,
             }),
         }
     }
 
-    /// End the work named by its tool call id or its own id.
-    fn end(&mut self, tool_call_id: Option<&str>, work_id: Option<&str>) {
-        self.0.retain(|w| {
-            let by_call = tool_call_id.is_some_and(|id| id == w.tool_call_id);
-            let by_id = work_id.is_some_and(|id| w.work_id.as_deref() == Some(id));
-            !(by_call || by_id)
-        });
+    /// The call `id`, complete: forgotten.
+    fn take(&mut self, id: &str) -> Option<Call> {
+        let pos = self.0.iter().position(|call| call.id == id)?;
+        Some(self.0.swap_remove(pos))
     }
 }
 
-/// The main agent's tool calls seen in the tail, by tool call id: the tool
-/// each runs, and the shell each stop names.
-#[derive(Default)]
-struct Calls {
-    tools: Vec<(String, String)>,
-    stops: Vec<(String, String)>,
-}
-
-impl Calls {
-    /// Note a call from its `name_field` (`name` in `toolRequests`,
-    /// `toolName` in `tool.execution_start`).
-    fn note(&mut self, call: &Value, name_field: &str) {
-        let (Some(id), Some(name)) = (call["toolCallId"].as_str(), call[name_field].as_str())
-        else {
-            return;
-        };
-        if !self.tools.iter().any(|(known, _)| known == id) {
-            self.tools.push((id.to_string(), name.to_string()));
-        }
-        if !STOP_TOOLS.contains(&name) {
-            return;
-        }
-        if let Some(shell) = call["arguments"]["shellId"].as_str() {
-            if !self.stops.iter().any(|(known, _)| known == id) {
-                self.stops.push((id.to_string(), shell.to_string()));
+/// Fold one `line` of the journal into the `open` work and the `calls` under
+/// way. A line that does not parse says nothing.
+pub(super) fn read_line(line: &str, calls: &mut Calls, open: &mut OpenWorks) {
+    let Ok(event) = serde_json::from_str::<Value>(line.trim()) else {
+        return;
+    };
+    let data = &event["data"];
+    // A subagent's own events: its shells wake it, not the main agent.
+    let main_agent = event.get("agentId").is_none_or(Value::is_null);
+    match event["type"].as_str() {
+        Some("assistant.message") if main_agent => {
+            for request in data["toolRequests"].as_array().into_iter().flatten() {
+                calls.note(request, "name");
             }
         }
-    }
-
-    fn tool(&self, call: &str) -> Option<&str> {
-        self.tools
-            .iter()
-            .find(|(id, _)| id == call)
-            .map(|(_, tool)| tool.as_str())
-    }
-
-    /// The shell the stop `call` names, forgotten once read.
-    fn take_stop(&mut self, call: &str) -> Option<String> {
-        let pos = self.stops.iter().position(|(id, _)| id == call)?;
-        Some(self.stops.remove(pos).1)
-    }
-}
-
-/// Whether the journal `tail` shows background work still open. Unparseable
-/// lines are skipped, which makes a byte-clipped tail safe.
-pub(crate) fn background_work_open(tail: &str) -> bool {
-    !open_work(tail).0.is_empty()
-}
-
-fn open_work(tail: &str) -> OpenWork {
-    let mut open = OpenWork::default();
-    let mut calls = Calls::default();
-    for line in tail.lines() {
-        let Ok(event) = serde_json::from_str::<Value>(line.trim()) else {
-            continue;
-        };
-        let data = &event["data"];
-        // A subagent's own events: its shells wake it, not the main agent.
-        let main_agent = event.get("agentId").is_none_or(Value::is_null);
-        match event["type"].as_str() {
-            Some("assistant.message") if main_agent => {
-                for request in data["toolRequests"].as_array().into_iter().flatten() {
-                    calls.note(request, "name");
-                }
+        Some("tool.execution_start") if main_agent => calls.note(data, "toolName"),
+        Some("tool.execution_complete") if main_agent => {
+            let Some(call) = data["toolCallId"].as_str().and_then(|id| calls.take(id)) else {
+                return;
+            };
+            if data["success"] == false {
+                return;
             }
-            Some("tool.execution_start") if main_agent => calls.note(data, "toolName"),
-            Some("tool.execution_complete") if main_agent => {
-                let Some(call) = data["toolCallId"].as_str() else {
-                    continue;
-                };
-                let stop = calls.take_stop(call);
-                if data["success"] == false {
-                    continue;
-                }
-                if let Some(shell) = stop {
-                    open.end(None, Some(&shell));
-                } else if let Some(id) = calls.tool(call).and_then(|t| launched_id(t, data)) {
-                    open.launch(call, Some(id));
-                }
+            if let Some(shell) = call.stops {
+                open.end(None, Some(&shell));
+            } else if let Some(id) = launched_id(&call.tool, data) {
+                open.launch(&call.id, Some(id), launch_time(&event));
             }
-            Some("subagent.started") if main_agent => {
-                if data["executionMode"] == "background" {
-                    if let Some(call) = data["toolCallId"].as_str() {
-                        open.launch(call, None);
-                    }
-                }
-            }
-            Some("subagent.completed" | "subagent.failed") => {
-                open.end(data["toolCallId"].as_str(), None);
-            }
-            Some("system.notification") => {
-                let kind = &data["kind"];
-                let ty = kind["type"].as_str().unwrap_or_default();
-                if SHELL_ENDS.contains(&ty) && main_agent {
-                    open.end(None, kind["shellId"].as_str());
-                } else if AGENT_ENDS.contains(&ty) {
-                    open.end(None, kind["agentId"].as_str());
-                }
-            }
-            _ => {}
         }
+        Some("subagent.started") if main_agent => {
+            if data["executionMode"] == "background" {
+                if let Some(call) = data["toolCallId"].as_str() {
+                    open.launch(call, None, launch_time(&event));
+                }
+            }
+        }
+        Some("subagent.completed" | "subagent.failed") => {
+            open.end(data["toolCallId"].as_str(), None);
+        }
+        Some("system.notification") => {
+            let kind = &data["kind"];
+            let ty = kind["type"].as_str().unwrap_or_default();
+            if SHELL_ENDS.contains(&ty) && main_agent {
+                open.end(None, kind["shellId"].as_str());
+            } else if AGENT_ENDS.contains(&ty) {
+                open.end(None, kind["agentId"].as_str());
+            }
+        }
+        _ => {}
     }
-    open
 }
 
 /// The id of the work the result of a `tool` call says it started in the
@@ -223,6 +184,8 @@ fn id_after(text: &str, marker: &str, end: char) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::background_work::BackgroundWork;
+    use crate::domain::registry::COPILOT;
 
     const SHELL_LAUNCHED: &str =
         include_str!("../../tests/fixtures/background_work/copilot_shell_launched.jsonl");
@@ -244,8 +207,23 @@ mod tests {
         include_str!("../../tests/fixtures/background_work/copilot_subagent_failed.jsonl");
     const TURN_ENDED: &str = include_str!("../../tests/fixtures/transcript/copilot.jsonl");
 
+    /// Whether work is open at the end of the journal made of `parts`, wherever
+    /// it is cut in two reads (every existing fixture goes through here).
     fn open(parts: &[&str]) -> bool {
-        background_work_open(&parts.concat())
+        let text = parts.concat();
+        let whole = BackgroundWork::of(COPILOT, &text);
+        crate::domain::background_work::assert_cuts_change_nothing(COPILOT, &text, &whole);
+        whole.open_since(None)
+    }
+
+    /// A long session's calls are not kept once complete.
+    #[test]
+    fn a_complete_call_is_forgotten() {
+        let (mut calls, mut open) = (Calls::default(), OpenWorks::default());
+        for line in [SHELL_LAUNCHED, SHELL_STOPPED].concat().lines() {
+            read_line(line, &mut calls, &mut open);
+        }
+        assert!(calls.0.is_empty(), "{calls:?}");
     }
 
     #[test]
@@ -347,9 +325,9 @@ mod tests {
         assert!(!open(&[&crossed]), "an agent's wording from a shell");
     }
 
-    /// The launch's tool is unknown when its call is outside the window.
+    /// The launch's tool is unknown when the journal does not hold its call.
     #[test]
-    fn a_launch_whose_call_is_outside_the_window_opens_nothing() {
+    fn a_launch_whose_call_is_missing_opens_nothing() {
         let result_only: String = SHELL_LAUNCHED
             .lines()
             .filter(|l| !l.contains("tool.execution_start") && !l.contains("toolRequests"))
@@ -389,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn an_end_whose_launch_is_outside_the_window_closes_nothing_and_breaks_nothing() {
+    fn an_end_whose_launch_is_missing_closes_nothing_and_breaks_nothing() {
         assert!(!open(&[SHELL_COMPLETED]));
         assert!(!open(&[AGENT_COMPLETED]));
     }

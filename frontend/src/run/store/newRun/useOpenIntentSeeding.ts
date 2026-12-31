@@ -4,7 +4,7 @@ import { announcedSettings, SETTINGS_CHANGED } from "../../../settings/store/use
 import { cronToPreset, parseDailyTime } from "../../../trigger/model/cronPresets";
 import { EMPTY_PROVISIONING_RULES } from "../../../workspace/model/provisioning";
 import { prefillOf, type NewRunPrefill, type OpenIntent } from "../../model/openIntent";
-import { prefillRepo } from "../../model/runCreationRights";
+import { prefillRepo, refusesPrefill, searchesOnly } from "../../model/runCreationRights";
 import { readLastProject } from "../../model/launchProject";
 import { useRunCreationRightsStore } from "../runCreationRightsStore";
 import type { NewRunState } from "./useNewRunState";
@@ -21,7 +21,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
   const autoNameSeeded = useRef(false);
   const prefillDone = useRef(false);
   const openPrefillDone = useRef(false);
-  // The repository the prefill put in the field (CORE-5), until the caller types.
+  // The repository the prefill put in the field (CORE-5).
   const prefilled = useRef<string | null>(null);
   const rights = useRunCreationRightsStore((st) => st.rights);
   const rightsProjects = useRunCreationRightsStore((st) => st.projects);
@@ -32,7 +32,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setEditingTriggerId, setTriggerName, setCronPresetId, setDailyHour, setDailyMinute,
     setRawCron, setGuardCommand, setGuardTest, setGuardTestError, setAllowOverlap,
     setMaxConcurrent, setError, setProvisioning, setProvisioningValid, setProvisioningBlockReason,
-    setSecondaryRepos, setProjectId, setProjectChosen, setRunName, setNoRepo,
+    setSecondaryRepos, setProjectId, projectChosen, setProjectChosen, setRunName, setNoRepo, repoChosen, setRepoChosen,
     settings, setSettings, setSettingsFailed, setSandbox, setHarness, setAgentChoice,
     setSkills, setPromptAddedSkills, recentRepos,
   } = s;
@@ -46,6 +46,8 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
   useEffect(() => {
     if (!open) {
       openPrefillDone.current = false;
+      // At the close: the effects of the next opening must not read this choice.
+      setRepoChosen(false);
       return;
     }
     if (openPrefillDone.current) return;
@@ -224,20 +226,25 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     // API 0.22: the repositories an extension opened the form with win.
     if (prefillOf(openIntent)?.repositories?.length) return;
     // CORE-5: restricted, only a repository the form offers (`prefillRepo`).
-    const repo = prefillRepo(rights, recentRepos, rightsProjects, readLastProject());
-    if (!prefillDone.current && repo && !targetRepo) {
+    const last = readLastProject();
+    const repo = prefillRepo(rights, recentRepos, rightsProjects, last);
+    // A field a person left empty stays so: cleared by hand, or, search-only,
+    // by choosing a Projet that lacks its repository.
+    const settled = repoChosen || (projectChosen && searchesOnly(rights));
+    if (!prefillDone.current && repo && !targetRepo && !settled) {
       prefillDone.current = true;
       prefilled.current = repo;
       handleRepoChange(repo);
       return;
     }
     // The rights arrived after the prefill and refuse its repository: take it
-    // back, unless the caller has typed since.
-    if (prefilled.current !== null && targetRepo === prefilled.current && repo !== prefilled.current) {
-      prefilled.current = repo;
-      handleRepoChange(repo ?? "");
-    }
-  }, [open, recentRepos, targetRepo, handleRepoChange, openIntent, rights, rightsProjects]);
+    // back, unless a person chose one since.
+    const given = prefilled.current;
+    if (repoChosen || given === null || targetRepo !== given) return;
+    if (!refusesPrefill(rights, given, rightsProjects, last)) return;
+    prefilled.current = repo;
+    handleRepoChange(repo ?? "");
+  }, [open, recentRepos, targetRepo, handleRepoChange, openIntent, rights, rightsProjects, repoChosen, projectChosen]);
 
   // #410: fetch instance settings on open — the `default_sandbox` label AND the
   // `sandbox_docker` availability probe arrive in one round-trip (the modal did not

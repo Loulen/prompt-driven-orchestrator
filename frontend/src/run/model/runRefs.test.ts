@@ -21,7 +21,9 @@ import {
   defaultPair,
   hasExplicitPair,
 } from "./runRefs";
+import { DiffFile as LibraryDiffFile } from "@git-diff-view/react";
 import type { DiffFile } from "../../shared/generated/DiffFile";
+import type { DiffLineKind } from "../../shared/generated/DiffLineKind";
 import type { RunRefs } from "../../shared/generated/RunRefs";
 
 const REFS: RunRefs = {
@@ -207,7 +209,7 @@ describe("structured hunks → the diff component", () => {
       ],
     });
     expect(fileHunks(f)).toEqual([
-      "--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,1 @@",
+      "--- a/a.rs\n+++ b/a.rs\n@@ -1,1 +1,1 @@\n",
       "--- a/a.rs\n+++ b/a.rs\n@@ -9,1 +9,1 @@",
     ]);
     const added = file({
@@ -217,6 +219,51 @@ describe("structured hunks → the diff component", () => {
       hunks: [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: 1, header: "", lines: [] }],
     });
     expect(fileHunks(added)).toEqual(["--- /dev/null\n+++ b/new.rs\n@@ -0,0 +1,1 @@"]);
+  });
+
+  // CORE-725: until the text of the file is in, the real library composes it from the hunks.
+  function composed(hunks: { at: number; lines: [DiffLineKind, string][] }[]) {
+    let shift = 0;
+    const f = file({
+      path: "a.txt",
+      hunks: hunks.map(({ at, lines }) => {
+        let [o, n] = [at, at + shift];
+        const all = lines.map(([kind, content]) => ({ kind, content, old_no: kind === "add" ? null : o++, new_no: kind === "del" ? null : n++ }));
+        const h = { old_start: at, old_lines: o - at, new_start: at + shift, new_lines: n - at - shift, header: "", lines: all };
+        shift = n - o;
+        return h;
+      }),
+    });
+    const view = new LibraryDiffFile("a.txt", "", "a.txt", "", fileHunks(f), "", "");
+    view.initRaw();
+    view.buildSplitDiffLines();
+    const wrong = f.hunks.flatMap((h) =>
+      h.lines.flatMap((l) => [
+        ...(l.old_no !== null && view.getOldPlainLine(l.old_no)?.value.trimEnd() !== l.content ? [`old ${l.old_no}`] : []),
+        ...(l.new_no !== null && view.getNewPlainLine(l.new_no)?.value.trimEnd() !== l.content ? [`new ${l.new_no}`] : []),
+      ]),
+    );
+    return { view, wrong };
+  }
+
+  it("gives each line number its own text in every hunk, before the text of the file is in", () => {
+    const around = (n: number, lines: [DiffLineKind, string][]): [DiffLineKind, string][] => [
+      ["context", `line ${n - 1}`],
+      ...lines,
+      ["context", `line ${n + 1}`],
+    ];
+    const { wrong } = composed([
+      { at: 9, lines: around(10, [["del", "line 10"], ["add", "CHANGED 10"]]) },
+      { at: 59, lines: around(60, [["del", "line 60"]]) },
+      { at: 119, lines: [["context", "line 119"], ["context", "line 120"], ["add", "ADDED 121"], ["add", "ADDED 122"]] },
+    ]);
+    expect(wrong).toEqual([]);
+  });
+
+  it("still shows a change of the last newline alone", () => {
+    const { view, wrong } = composed([{ at: 5, lines: [["context", "a"], ["del", "b"], ["add", "b"]] }]);
+    expect(wrong).toEqual([]);
+    expect(view.splitLineLength).toBeGreaterThan(0);
   });
 });
 

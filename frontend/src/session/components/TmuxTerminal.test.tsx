@@ -1598,6 +1598,34 @@ describe("TmuxTerminal", () => {
       expect(execCommand).toHaveBeenCalledWith("copy");
       expect(term.clearSelection).toHaveBeenCalled();
     });
+
+    it("Copy button can be pressed again when the text just copied is selected again", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      onTestFinished(() => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      });
+      render(<TmuxTerminal session="test-session" />);
+      const term = mockTerminalInstances[0];
+      const btn = screen.getByTestId("term-copy") as HTMLButtonElement;
+      term.getSelection.mockReturnValue("cargo build");
+      term.clearSelection.mockImplementation(() => {
+        term.hasSelection.mockReturnValue(false);
+        act(() => term.emitSelectionChange());
+      });
+      term.hasSelection.mockReturnValue(true);
+      act(() => term.emitSelectionChange());
+      fireEvent.click(btn);
+      await waitFor(() => expect(btn.disabled).toBe(true));
+
+      // xterm emits nothing when a selection covers the same cells as the last one.
+      term.hasSelection.mockReturnValue(true);
+      fireEvent.mouseUp(document);
+      expect(btn.disabled).toBe(false);
+      fireEvent.click(btn);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+      expect(writeText).toHaveBeenLastCalledWith("cargo build");
+    });
   });
   // #869 / story #867: between two postes, one pilot; the others watch.
   describe("shared terminal (#869)", () => {

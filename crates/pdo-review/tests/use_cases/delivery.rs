@@ -219,6 +219,33 @@ async fn send_again_into_a_running_manager_types_the_comments_as_written() {
     assert!(pasted[0].1.contains("[rc-001]") && pasted[0].1.contains("why?"));
 }
 
+/// CORE-703: « Send again » from two tabs hands the comment over once.
+#[tokio::test(start_paused = true)]
+async fn send_again_twice_at_once_starts_one_manager_and_refuses_the_second() {
+    let w = World::new();
+    w.completed_run("r1").await;
+    w.runs.manager_shows(READY);
+    send(&w, &[1]).await;
+    w.runs.manager_exits();
+    moments(5).await;
+    let actor = Actor::LocalOperator;
+    let again = || {
+        w.review
+            .resend_comments(&actor, "r1", vec!["rc-001".into()])
+    };
+    let (first, second) = tokio::join!(again(), again());
+    assert_eq!(first.unwrap()["manager_started"], true);
+    assert!(
+        matches!(
+            second,
+            Err(Failure::Text(409, _)) | Err(Failure::Json(409, _))
+        ),
+        "already on its way: {second:?}"
+    );
+    let launched = w.runs.launched_with.lock().unwrap().len();
+    assert_eq!(launched, 2, "the first sending, then one « Send again »");
+}
+
 #[tokio::test(start_paused = true)]
 async fn send_again_refuses_nothing_to_send_an_unknown_and_an_answered_comment() {
     let w = World::new();

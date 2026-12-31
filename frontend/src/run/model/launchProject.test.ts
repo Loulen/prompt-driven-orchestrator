@@ -8,6 +8,7 @@ import {
   NO_PROJECT,
   offeredProjects,
   offersNoProject,
+  projectOfChosenRepo,
   projectRepoGroups,
   projectsHolding,
   projectSecondaries,
@@ -122,5 +123,20 @@ describe("the Projet of a launch (ADR-0087)", () => {
   it("names the default primary repository first", () => {
     const sorted = { ...checkout, members: ["/code/design-system", "/code/shop-api", "/code/shop-web"] };
     expect(memberNames(sorted)).toBe("shop-web · design-system · shop-api");
+  });
+
+  it("follows the repository a person chose before the Projet was settled", () => {
+    const offered = [checkout, mobile];
+    // The Projet shown holds it, whichever the form would open on.
+    expect(projectOfChosenRepo(offered, "/code/design-system", "p2", "p1")).toBe("p2");
+    // Else the one the form opens on, « No project » included.
+    expect(projectOfChosenRepo(offered, "/code/design-system", null, "p1")).toBe("p1");
+    expect(projectOfChosenRepo(offered, "/code/shop-app", null, null)).toBeNull();
+    // Else the only one holding it.
+    expect(projectOfChosenRepo(offered, "/code/shop-app", null, "p1")).toBe("p2");
+    // Held by none, by several others, or by a Projet no longer offered: no guess.
+    expect(projectOfChosenRepo(offered, "/code/elsewhere", null, "p1")).toBe("p1");
+    expect(projectOfChosenRepo([...offered, { ...checkout, id: "p3", members: [] }], "/code/design-system", null, "p3")).toBe("p3");
+    expect(projectOfChosenRepo([mobile], "/code/shop-web", "p1", "p2")).toBe("p2");
   });
 });

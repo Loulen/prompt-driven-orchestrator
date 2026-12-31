@@ -116,6 +116,9 @@ export function useLinkedNodeSelection(
   const openNodeLink = useNodeLinkFocus((s) => s.open);
   return useCallback(
     (nodeId, iter, runId) => {
+      // Another Run took the center while this one opened: the node is not of its tab.
+      const { openTabs, activeTabId } = useEditStore.getState();
+      if (openTabs.find((t) => t.id === activeTabId)?.runId !== runId) return;
       closeInfo(false);
       setSelection({ kind: "node", id: nodeId });
       openNodeLink(runId, nodeId, iter);

@@ -144,6 +144,8 @@ export function useRunNavigation({
     if (!orchestratorReturn) return;
     const { parentRunId, nodeId } = orchestratorReturn;
     await handleSelectRun(parentRunId, { land: false });
+    // Another Run asked for while the parent opened took the center.
+    if (lastAsked.current !== parentRunId) return;
     // One-shot landing: the panel remounts on this selection and seeds its
     // detail tab from it — two gestures deep, two gestures back.
     setLandOnOrchestration(nodeId);

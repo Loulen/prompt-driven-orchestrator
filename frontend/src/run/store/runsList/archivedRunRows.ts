@@ -19,7 +19,7 @@ const useRowsStore = create<{ rows: Rows }>(() => ({ rows: new Map() }));
 /** How many readers show each Run. */
 const readers = new Map<string, number>();
 
-/** A read under way: `again` when the archived Runs changed meanwhile, `done` once nothing is left to read. */
+/** A read under way: `again` when the archived Runs changed meanwhile, `done` once a row is held or none is left to read. */
 interface Reading {
   again: boolean;
   done: Promise<void>;
@@ -55,7 +55,9 @@ async function settle(runId: string, current: Reading): Promise<void> {
   if (reading.get(runId) !== current) return;
   reading.delete(runId);
   if (row) hold(row);
-  if (current.again && readers.has(runId)) await read(runId);
+  if (!current.again || !readers.has(runId)) return;
+  const fresh = read(runId);
+  if (!row) await fresh;
 }
 
 /** Read `runId`, or read it again once the read under way, now too old, ends. */

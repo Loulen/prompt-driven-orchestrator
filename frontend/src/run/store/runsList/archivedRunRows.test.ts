@@ -142,6 +142,17 @@ describe("showArchivedRow", () => {
     expect(fetched).toHaveBeenCalledTimes(2);
   });
 
+  it("is known with the row a change overtook, without waiting for the next read", async () => {
+    let answer!: (found: ReturnType<typeof page>) => void;
+    fetched.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { known } = showArchivedRow("r1");
+    announceArchivedRunsChanged();
+    fetched.mockReturnValue(new Promise(() => {}));
+    answer(page(row("r1")));
+    await known;
+    expect(fetched).toHaveBeenCalledTimes(2);
+  });
+
   it("is known when the read finds nothing, or fails", async () => {
     await showArchivedRow("r1").known;
     fetched.mockRejectedValue(new Error("unreachable"));

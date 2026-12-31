@@ -86,6 +86,9 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::SandboxPrepStarted
             | EventKind::SandboxPrepReady => {
                 apply_run_event(&mut state, event);
+                if event.kind == EventKind::RunArchived {
+                    waits.close_all(&event.ts);
+                }
                 set_aside::end_with_run(&mut state);
                 erase_with_run(&mut state, event);
             }

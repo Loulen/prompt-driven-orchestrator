@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunState } from "../shared/generated/RunState";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
+import { useLinkedNodeSelection } from "./useRunLink";
 import { useRunNavigation } from "./useRunNavigation";
 import { useLandedNode } from "../run/store/landedNode";
 import { fetchArchivedRuns } from "../run/api/runs";
@@ -214,5 +215,17 @@ describe("the opening of a Run the list does not have (an archived one)", () => 
     await act(() => result.current.handleSelectRun("r2"));
     await answer("r1");
     expect(opened()).toEqual(["r2"]);
+  });
+
+  it("leaves the selection of a Run opened meanwhile alone (a link toward a node)", async () => {
+    const { result } = setup(LISTED.slice(1));
+    const select = renderHook(() => useLinkedNodeSelection(() => {})).result.current;
+    await act(async () => void result.current.handleSelectRun("r1").then(() => select("x", null, "r1")));
+    await act(() => result.current.handleSelectRun("r2"));
+    await answer("r1");
+    expect(selected()).toEqual({ kind: "none", id: null });
+
+    act(() => select("x", null, "r2"));
+    expect(selected()).toEqual({ kind: "node", id: "x" });
   });
 });

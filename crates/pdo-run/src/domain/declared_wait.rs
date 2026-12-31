@@ -98,8 +98,7 @@ fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
 /// - an interval opens on a `NodeAwaitingUser` of cause `declared`,
 ///   `turn_ended` or `completion_not_released` (`children_pending` excluded);
 /// - it closes on the FIRST `NodeResumed`, `NodeCompletionReleased` or terminal
-///   event of the same key, or on the `RunArchived` of its Run, which stops
-///   what still waits. A repeated `NodeAwaitingUser` with no lift in
+///   event of the same key. A repeated `NodeAwaitingUser` with no lift in
 ///   between does not reopen it (a refreshed question is the same wait);
 /// - an interval still open contributes nothing: that execution has not
 ///   finished waiting ([`Self::open_since`] says since when; the node panel
@@ -117,12 +116,6 @@ pub struct DeclaredWaitLedger {
 
 impl DeclaredWaitLedger {
     pub fn observe(&mut self, event: &Event) {
-        if event.kind == EventKind::RunArchived {
-            for key in self.open.keys().cloned().collect::<Vec<_>>() {
-                self.close(key, &event.ts);
-            }
-            return;
-        }
         let Some(node_id) = event.node_id.clone() else {
             return;
         };
@@ -151,6 +144,15 @@ impl DeclaredWaitLedger {
             | EventKind::NodeInterrupted
             | EventKind::NodeStale => self.close(key, &event.ts),
             _ => {}
+        }
+    }
+
+    /// The archive of the Run, at `at`, ends every wait still open. Not a rule
+    /// of [`declared_waits`]: a Run that ended long before its archive did not
+    /// wait until then.
+    pub fn close_all(&mut self, at: &str) {
+        for key in self.open.keys().cloned().collect::<Vec<_>>() {
+            self.close(key, at);
         }
     }
 

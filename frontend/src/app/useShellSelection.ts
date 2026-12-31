@@ -3,6 +3,7 @@ import { dismissTransientOverlays } from "../lib/overlays";
 import type { PipelineScope } from "../pipeline/model/pipeline";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
+import { watchCenter } from "../pipeline/store/centerAsk";
 import { useMountedPages } from "../platform/store/mountedPages";
 import { usePresences } from "../run/store/presences";
 import { parsePipelineLink, usePages, type PipelineTarget } from "../shared/extensions/deepLink";
@@ -124,10 +125,16 @@ export function useShellSelection({
   const openPipeline = useEditStore((s) => s.openPipeline);
   const openPipelineLink = useCallback(
     async ({ scope, id }: PipelineTarget) => {
+      const stillAsked = watchCenter();
       await loadPipelines();
       // A link left meanwhile (another opening, « Back ») is not followed: done, nothing to say.
       const still = parsePipelineLink(window.location.hash);
       if (still?.scope !== scope || still.id !== id) return true;
+      // Something else asked for meanwhile, still opening: the address is given back too.
+      if (!stillAsked()) {
+        writeAddress(currentAddress(), "replace");
+        return true;
+      }
       const listed = useEditStore.getState().pipelines.some((p) => p.id === id && p.scope === scope);
       if (!listed) return false;
       usePages.setState({ open: null, requested: null });
@@ -137,7 +144,7 @@ export function useShellSelection({
       await openPipeline(id, scope as PipelineScope);
       return true;
     },
-    [loadPipelines, openPipeline, setSelectedTriggerId],
+    [currentAddress, loadPipelines, openPipeline, setSelectedTriggerId],
   );
   useSelectionLinks({ openPipeline: openPipelineLink, goHome, address });
   // `#/pipelines/<name>` (an extension's `pipelineLink`): every surface gives

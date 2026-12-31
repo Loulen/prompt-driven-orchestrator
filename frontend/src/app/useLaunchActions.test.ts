@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Trigger } from "../shared/generated/Trigger";
 import { useLaunchActions } from "./useLaunchActions";
+import { askCenter } from "../pipeline/store/centerAsk";
 
 const fireTrigger = vi.fn();
 vi.mock("../trigger/api/triggers", () => ({ fireTrigger: (...a: unknown[]) => fireTrigger(...a) }));
@@ -11,13 +12,13 @@ vi.mock("../pipeline/store/editStore", () => ({
 
 const trigger = { id: "trg-1", name: "Nightly", pipeline_id: "p1" } as Trigger;
 
-function setup(triggersPaused: boolean) {
+function setup(triggersPaused: boolean, setSelectedTriggerId = vi.fn()) {
   return renderHook(() =>
     useLaunchActions({
       triggers: [trigger],
       triggersPaused,
       selectRun: vi.fn(),
-      setSelectedTriggerId: vi.fn(),
+      setSelectedTriggerId,
       setSelectedRunId: vi.fn(),
       setSelectedNodeId: vi.fn(),
       setTriggerOpenedTabId: vi.fn(),
@@ -36,6 +37,17 @@ describe("useLaunchActions — Run now (#341, #348)", () => {
     await act(() => result.current.handleRunNowTrigger(trigger));
     expect(fireTrigger).toHaveBeenCalledWith("trg-1");
     expect(result.current.pausedFire).toBeNull();
+  });
+
+  it("shows the Trigger once fired, unless something else was opened meanwhile (CORE-706)", async () => {
+    const setSelectedTriggerId = vi.fn();
+    const { result } = setup(false, setSelectedTriggerId);
+    await act(() => result.current.handleRunNowTrigger(trigger));
+    expect(setSelectedTriggerId).toHaveBeenCalledTimes(1);
+
+    fireTrigger.mockImplementationOnce(async () => void askCenter("other"));
+    await act(() => result.current.handleRunNowTrigger(trigger));
+    expect(setSelectedTriggerId).toHaveBeenCalledTimes(1);
   });
 
   it("asks first while the Triggers are paused, and fires once confirmed", async () => {

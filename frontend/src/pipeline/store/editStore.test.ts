@@ -14,6 +14,8 @@ import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 import { legacyScope } from "../../test/legacy";
 import { INITIAL_DRAFT_STATE } from "./draftSession";
+import { useMountedPages } from "../../platform/store/mountedPages";
+import type { ListedPageMount } from "../../platform/api/pages";
 
 vi.mock("../../settings/api/settings", async (importOriginal) => ({
   // Keep the real `ApiError` (a value the store reads via `instanceof`) while
@@ -1293,18 +1295,73 @@ describe("a Run still opening when the user opens something else", () => {
     expect(store().openTabs.filter((t) => t.runId === "r1")).toHaveLength(1);
   });
 
-  it.each([
-    [true, "__run__r1"],
-    [false, "open"],
-  ])("waits until its caller is ready, which may give up (still wanted: %s)", async (wanted, shown) => {
-    let ready!: (wanted: boolean) => void;
-    const opening = store().openRunPipeline("r1", () => new Promise((resolve) => (ready = resolve)));
+  it("waits until its caller is ready", async () => {
+    let ready!: () => void;
+    const opening = store().openRunPipeline("r1", new Promise((resolve) => (ready = resolve)));
     answer();
-    await vi.waitFor(() => expect(ready).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve));
     expect(store().activeTabId).toBe("open");
-    ready(wanted);
+    ready();
+    await opening;
+    expect(store().activeTabId).toBe("__run__r1");
+  });
+});
+
+// CORE-706: nor must a pipeline.
+describe("a pipeline still opening when the user opens something else", () => {
+  let answer: () => void;
+
+  beforeEach(async () => {
+    const detail = await fetchPipeline("slow");
+    vi.mocked(fetchPipeline).mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(detail))));
+    seedTab("open", false);
+  });
+  afterEach(() => useMountedPages.getState().reset());
+
+  const store = () => useEditStore.getState();
+  const page = { name: "page" } as ListedPageMount;
+  it.each<[string, string | null, () => unknown]>([
+    ["another pipeline", "pipe-x", () => store().openPipeline("pipe-x")],
+    ["a Run", "__run__r2", () => store().openRunPipeline("r2")],
+    ["the tab already in front", "open", () => store().setActiveTab("open")],
+    ["the home", null, () => store().leaveTabs()],
+    ["a mounted page", "open", () => useMountedPages.getState().openPage(page)],
+  ])("leaves the center to %s", async (_what, shown, gesture) => {
+    const opening = store().openPipeline("slow");
+    await gesture();
+    answer();
     await opening;
     expect(store().activeTabId).toBe(shown);
+    expect(store().openTabs.some((t) => t.id === "slow")).toBe(false);
+  });
+
+  it("opens over the mounted page it was asked for from, unless that page is asked for again", async () => {
+    useMountedPages.getState().openPage(page);
+    const opening = store().openPipeline("slow");
+    answer();
+    await opening;
+    expect(store().activeTabId).toBe("slow");
+
+    const again = store().openPipeline("pipe-x");
+    useMountedPages.getState().showPage("page");
+    await again;
+    expect(store().activeTabId).toBe("slow");
+  });
+});
+
+describe("the tab in front asked for again", () => {
+  it.each<[string, () => unknown]>([
+    ["its tab", () => useEditStore.getState().setActiveTab("open")],
+    ["its row", () => useEditStore.getState().openPipeline("open")],
+  ])("is told, its selection kept (%s)", async (_how, gesture) => {
+    seedTab("open", false);
+    const { frontAsked, selection } = useEditStore.getState();
+    await gesture();
+    expect(useEditStore.getState().frontAsked).toBe(frontAsked + 1);
+    expect(useEditStore.getState().selection).toBe(selection);
+    await useEditStore.getState().openPipeline("pipe-x");
+    useEditStore.getState().setActiveTab("open");
+    expect(useEditStore.getState().frontAsked).toBe(frontAsked + 1);
   });
 });
 

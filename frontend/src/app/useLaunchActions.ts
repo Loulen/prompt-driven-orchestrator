@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RUN_INTENT, type OpenIntent } from "../run/model/openIntent";
 import type { Trigger } from "../shared/generated/Trigger";
 import { useEditStore } from "../pipeline/store/editStore";
+import { watchCenter } from "../pipeline/store/centerAsk";
 import { showToast } from "../shared/ui/toast";
 import { errorAlreadyShown } from "../shared/http/operations";
 import { registerNewRunOpener } from "../shared/extensions/newRun";
@@ -82,6 +83,7 @@ export function useLaunchActions({
   // surfaces as an error toast.
   const fireNow = useCallback(
     async (t: Trigger) => {
+      const stillAsked = watchCenter();
       try {
         const { fireTrigger } = await import("../trigger/api/triggers");
         await fireTrigger(t.id);
@@ -89,7 +91,8 @@ export function useLaunchActions({
         // Its operation already said it (the HTTP client's toast).
         if (!errorAlreadyShown(e)) showToast({ kind: "error", title: "Run now", message: e instanceof Error ? e.message : String(e) });
       }
-      handleSelectTrigger(t.id);
+      // What was opened while it fired keeps the center (CORE-706).
+      if (stillAsked()) handleSelectTrigger(t.id);
     },
     [handleSelectTrigger],
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useEditStore } from "../pipeline/store/editStore";
+import { watchCenter } from "../pipeline/store/centerAsk";
 import { useNodeLinkFocus } from "../run/store/nodeLinkFocus";
 import { fetchRun } from "../run/api/runs";
 import type { RunState } from "../shared/generated/RunState";
@@ -40,11 +41,17 @@ export function useRunLink(
   useEffect(() => {
     // Only the last link followed counts: a late answer for an earlier one is dropped.
     let latest = 0;
+    const giveAddressBack = () => {
+      const open = usePages.getState().open;
+      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
+      writeAddress(back, "replace");
+    };
     const follow = async () => {
       const target = parseRunTarget(window.location.hash);
       if (!target) return;
       const { runId, nodeId, iter } = target;
       const attempt = ++latest;
+      const stillAsked = watchCenter();
       let failure: string | null = null;
       let run: RunState | null = null;
       try {
@@ -56,6 +63,8 @@ export function useRunLink(
             : `Run “${runId}” can't be opened: ${cause instanceof Error ? cause.message : String(cause)}`;
       }
       if (attempt !== latest || parseRunLink(window.location.hash) !== runId) return;
+      // Something else asked for meanwhile, still opening: the link is given up.
+      if (!stillAsked()) return giveAddressBack();
       if (failure === null) {
         usePages.setState({ open: null, requested: null });
         dismissTransientOverlays();
@@ -67,9 +76,7 @@ export function useRunLink(
         return;
       }
       toast(failure, "error");
-      const open = usePages.getState().open;
-      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
-      writeAddress(back, "replace");
+      giveAddressBack();
     };
     void follow();
     const stop = listenToAddress(follow);

@@ -24,7 +24,7 @@ export function PageTabButtons({ drag }: { drag?: TabDrag } = {}) {
   const active = useMountedPages((s) => s.active);
   const showPage = useMountedPages((s) => s.showPage);
   const closePage = useMountedPages((s) => s.closePage);
-  const openPage = useMountedPages((s) => s.openPage);
+  const refreshPage = useMountedPages((s) => s.refreshPage);
   const reportGone = usePageGone();
   const show = async (name: string) => {
     showPage(name);
@@ -36,7 +36,7 @@ export function PageTabButtons({ drag }: { drag?: TabDrag } = {}) {
     }
     const mount = mounts.find((m) => m.name === name);
     if (useMountedPages.getState().active !== name) return;
-    if (mount) openPage(mount);
+    if (mount) refreshPage(mount);
     else reportGone(name);
   };
   const titleOf = (tab: ListedPageMount) => {

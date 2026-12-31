@@ -12,21 +12,23 @@ import { refusalSentence } from "../../shared/authorization/refusal";
 import type { EditState } from "./editState";
 import { hasUnsavedWork, versionTabId } from "./editState";
 import type { OpenPipeline, Selection } from "./editState";
-import { afterClose, droppedHistory, leftTabs, replaceWithTab, placeOpenedTab, switchedTab } from "./tabHistory";
+import { afterClose, droppedHistory, leftTabs, replaceWithTab, placeOpenedTab, placeTabBehind, switchedTab } from "./tabHistory";
 import { moveItem } from "../../lib/moveItem";
+import { askCenter } from "./centerAsk";
 
 type Set = StoreApi<EditState>["setState"];
 type Get = StoreApi<EditState>["getState"];
 
 export function tabsSlice(set: Set, get: Get): Partial<EditState> {
-  // The tab last asked for, `null` for the home: a Run that loads after the
-  // user went elsewhere no longer takes the center (CORE-706).
-  let asked: string | null = null;
+  /** Bring the open tab `id` to the front, or say it was asked for again there. */
+  const bringForward = (id: string) =>
+    set((s) => ({ ...switchedTab(s, id), frontAsked: s.frontAsked + (s.activeTabId === id ? 1 : 0) }));
   return {
   pipelines: [],
   pipelinesRefused: null,
   openTabs: [],
   activeTabId: null,
+  frontAsked: 0,
   selection: { kind: "none", id: null },
   tabSelections: {},
   scrollToPort: null,
@@ -51,17 +53,19 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
     set((s) => ({ pipelines: s.pipelines.map((p) => (p.id === id ? { ...p, draft } : p)) }));
   },
 
-  openPipeline: async (id: string, scope?: PipelineScope) => {
-    asked = id;
+  openPipeline: async (id: string, scope?: PipelineScope, stillAsked?: () => boolean) => {
+    const wanted = !stillAsked || stillAsked() ? askCenter(id) : () => false;
     const existing = get().openTabs.find((t) => t.id === id);
     if (existing) {
-      set((s) => switchedTab(s, id));
+      if (wanted()) bringForward(id);
       return;
     }
     try {
       // Pass the list entry's scope so a `library` (or `user`) pipeline opens
       // from its own store rather than a same-named repo file (#216).
       const detail = await fetchPipeline(id, scope);
+      const inFront = wanted();
+      if (!inFront && !stillAsked) return;
       const tab: OpenPipeline = {
         id,
         scope: detail.scope,
@@ -75,24 +79,24 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
       };
       // Single-tab mode replaces the current tab (or parks for confirmation);
       // multi-tab appends (#342).
-      set((s) => placeOpenedTab(s, tab));
+      set((s) => (inFront ? placeOpenedTab(s, tab) : placeTabBehind(s, tab)));
     } catch {
       // ignore
     }
   },
 
-  openRunPipeline: async (runId: string, ready?: () => Promise<boolean>) => {
+  openRunPipeline: async (runId: string, ready?: Promise<void>) => {
     const tabId = `__run__${runId}`;
-    asked = tabId;
+    const wanted = askCenter(tabId);
     const existing = get().openTabs.find((t) => t.id === tabId);
     if (existing) {
-      set((s) => switchedTab(s, tabId));
+      bringForward(tabId);
       return;
     }
     try {
       const detail = await fetchRunPipeline(runId);
-      const wanted = ready ? await ready() : true;
-      if (!wanted || asked !== tabId) return;
+      await ready;
+      if (!wanted()) return;
       const tab: OpenPipeline = {
         id: tabId,
         scope: "run",
@@ -115,13 +119,14 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
 
   openPipelineVersion: async (pipelineId: string, number: number) => {
     const tabId = versionTabId(pipelineId, number);
-    asked = tabId;
+    const wanted = askCenter(tabId);
     if (get().openTabs.some((t) => t.id === tabId)) {
-      set((s) => switchedTab(s, tabId));
+      bringForward(tabId);
       return;
     }
     try {
       const version = await fetchPipelineVersion(pipelineId, number);
+      if (!wanted()) return;
       const tab: OpenPipeline = {
         id: tabId,
         scope: "instance",
@@ -237,12 +242,12 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
   cancelPendingSingleTab: () => set({ pendingSingleTab: null }),
 
   setActiveTab: (id: string) => {
-    asked = id;
-    set((s) => switchedTab(s, id));
+    askCenter(id);
+    bringForward(id);
   },
 
   leaveTabs: () => {
-    asked = null;
+    askCenter(null);
     set((s) => leftTabs(s));
   },
 

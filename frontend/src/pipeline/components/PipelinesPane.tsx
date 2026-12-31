@@ -8,6 +8,7 @@ import { Copy, FileUp, Funnel, Plus, Trash2, Workflow } from "lucide-react";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import { duplicatePipeline } from "../api/pipelines";
 import { useEditStore } from "../store/editStore";
+import { watchCenter } from "../store/centerAsk";
 import { useSelectionStore } from "../../stores/selectionStore";
 import { handleSelectionKeydown } from "../../lib/selectionKeys";
 import { type BulkItem, type BulkOutcome } from "../../lib/bulk";
@@ -131,17 +132,16 @@ export default function PipelinesPane({
   //     daemon tags the copy scope:"library" — so it lands in the proper
   //     block-1 button path at once: a clickable, correctly-badged row.
   //   - onLibraryPipelinesChanged() re-fetches /library/pipelines.
-  // Refreshing only the latter (the pre-#371 behaviour) left the copy in the
-  // degraded block-2 <div>: wrong "user" badge, no button role, dead click,
-  // until a full page reload. The New/Import handlers already loadPipelines()
-  // the same way; only Duplicate had drifted.
+  // The latter alone left the copy in the degraded block-2 <div>: wrong "user"
+  // badge, no button role, dead click, until a full page reload.
   async function handleDuplicate(id: string) {
     if (duplicatingId === id) return;
     setDuplicatingId(id);
+    const stillAsked = watchCenter();
     try {
       const copy = await duplicatePipeline(id);
       await loadPipelines();
-      await openPipeline(copy.id);
+      if (stillAsked()) await openPipeline(copy.id);
     } catch {
       /* ignore */
     } finally {

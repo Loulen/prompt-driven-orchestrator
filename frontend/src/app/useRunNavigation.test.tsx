@@ -302,3 +302,46 @@ describe("the opening of a Run the list does not have (an archived one)", () => 
     act(() => useMountedPages.getState().reset());
   });
 });
+
+describe("the way back to the parent of a child Run", () => {
+  const pipelineTab = { ...runTab("p"), id: "p", runId: undefined, scope: "instance" } as OpenPipeline;
+
+  async function openChild() {
+    useEditStore.setState({
+      openTabs: [pipelineTab, runTab("parent")],
+      activeTabId: "__run__parent",
+      selection: { kind: "node", id: "orch" },
+    });
+    const hook = setup();
+    hook.rerender({ selectedRun: run("parent", { orch: "running" }) });
+    await act(() => hook.result.current.handleOpenChildRun("child"));
+    return hook.result;
+  }
+
+  it("shows over the child Run only (CORE-706)", async () => {
+    const result = await openChild();
+    expect(result.current.orchestratorReturn).toMatchObject({ parentRunId: "parent", childRunId: "child" });
+    act(() => useEditStore.getState().setActiveTab("p"));
+    expect(result.current.orchestratorReturn).toBeNull();
+    act(() => useEditStore.getState().setActiveTab("__run__child"));
+    expect(result.current.orchestratorReturn).toMatchObject({ childRunId: "child" });
+  });
+
+  it("is the last child's when a first one, given up, answers after it", async () => {
+    const result = await openChild();
+    let answer!: () => void;
+    act(() =>
+      useEditStore.setState({
+        selection: { kind: "node", id: "orch" },
+        openRunPipeline: vi.fn((id: string) =>
+          id === "slow" ? new Promise<void>((resolve) => (answer = resolve)) : openRunPipeline(id),
+        ),
+      }),
+    );
+    const openChildRun = result.current.handleOpenChildRun;
+    await act(async () => void openChildRun("slow"));
+    await act(() => openChildRun("child"));
+    await act(async () => answer());
+    expect(result.current.orchestratorReturn).toMatchObject({ childRunId: "child" });
+  });
+});

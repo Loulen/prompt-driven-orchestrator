@@ -27,3 +27,21 @@ export function runAgentOf(
   if (legacyHarness.trim()) return legacyHarness.trim();
   return read ? inherited.combination.harness || null : null;
 }
+
+/**
+ * What the row « Agent » shows (CORE-657): the explicit choice, which the daemon
+ * makes win over the bare harness; else that harness (a Trigger's `--harness`) as
+ * the combination it is launched with, the instance's default model included; else
+ * « Inherit ». Display only: saved as a choice, it would freeze that model.
+ */
+export function shownAgentChoice(
+  choice: AgentChoice | null | undefined,
+  legacyHarness: string,
+  /** The instance's default model per harness (absent until the settings load). */
+  defaultModels: Record<string, string> | null | undefined,
+): AgentChoice {
+  if (choice && choice.mode !== "inherit") return choice;
+  const harness = legacyHarness.trim();
+  if (!harness) return { mode: "inherit" };
+  return { mode: "custom", harness, model: defaultModels?.[harness] || null, effort: null };
+}

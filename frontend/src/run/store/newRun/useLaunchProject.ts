@@ -37,7 +37,7 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
   const rightsProjects = useRunCreationRightsStore((st) => st.projects);
   const {
     projects, projectId, setProjectId, projectChosen, setProjectChosen, targetRepo,
-    handleRepoChange, setSecondaryRepos, setFromRepo, setSetFromRepo,
+    handleRepoChange, chooseRepo, setSecondaryRepos, setFromRepo, setSetFromRepo,
   } = s;
   const seeded = useRef(false);
   const searchOnly = searchesOnly(rights);
@@ -111,9 +111,9 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
       // Search-only, the Projet's primary picked brings its defaults along.
       const holder = next ?? projectId;
       if (holder && offered.find((p) => p.id === holder)?.primary_repo === path) withDefaults(holder, true);
-      handleRepoChange(path);
+      chooseRepo(path);
     },
-    [apply, withDefaults, offered, projectId, setProjectChosen, setSetFromRepo, handleRepoChange],
+    [apply, withDefaults, offered, projectId, setProjectChosen, setSetFromRepo, chooseRepo],
   );
 
   // The Projet the form opens on, once the Projets are known. A fresh open

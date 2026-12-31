@@ -6,7 +6,7 @@
  * Projet of the target repository.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import NewRunModal from "./NewRunModal";
 import { useRunCreationRightsStore } from "../store/runCreationRightsStore";
 import { runCreationQuestions, runCreationRights, UNKNOWN_RIGHTS } from "../model/runCreationRights";
@@ -293,5 +293,138 @@ describe("New Run under the rights of the caller (CORE-5)", () => {
       await waitFor(() => expect(useRunCreationRightsStore.getState().rights.known).toBe(true));
       expect(repoField().value).toBe("/home/bob/code/secret");
     });
+  });
+});
+
+describe("New Run without reading the disk: the repository a person clicks stays (CORE-716)", () => {
+  const SITE_REPO = "/home/bob/code/site";
+  const BLOG_REPO = "/home/bob/code/blog";
+  // Held by two Projets: the form opens on it only under one of them.
+  const DOCS_REPO = "/home/bob/code/docs";
+  const SITE = project("p1", "Site", [SITE_REPO]);
+  const BLOG = project("p2", "Blog", [BLOG_REPO, DOCS_REPO]);
+  const MANUAL = project("p3", "Manual", ["/home/bob/code/other", DOCS_REPO]);
+  const withPrimary = (p: Project, primary: string) => ({ ...p, primary_repo: primary }) as Project;
+
+  /** No disk, no Run in no Projet, a Run in every Projet. */
+  const answerInProjects = (questions: OperationQuestion[]): Decision[] =>
+    questions.map((q) =>
+      q.resource === "run" && (q.projects ?? []).length > 0
+        ? { decision: "allow" }
+        : { decision: "deny", reason: "no" },
+    );
+
+  /** The daemon's Projets, Site chosen last, « docs » then « blog » the most recent repositories. */
+  async function given(projects: Project[]) {
+    const { fetchProjects } = await import("../../workspace/api/projects");
+    vi.mocked(fetchProjects).mockResolvedValue(projects);
+    window.localStorage.setItem("pdo.newRun.lastProject", "p1");
+    useRunCreationRightsStore.setState({ rights: UNKNOWN_RIGHTS, projects });
+    useRecentReposStore.setState({ recentRepos: [DOCS_REPO, BLOG_REPO] });
+  }
+
+  /** Opened with the rights already known, on Site. */
+  async function openOnSite(projects: Project[]) {
+    await given(projects);
+    vi.mocked(askAuthorization).mockImplementation(async (q) => answerInProjects(q));
+    useRunCreationRightsStore.setState({
+      rights: runCreationRights(projects, answerInProjects(runCreationQuestions(projects))),
+    });
+    renderModal();
+    await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site"));
+  }
+
+  /** The answer to the question of authorization is held back until `answer()`. */
+  function holdRights() {
+    let resolveLast = () => {};
+    vi.mocked(askAuthorization).mockImplementation(
+      (q) => new Promise((resolve) => (resolveLast = () => resolve(answerInProjects(q)))),
+    );
+    return async function answer() {
+      resolveLast();
+      await waitFor(() => expect(useRunCreationRightsStore.getState().rights.known).toBe(true));
+    };
+  }
+
+  function chooseProject(id: string) {
+    fireEvent.click(screen.getByTestId("project-combobox"));
+    fireEvent.mouseDown(
+      screen.getAllByTestId("project-option").find((o) => o.getAttribute("data-project-id") === id)!,
+    );
+  }
+
+  function clickRepo(path: string) {
+    fireEvent.click(screen.getByTestId("repo-groups-trigger"));
+    fireEvent.mouseDown(screen.getAllByTestId("repo-group-item").find((i) => i.getAttribute("title") === path)!);
+  }
+
+  it("keeps the first click after the Project the form opened on is changed", async () => {
+    await openOnSite([withPrimary(SITE, SITE_REPO), BLOG, MANUAL]);
+    await waitFor(() => expect(repoField().value).toBe(SITE_REPO));
+    chooseProject("p2");
+    expect(repoField().value).toBe("");
+    clickRepo(BLOG_REPO);
+    expect(repoField().value).toBe(BLOG_REPO);
+  });
+
+  it("keeps the first click after going back and forth between two Projects", async () => {
+    await openOnSite([withPrimary(SITE, SITE_REPO), BLOG, MANUAL]);
+    await waitFor(() => expect(repoField().value).toBe(SITE_REPO));
+    chooseProject("p2");
+    chooseProject("p1");
+    chooseProject("p2");
+    clickRepo(BLOG_REPO);
+    expect(repoField().value).toBe(BLOG_REPO);
+  });
+
+  it("keeps the prefilled repository clicked before the rights refuse it", async () => {
+    await given([SITE, BLOG, MANUAL]);
+    const answer = holdRights();
+    renderModal();
+    await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site"));
+    expect(repoField().value).toBe(DOCS_REPO);
+    clickRepo(DOCS_REPO);
+    await answer();
+    expect(repoField().value).toBe(DOCS_REPO);
+  });
+
+  it("replaces the prefilled repository nobody clicked when the rights refuse it", async () => {
+    await given([SITE, BLOG, MANUAL]);
+    const answer = holdRights();
+    renderModal();
+    await waitFor(() => expect(repoField().value).toBe(DOCS_REPO));
+    await answer();
+    await waitFor(() => expect(repoField().value).toBe(BLOG_REPO));
+  });
+
+  it("keeps the prefilled repository when only the recent ones change", async () => {
+    await openOnSite([SITE, BLOG, MANUAL]);
+    await waitFor(() => expect(repoField().value).toBe(BLOG_REPO));
+    act(() => useRecentReposStore.setState({ recentRepos: [SITE_REPO, BLOG_REPO] }));
+    expect(repoField().value).toBe(BLOG_REPO);
+  });
+
+  it("keeps the prefilled repository the Project chosen holds too", async () => {
+    await openOnSite([{ ...SITE, members: [SITE_REPO, BLOG_REPO] }, BLOG, MANUAL]);
+    // Held by both, and the last Project chosen holds it: the form opens on it.
+    await waitFor(() => expect(repoField().value).toBe(BLOG_REPO));
+    chooseProject("p2");
+    expect(repoField().value).toBe(BLOG_REPO);
+  });
+
+  it("forgets the choice at the next opening", async () => {
+    await given([SITE, BLOG, MANUAL]);
+    const answer = holdRights();
+    const modal = (open: boolean) => <NewRunModal open={open} onClose={() => {}} onCreated={() => {}} />;
+    const { rerender } = render(modal(true));
+    await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveTextContent("Site"));
+    expect(repoField().value).toBe(DOCS_REPO);
+    clickRepo(DOCS_REPO);
+    fireEvent.change(repoField(), { target: { value: "" } });
+    rerender(modal(false));
+    rerender(modal(true));
+    await waitFor(() => expect(repoField().value).toBe(DOCS_REPO));
+    await answer();
+    await waitFor(() => expect(repoField().value).toBe(BLOG_REPO));
   });
 });

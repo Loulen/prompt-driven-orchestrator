@@ -76,6 +76,14 @@ export function useNewRunState(open: boolean) {
   // `work/` under its folder, with no branch, no secondary and no provisioning.
   const [noRepo, setNoRepo] = useState(false);
   const [projectChosen, setProjectChosen] = useState(false);
+  // A person put the repository in the field (typed, picked, browsed): the form
+  // no longer replaces it by itself.
+  const [repoChosen, setRepoChosen] = useState(false);
+  const chooseRepo = useCallback((path: string) => {
+    setRepoChosen(true);
+    setNoRepo(false);
+    handleRepoChange(path);
+  }, [handleRepoChange]);
   // The Projet the last pick of a repository set (search-only), while it is the form's.
   const [setFromRepo, setSetFromRepo] = useState<string | null>(null);
   // The branch the Projet fixes for the validated primary: when it changes
@@ -233,6 +241,7 @@ export function useNewRunState(open: boolean) {
 
   return {
     projectId, setProjectId, noRepo, setNoRepo, projectChosen, setProjectChosen, setFromRepo, setSetFromRepo,
+    repoChosen, setRepoChosen, chooseRepo,
     toggleProjectSecondary,
     pipelines, projects, selectedPipeline, selectedPipelineId, setSelectedPipelineId,
     pipelineChosen, setPipelineChosen, loadPipelines, branches, defaultSource, fixedBranchOf,

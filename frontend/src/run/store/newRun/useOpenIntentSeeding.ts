@@ -4,7 +4,7 @@ import { announcedSettings, SETTINGS_CHANGED } from "../../../settings/store/use
 import { cronToPreset, parseDailyTime } from "../../../trigger/model/cronPresets";
 import { EMPTY_PROVISIONING_RULES } from "../../../workspace/model/provisioning";
 import { prefillOf, type NewRunPrefill, type OpenIntent } from "../../model/openIntent";
-import { prefillRepo } from "../../model/runCreationRights";
+import { prefillRepo, refusesPrefill } from "../../model/runCreationRights";
 import { readLastProject } from "../../model/launchProject";
 import { useRunCreationRightsStore } from "../runCreationRightsStore";
 import type { NewRunState } from "./useNewRunState";
@@ -21,7 +21,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
   const autoNameSeeded = useRef(false);
   const prefillDone = useRef(false);
   const openPrefillDone = useRef(false);
-  // The repository the prefill put in the field (CORE-5), until the caller types.
+  // The repository the prefill put in the field (CORE-5).
   const prefilled = useRef<string | null>(null);
   const rights = useRunCreationRightsStore((st) => st.rights);
   const rightsProjects = useRunCreationRightsStore((st) => st.projects);
@@ -32,7 +32,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setEditingTriggerId, setTriggerName, setCronPresetId, setDailyHour, setDailyMinute,
     setRawCron, setGuardCommand, setGuardTest, setGuardTestError, setAllowOverlap,
     setMaxConcurrent, setError, setProvisioning, setProvisioningValid, setProvisioningBlockReason,
-    setSecondaryRepos, setProjectId, setProjectChosen, setRunName, setNoRepo,
+    setSecondaryRepos, setProjectId, setProjectChosen, setRunName, setNoRepo, repoChosen, setRepoChosen,
     settings, setSettings, setSettingsFailed, setSandbox, setHarness, setAgentChoice,
     setSkills, setPromptAddedSkills, recentRepos,
   } = s;
@@ -67,6 +67,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setProvisioningBlockReason(undefined);
     // CORE-383: every open starts on a repository again.
     setNoRepo(false);
+    setRepoChosen(false);
 
     // One-shot reset: the `openPrefillDone` ref gates this to a single run per
     // open, so the setState cascade is bounded and does not re-fire. The
@@ -224,7 +225,8 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     // API 0.22: the repositories an extension opened the form with win.
     if (prefillOf(openIntent)?.repositories?.length) return;
     // CORE-5: restricted, only a repository the form offers (`prefillRepo`).
-    const repo = prefillRepo(rights, recentRepos, rightsProjects, readLastProject());
+    const last = readLastProject();
+    const repo = prefillRepo(rights, recentRepos, rightsProjects, last);
     if (!prefillDone.current && repo && !targetRepo) {
       prefillDone.current = true;
       prefilled.current = repo;
@@ -232,12 +234,13 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
       return;
     }
     // The rights arrived after the prefill and refuse its repository: take it
-    // back, unless the caller has typed since.
-    if (prefilled.current !== null && targetRepo === prefilled.current && repo !== prefilled.current) {
-      prefilled.current = repo;
-      handleRepoChange(repo ?? "");
-    }
-  }, [open, recentRepos, targetRepo, handleRepoChange, openIntent, rights, rightsProjects]);
+    // back, unless a person chose one since.
+    const given = prefilled.current;
+    if (repoChosen || given === null || targetRepo !== given) return;
+    if (!refusesPrefill(rights, given, rightsProjects, last)) return;
+    prefilled.current = repo;
+    handleRepoChange(repo ?? "");
+  }, [open, recentRepos, targetRepo, handleRepoChange, openIntent, rights, rightsProjects, repoChosen]);
 
   // #410: fetch instance settings on open — the `default_sandbox` label AND the
   // `sandbox_docker` availability probe arrive in one round-trip (the modal did not

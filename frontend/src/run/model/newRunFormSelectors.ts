@@ -179,9 +179,9 @@ function needsDockerText(noRepo: boolean): string {
     : "If this Run lands on the daemon's machine, it fails: no Docker there. Ask an administrator to install it, or choose « Off · remote Runners only ».";
 }
 
-/** Everything the harness selector derives from `settings` + the selected value (#551, ADR-0046). */
+/** Everything the form derives from `settings` + its bare harness (#551, ADR-0046). */
 export interface HarnessState {
-  /** The harnesses the selector offers, split into Built-in / From-descriptors
+  /** The harnesses the row « Agent » offers, split into Built-in / From-descriptors
    *  sections with per-harness install state (#586, dynamic from `/settings`). */
   catalog: HarnessCatalog;
   /**
@@ -201,8 +201,8 @@ export interface HarnessState {
 }
 
 /**
- * The harness cluster (#551, ADR-0046). `harness` is the selector value in BOTH modes:
- * `""` = "the user did not choose" (inherit), or a concrete harness name. Mirror of
+ * The harness cluster (#551, ADR-0046). `harness` is the bare harness an edited Trigger
+ * stored (CORE-657), `""` for none (inherit). Mirror of
  * {@link sandboxState}, minus the Docker/profile machinery — a harness name is free text
  * with no availability probe (ADR-0045: PDO does not validate it; an unknown one fails
  * fast at spawn), so there is nothing to grey and nothing to block.

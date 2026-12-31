@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.13
+
+- In the Runs list, the bolt that opens a Run's Trigger stays visible and clickable while the row's
+  buttons show: the Run's name is cut earlier.
+
 ## 2.146.12
 
 - New Run opened from Settings, Stats or the Marketplace now shows in front of them instead of hidden behind, and Escape closes only the one in front. Cancelled, the screen under it is as you left it. Once the Run is launched, that screen closes (Settings asks first when it holds unsaved changes) and the Run shows. After "Manage staging profiles", closing Settings gives New Run back with what you typed.

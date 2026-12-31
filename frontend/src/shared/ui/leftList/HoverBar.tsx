@@ -3,8 +3,9 @@ import { IconButton, type Icon } from "../kit";
 
 /**
  * The hover actions of a row of the left panel: a floating bar over the end
- * of the row, shown on hover and on keyboard focus, so the row's text never
- * moves. Its last entry is the row's « ⋯ » menu.
+ * of the row, shown on hover and on keyboard focus, so the row's lines never
+ * move. A Run's name is cut earlier while it shows (`leftList.css`, which
+ * counts on two buttons at most). Its last entry is the row's « ⋯ » menu.
  */
 export default function HoverBar({ children, testId }: { children: ReactNode; testId?: string }) {
   return (

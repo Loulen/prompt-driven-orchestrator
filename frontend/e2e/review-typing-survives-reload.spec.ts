@@ -159,6 +159,16 @@ async function typeAcross(page: Page, event: () => Promise<void> | void) {
   await event();
   await page.keyboard.type(SENTENCE.slice(half), { delay: 15 });
 }
+/** The whole box, its buttons included, is on screen and no longer moves. */
+async function boxStaysInView(page: Page) {
+  const editor = page.getByTestId("review-comment-editor");
+  await expect(page.locator('[data-testid="review-file"][data-content="loading"]')).toHaveCount(0);
+  await expect(editor).toBeInViewport({ ratio: 1 });
+  const y = (await editor.boundingBox())?.y;
+  await page.waitForTimeout(500);
+  await expect(editor).toBeInViewport({ ratio: 1 });
+  expect((await editor.boundingBox())?.y).toBe(y);
+}
 /** The whole sentence is in the box, on screen, with the keyboard; no key reached the page. */
 async function nothingLost(page: Page, view = "split") {
   await expect(field(page)).toHaveValue(SENTENCE);
@@ -210,6 +220,32 @@ for (const kind of ["new comment", "draft being edited"] as const) {
   });
 }
 
+test("while the text of the file loads, each line number shows its own text", async ({ page }) => {
+  await open(page, "unified", true);
+  // Two hunks of seven lines, without their `@@` rows: the number of the new side, then the text.
+  const lines = (await card(page).locator("tr.diff-line").allInnerTexts())
+    .map((t) => t.replace(/\s+/g, " ").trim())
+    .filter((t) => !t.startsWith("@@"));
+  expect(lines).toHaveLength(14);
+  expect(lines.filter((t) => !/\b(\d+) .*line \1$/.test(t))).toEqual([]);
+});
+
+for (const view of ["split", "unified"] as const) {
+  for (const tab of ["write", "preview"] as const) {
+    test(`Reload without the line, before another key: the box stays in view (${view}, ${tab})`, async ({ page }) => {
+      const daemon = await open(page, view);
+      await plus(page);
+      await page.keyboard.type(SENTENCE);
+      if (tab === "preview") await page.getByTestId("review-editor-preview").click();
+      // Long files above it: the cards grow as their body renders.
+      daemon.files = [file("src/a.txt", [10, 60, 110, 160, 210, 260]), file(TARGET, [10])];
+      await reloadButton(page).click();
+      await expect(page.getByTestId("review-orphan-drafts")).toBeVisible();
+      await boxStaysInView(page);
+    });
+  }
+}
+
 test("Reload without the line, then without the file", async ({ page }) => {
   const daemon = await open(page);
   await plus(page);
@@ -223,6 +259,10 @@ test("Reload without the line, then without the file", async ({ page }) => {
   daemon.files = [FILES[0]];
   await reloadButton(page).click();
   await expect(page.getByTestId("review-toast")).toHaveText("This file is no longer in the diff. Your comment is kept as a draft.");
+  // The rest of the sentence comes as the box closes: no shortcut takes it.
+  await page.keyboard.type("jump up, vain", { delay: 15 });
   await expect(field(page)).toHaveCount(0);
+  await expect(page.getByTestId("review-view-toggle")).toHaveAttribute("data-view", "split");
+  await expect(page.locator('[data-testid="review-file"][data-viewed="true"]')).toHaveCount(0);
   await expect(page.getByTestId("review-comment-row")).toContainText(SENTENCE.slice(0, 20));
 });

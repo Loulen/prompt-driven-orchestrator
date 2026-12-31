@@ -59,18 +59,29 @@ export interface BoxMemory {
   enter: (id: string, field: HTMLTextAreaElement) => () => void;
   /** Puts the keyboard in the box's field, if it is on screen. */
   focus: (id: string) => void;
-  /** The box's editor is on screen, whatever its tab. Returns what to call as it leaves. */
-  show: (id: string) => () => void;
+  /** The box's editor is on the page, whatever its tab. Returns what to call as it leaves. */
+  show: (id: string, editor: HTMLElement) => () => void;
   /** Whether the person sees the box: not in a folded file. */
   isShown: (id: string) => boolean;
+  /** The box's editor, while it is on the page. */
+  editorOf: (id: string) => HTMLElement | undefined;
+  /** The box the person is at: the one with the keyboard, else one inside the window. */
+  inUse: () => string | undefined;
+  /** Whether the keyboard is in the box's field, or was when that field left the page. */
+  hasKeyboard: (id: string) => boolean;
   /** The box is closed: nothing of it comes back. */
   forget: (id: string) => void;
+}
+
+function isInWindow(el: HTMLElement): boolean {
+  const { top, bottom } = el.getBoundingClientRect();
+  return bottom > 0 && top < window.innerHeight;
 }
 
 export function createBoxMemory(): BoxMemory {
   const typed = new Map<string, TypedText>();
   const fields = new Map<string, HTMLTextAreaElement>();
-  const shown = new Set<string>();
+  const shown = new Map<string, HTMLElement>();
   /** Changes an open box; a closed one stays forgotten. */
   const change = (id: string, part: Partial<TypedText>) => {
     const box = typed.get(id);
@@ -95,11 +106,23 @@ export function createBoxMemory(): BoxMemory {
       };
     },
     focus: (id) => fields.get(id)?.focus(),
-    show: (id) => {
-      shown.add(id);
-      return () => shown.delete(id);
+    show: (id, editor) => {
+      shown.set(id, editor);
+      return () => {
+        if (shown.get(id) === editor) shown.delete(id);
+      };
     },
     isShown: (id) => shown.has(id),
+    editorOf: (id) => shown.get(id),
+    inUse: () => {
+      const open = [...shown];
+      const box = open.find(([, el]) => el.contains(el.ownerDocument.activeElement)) ?? open.find(([, el]) => isInWindow(el));
+      return box?.[0];
+    },
+    hasKeyboard: (id) => {
+      const field = fields.get(id);
+      return field ? field.ownerDocument.activeElement === field : (typed.get(id)?.hasKeyboard ?? false);
+    },
     forget: (id) => {
       typed.delete(id);
     },

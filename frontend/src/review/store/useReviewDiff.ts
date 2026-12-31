@@ -62,6 +62,8 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const remapTimer = useRef<number | undefined>(undefined);
   /** The displayed files' paths, in diff order — the page keeps it current. */
   const pathOrderRef = useRef<string[]>([]);
+  /** Called right before another diff takes the place of the one on screen — the page sets it. */
+  const beforeShowRef = useRef<() => void>(() => {});
 
   const isArchived = run?.status === "archived";
   // CORE-383: a Run sans dépôt has no branch: nothing to fetch, the page says so.
@@ -75,6 +77,7 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
     if (isArchived || noRepo || sameRef || !refsSettled) return;
     let stale = false;
     const settle = (next: Load) => {
+      beforeShowRef.current();
       loadRef.current = next;
       setLoad(next);
     };
@@ -148,5 +151,5 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const activeMappings = mappings && mappings.key === mappingKey ? mappings.map : undefined;
   useEffect(() => () => window.clearTimeout(remapTimer.current), []);
 
-  return { shown: current, reloading, reloadFailed, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef };
+  return { shown: current, reloading, reloadFailed, isArchived, sameRef, tipMoved, setTipMoved, activeMappings, remapNote, pathOrderRef, beforeShowRef };
 }

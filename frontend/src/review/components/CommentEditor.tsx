@@ -67,7 +67,8 @@ export default function CommentEditor({ anchor, pair, initial, boxId, memory, wi
   const composerContext = useLocationContext<ReviewComposerContext>("review/composer", composerExtra);
   const completion = useCompletion("review/composer", composerContext);
 
-  useLayoutEffect(() => memory.show(boxId), [memory, boxId]);
+  const root = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => memory.show(boxId, root.current!), [memory, boxId]);
   // As the field enters the page and right before it leaves it: no key is lost in between.
   const field = useCallback(
     (el: HTMLTextAreaElement) => {
@@ -115,7 +116,9 @@ export default function CommentEditor({ anchor, pair, initial, boxId, memory, wi
 
   return (
     <div
-      className="rv-ct"
+      ref={root}
+      // Brought into view, it clears the file's sticky header and the send bar.
+      className="rv-ct scroll-mt-10 scroll-mb-12"
       data-testid="review-comment-editor"
       data-anchor={anchorLabel(anchor)}
     >

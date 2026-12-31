@@ -77,9 +77,41 @@ describe("createBoxMemory: what is typed outlives the field", () => {
 
   it("tells a box on screen from one hidden in a folded file", () => {
     const memory = createBoxMemory();
-    const leave = memory.show("b");
+    const leave = memory.show("b", document.createElement("div"));
     expect(memory.isShown("b")).toBe(true);
     leave();
     expect(memory.isShown("b")).toBe(false);
+  });
+
+  /** An editor laid out `top` pixels down the window. */
+  function editor(top: number) {
+    const el = document.body.appendChild(document.createElement("div"));
+    el.append(document.createElement("button"));
+    el.getBoundingClientRect = () => new DOMRect(0, top, 100, 50);
+    return el;
+  }
+
+  it("the box in use is the one with the keyboard, else one inside the window", () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const memory = createBoxMemory();
+    const away = editor(window.innerHeight + 10);
+    memory.show("away", away);
+    expect(memory.inUse()).toBeUndefined();
+    memory.show("seen", editor(10));
+    expect(memory.inUse()).toBe("seen");
+    away.querySelector("button")!.focus();
+    expect(memory.inUse()).toBe("away");
+  });
+
+  it("knows whether a box had the keyboard once its field left the page", () => {
+    const memory = createBoxMemory();
+    const el = field("text");
+    const leave = memory.enter("b", el);
+    expect(memory.hasKeyboard("b")).toBe(true);
+    leave();
+    el.remove();
+    expect(memory.hasKeyboard("b")).toBe(true);
+    memory.forget("b");
+    expect(memory.hasKeyboard("b")).toBe(false);
   });
 });

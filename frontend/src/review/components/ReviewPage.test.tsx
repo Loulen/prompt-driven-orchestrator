@@ -1897,6 +1897,65 @@ describe("ReviewPage — a reload of the diff keeps what is typed and unfolded (
     expect(texts()).toEqual(["OLD"]);
   });
 
+  describe("the box closes under the hands of the person typing", () => {
+    let later = 0;
+    const view = () => screen.getByTestId("review-view-toggle").getAttribute("data-view");
+    /** A key that reaches the page; whether the browser may still act on it. */
+    const key = (k: string) => fireEvent.keyDown(document.body, { key: k });
+    beforeEach(() => {
+      later = 0;
+      const now = performance.now.bind(performance);
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+      return () => clock.mockRestore();
+    });
+
+    it.each(KINDS)("%s: the rest of the sentence triggers no shortcut, until a pause", async (kind) => {
+      await openPage();
+      await openBox(kind);
+      await reload(diff([ADR]));
+      expect(box()).toBeNull();
+      for (const k of "up vain") {
+        // The browser does not scroll the page on a space either.
+        expect(key(k)).toBe(k !== " ");
+        later += 1000;
+      }
+      expect(view()).toBe("split");
+      expect(screen.getByTestId("review-file")).toHaveAttribute("data-viewed", "false");
+      later += 2000;
+      key("u");
+      expect(view()).toBe("unified");
+    });
+
+    it("a box the person had left changes nothing to the shortcuts", async () => {
+      await openPage();
+      await openBox("new comment");
+      field().blur();
+      await reload(diff([ADR]));
+      expect(texts()).toEqual(["half sentence"]);
+      key("u");
+      expect(view()).toBe("unified");
+    });
+  });
+
+  it.each(KINDS)("%s: its line is gone, the box is brought into view at the top of the file", async (kind) => {
+    const seen: Element[] = [];
+    const proto = Element.prototype as { scrollIntoView?: unknown };
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: Element) {
+      seen.push(this);
+    };
+    try {
+      await openPage();
+      await openBox(kind);
+      seen.length = 0;
+      await reload(diff([ADR, SHORTER]));
+      expect(screen.getByTestId("review-orphan-drafts")).toContainElement(box());
+      expect(seen).toContain(box());
+    } finally {
+      proto.scrollIntoView = before;
+    }
+  });
+
   it.each(KINDS)("%s: the reload lands on another pair, the text is kept as a draft of its own pair", async (kind) => {
     await openPage();
     await openBox(kind);

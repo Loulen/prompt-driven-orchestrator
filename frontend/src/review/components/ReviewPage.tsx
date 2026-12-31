@@ -143,6 +143,7 @@ export default function ReviewPage({ runId }: Props) {
     collapseAll,
     resetForPair,
     unfoldDefault,
+    keepInView,
     scrollTop,
     currentIdx,
     registerEl,
@@ -157,7 +158,8 @@ export default function ReviewPage({ runId }: Props) {
     hasDirs,
   } = layout;
   useReviewFileLanding(files, landOnFile);
-  const boxes = useReviewBoxes({ runId, scope, shown, files, isArchived: d.isArchived, state: c, unfoldDefault });
+  const { isArchived, beforeShowRef } = d;
+  const boxes = useReviewBoxes({ runId, scope, shown, files, isArchived, state: c, unfoldDefault, beforeShowRef, keepInView });
   const { closeAll: closeBoxes } = boxes;
   const { choosePair, chooseRepo } = r;
   const { setNodeDelivered } = live;
@@ -233,7 +235,7 @@ export default function ReviewPage({ runId }: Props) {
   useReviewKeyboard(layout, jumpComment, () => {
     const current = files[currentIdx];
     if (current) toggleViewed(filePath(current));
-  });
+  }, boxes.quietUntil);
 
   // A reload that fails leaves the diff on screen, and what the banner said of it.
   const [deliveredBefore, setDeliveredBefore] = useState(live.nodeDelivered);
@@ -269,7 +271,7 @@ export default function ReviewPage({ runId }: Props) {
         pair={pair}
         setPair={setPair}
         defaults={defaults}
-        isArchived={d.isArchived}
+        isArchived={isArchived}
         remapNote={d.remapNote}
         anyOutdated={entries.anyOutdated}
         showOutdated={c.showOutdated}
@@ -339,7 +341,7 @@ export default function ReviewPage({ runId }: Props) {
             pair={pair}
             setPair={setPair}
             defaults={defaults}
-            isArchived={d.isArchived}
+            isArchived={isArchived}
             tipMoved={d.tipMoved}
             nodeDelivered={nodeDelivered}
             reload={reload}
@@ -351,7 +353,7 @@ export default function ReviewPage({ runId }: Props) {
           <ReviewDiffBody
             runId={runId}
             pair={scope}
-            isArchived={d.isArchived}
+            isArchived={isArchived}
             sameRef={d.sameRef}
             current={shown}
             reload={reload}

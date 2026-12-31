@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { MutableRefObject } from "react";
 import type { DiffFile } from "../../shared/generated/DiffFile";
 import { addDraft, repoOf, updateDraft, wipKey, writeWip } from "../model/drafts";
 import type { Anchor, ReviewDraft, ReviewScope } from "../model/drafts";
@@ -6,6 +7,7 @@ import { createBoxMemory, placeOf } from "../model/openBoxes";
 import type { NewBox } from "../model/openBoxes";
 import type { ReviewCommentState } from "./useReviewCommentState";
 import type { Load } from "./useReviewDiff";
+import { TYPING_PAUSE_MS } from "./useReviewKeyboard";
 
 const FILE_GONE = "This file is no longer in the diff. Your comment is kept as a draft.";
 const PAIR_GONE = "This comparison is no longer available. Your comment is kept as a draft.";
@@ -20,6 +22,10 @@ interface Args {
   state: ReviewCommentState;
   /** Unfolds the files only the default folding hides (`useReviewLayout`). */
   unfoldDefault: (paths: string[]) => void;
+  /** Called right before another diff takes the place of the one on screen (`useReviewDiff`). */
+  beforeShowRef: MutableRefObject<() => void>;
+  /** Keeps an editor in view while the cards of a new diff settle (`useReviewLayout`). */
+  keepInView: (find: () => HTMLElement | undefined) => void;
 }
 
 /**
@@ -32,10 +38,15 @@ interface Args {
  * A diff without the box's file, another pair after a reload, or an archived
  * Run leaves the box nowhere to be: its text is kept as a draft and the page
  * says so. The person picking another pair closes the boxes (`closeAll`).
+ *
+ * The box the person is at stays in view under the new diff, wherever its line
+ * went. One closed under their hands leaves the page's shortcuts quiet until
+ * they stop typing (`quietUntil`).
  */
-export function useReviewBoxes({ runId, scope, shown, files, isArchived, state, unfoldDefault }: Args) {
+export function useReviewBoxes({ runId, scope, shown, files, isArchived, state, unfoldDefault, beforeShowRef, keepInView }: Args) {
   const [newBoxes, setNewBoxes] = useState<NewBox[]>([]);
   const [memory] = useState(createBoxMemory);
+  const quietUntil = useRef(0);
   const { drafts, changeDrafts, editingKey, setEditingKey, showToast } = state;
 
   /** The gestures that end a box go through here: none of its text comes back. */
@@ -85,6 +96,7 @@ export function useReviewBoxes({ runId, scope, shown, files, isArchived, state, 
   /** The text of a box with nowhere to be becomes its draft; whether a draft holds it. */
   const keepAsDraft = useCallback(
     (id: string, anchor: Anchor, pair: ReviewScope, draft?: ReviewDraft): boolean => {
+      if (memory.hasKeyboard(id)) quietUntil.current = performance.now() + TYPING_PAUSE_MS;
       const text = memory.get(id)?.text ?? "";
       const typed = text.trim().length > 0;
       if (typed && !draft) changeDrafts((d) => addDraft(d, anchor, pair, text));
@@ -120,7 +132,20 @@ export function useReviewBoxes({ runId, scope, shown, files, isArchived, state, 
     if (shown.kind === "ready") unfoldDefault(still);
   }, [shown, files, scope, isArchived, newBoxes, editing, keepAsDraft, showToast, unfoldDefault]);
 
-  return { memory, newBoxes, openNew, openDraft, closeBox, closeAll };
+  /** The box the person was at as the diff changed. */
+  const heldBox = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    beforeShowRef.current = () => {
+      heldBox.current = memory.inUse();
+    };
+  }, [beforeShowRef, memory]);
+  useLayoutEffect(() => {
+    const id = heldBox.current;
+    heldBox.current = undefined;
+    if (id !== undefined) keepInView(() => memory.editorOf(id));
+  }, [shown, memory, keepInView]);
+
+  return { memory, quietUntil, newBoxes, openNew, openDraft, closeBox, closeAll };
 }
 
 export type ReviewBoxes = ReturnType<typeof useReviewBoxes>;

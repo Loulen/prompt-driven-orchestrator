@@ -154,7 +154,8 @@ function MenuList({
             onPointerEnter={(ev) => onSubOpen(it.submenu ? i : null, it.submenu ? ev.currentTarget : null)}
             onClick={(ev) => {
               if (isOff(it)) return;
-              if (it.submenu) onSubOpen(subOpen ? null : i, ev.currentTarget);
+              // A pointer already opened it on entering the row: only Enter / Space (detail 0) toggle.
+              if (it.submenu) onSubOpen(subOpen && ev.detail === 0 ? null : i, ev.currentTarget);
               else onPick(it, ev);
             }}
           >

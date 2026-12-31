@@ -1,5 +1,5 @@
 import type { LiveArtifactIO } from "../../shared/generated/LiveArtifactIO";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { killNode, restartNode } from "../api/commands";
 import { markNodeDone, releaseNodeCompletion } from "../api/completion";
 import type { MarkNodeDoneOutcome, ReleaseNodeCompletionOutcome } from "../api/completion";
@@ -9,10 +9,11 @@ import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { WsMessage } from "../model/liveStream";
 import type { GestureConfirmation } from "../model/nodeGestureConfirmation";
-import { iterationStatusOnShow } from "../model/nodeStatus";
+import { completionRejected, iterationStatusOnShow } from "../model/nodeStatus";
 import type { RetriedItem } from "../model/retryItem";
 import { interruptedItem, shownItem } from "../model/retryItem";
 import { relaunchNode } from "./relaunchNode";
+import { useReopen } from "./useReopen";
 import { useNodePrompt } from "./useNodePrompt";
 import { retryConfirmation } from "./retryConfirmation";
 import { useLiveRefresh } from "./useLiveRefresh";
@@ -77,7 +78,7 @@ export type ReleaseVerdict =
  * state; only a refusal writes one.
  */
 export type ActionVerdict = {
-  action: "retry" | "start" | "restart";
+  action: "retry" | "reopen" | "start" | "restart";
   message: string;
 };
 
@@ -87,6 +88,8 @@ export interface UseNodeRunOptions {
   nodeName?: string | null;
   /** The node runs once per item of a list: a Retry replays one (`runsPerItem`). */
   perItem?: boolean;
+  /** A `script` node: no conversation to take up, its Reopen is a Retry. */
+  isScript?: boolean;
   /**
    * Fired once a retry has actually been sent (#346 seam). The terminal inset's
    * display mode stays presentational state in `NodeDetailPanel`, but a retry
@@ -120,7 +123,7 @@ export function useNodeRun(
   runId: string,
   node: NodeState,
   selectedIter: number,
-  { isArchived, nodeName, perItem = false, onRetryStarted }: UseNodeRunOptions,
+  { isArchived, nodeName, perItem = false, isScript = false, onRetryStarted }: UseNodeRunOptions,
 ) {
   const prompt = useNodePrompt(runId, node, selectedIter, isArchived);
   const [inputs, setInputs] = useState<PortIO[]>([]);
@@ -234,12 +237,10 @@ export function useNodeRun(
   // #487: a fresh attempt clears the previous refusal, then either writes a new
   // one or resolves silently. The daemon's `409` ("resume the run first") is no
   // longer swallowed — it becomes the rendered verdict.
-  const refuseRetry = useCallback((e: unknown) => {
-    setActionVerdict({
-      action: "retry",
-      message: e instanceof Error ? e.message : String(e),
-    });
+  const refuse = useCallback((action: ActionVerdict["action"], e: unknown) => {
+    setActionVerdict({ action, message: e instanceof Error ? e.message : String(e) });
   }, []);
+  const refuseRetry = useCallback((e: unknown) => refuse("retry", e), [refuse]);
 
   const sendRetry = useCallback(async (iter?: number) => {
     setActionVerdict(null);
@@ -277,9 +278,15 @@ export function useNodeRun(
   }, [runId, node.node_id, node.failure_reason, nodeName, sendRetry, refuseRetry]);
 
   // CORE-644: on a node run once per item, the item on screen; from the
-  // interrupted banner, the one that is interrupted.
+  // interrupted banner, the one that is interrupted, which it reopens.
   const retry = useCallback(() => askRetry(shownItem(node, perItem, selectedIter)), [askRetry, node, perItem, selectedIter]);
-  const reopen = useCallback(() => askRetry(interruptedItem(node, perItem, selectedIter)), [askRetry, node, perItem, selectedIter]);
+  const dead = useMemo(() => interruptedItem(node, perItem, selectedIter), [node, perItem, selectedIter]);
+  const reopen = useReopen(runId, node, dead, isScript, {
+    askRetry,
+    onStart: useCallback(() => setActionVerdict(null), []),
+    onRefused: useCallback((e: unknown) => refuse("reopen", e), [refuse]),
+    onStarted: onRetryStarted,
+  });
 
   // The item asked for, even if another one is on screen by now.
   const confirmRetry = useCallback(async () => {
@@ -300,12 +307,9 @@ export function useNodeRun(
     try {
       await startNode(runId, node.node_id);
     } catch (e) {
-      setActionVerdict({
-        action: "start",
-        message: e instanceof Error ? e.message : String(e),
-      });
+      refuse("start", e);
     }
-  }, [runId, node.node_id]);
+  }, [runId, node.node_id, refuse]);
 
   const markComplete = useCallback(async () => {
     // #490: NO `setMarkVerdict(null)` preamble. Clearing before awaiting is what
@@ -323,6 +327,14 @@ export function useNodeRun(
       setMarkVerdict({ iter, ...callError(e) });
     }
   }, [runId, node.node_id, selectedIter]);
+
+  // CORE-723: a Reopen runs a stopped or interrupted node again on the same
+  // iteration; why its Approve was refused meanwhile is then over. An interrupted
+  // node completes too: what its Approve gave otherwise (it failed) stays.
+  useEffect(() => {
+    if (node.status === "stopped") return () => setMarkVerdict(null);
+    if (node.status === "interrupted") return () => setMarkVerdict((v) => (v && completionRejected(v) ? null : v));
+  }, [node.status]);
 
   const releaseCompletion = useCallback(async () => {
     const iter = selectedIter;
@@ -354,12 +366,9 @@ export function useNodeRun(
       await restartNode(runId, node.node_id, selectedIter);
       onRetryStarted?.();
     } catch (e) {
-      setActionVerdict({
-        action: "restart",
-        message: e instanceof Error ? e.message : String(e),
-      });
+      refuse("restart", e);
     }
-  }, [runId, node.node_id, selectedIter, onRetryStarted]);
+  }, [runId, node.node_id, selectedIter, onRetryStarted, refuse]);
 
   return {
     prompt,

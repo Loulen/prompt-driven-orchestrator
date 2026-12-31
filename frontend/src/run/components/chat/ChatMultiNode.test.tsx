@@ -43,6 +43,11 @@ vi.mock("../../../session/api/sessions", async (importOriginal) => ({
   replyToNode: (...args: unknown[]) => replyToNode(...args),
 }));
 vi.mock("../../../session/api/interrupt", () => ({ interruptNode: vi.fn() }));
+const markNodeDone = vi.fn();
+vi.mock("../../api/completion", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  markNodeDone: (...args: unknown[]) => markNodeDone(...args),
+}));
 vi.mock("../../api/nodes", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchPrompt: async () => "",
@@ -266,5 +271,40 @@ describe("the Path", () => {
     renderPage("builder");
     expect(await screen.findByText("Builder was here")).toBeInTheDocument();
     expect(screen.getByTestId("chat-recipient")).toBeInTheDocument();
+  });
+});
+
+describe("an Approve turned down while another node still works (CORE-723)", () => {
+  const isStopped = "node tester iter 1 is Stopped: cannot complete";
+  const page = (status: string, selected: string | null) => {
+    const r = run();
+    r.nodes.tester = state("tester", status, true, 10);
+    return <ChatModePage run={r} selectedNodeId={selected} runsPane={null} onOpenCanvas={() => {}} />;
+  };
+
+  /** Approve is clicked on the tester, which stops while the watcher works, then the daemon refuses. */
+  async function stopAcrossApprove(selected: string | null) {
+    let answer: (v: unknown) => void = () => {};
+    markNodeDone.mockReset().mockImplementation(() => new Promise((r) => (answer = r)));
+    const { rerender } = render(page("running", selected));
+    const check = await screen.findByTestId("chat-approve-head-btn");
+    await waitFor(() => expect(check).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(check);
+    rerender(page("stopped", selected));
+    await act(async () =>
+      answer({ kind: "refused", slug: "completion_rejected", recoverable: false, message: isStopped, missing: [], violations: [], body: {} }),
+    );
+    return rerender;
+  }
+
+  it.each([null, "tester"])("says why though the thread went to the other node (chosen: %s)", async (selected) => {
+    await stopAcrossApprove(selected);
+    expect(screen.getByTestId("mark-complete-verdict")).toHaveTextContent(isStopped);
+  });
+
+  it("drops it once the person reads another node", async () => {
+    const rerender = await stopAcrossApprove("tester");
+    rerender(page("stopped", "watcher"));
+    expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
   });
 });

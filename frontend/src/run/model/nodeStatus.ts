@@ -38,6 +38,13 @@ export const RETRYABLE: ReadonlySet<NodeStatus> = new Set([
 ]);
 
 /**
+ * Whether the daemon only turned the completion down (its transition guard):
+ * the node is left as it was, not failed, though the refusal is final.
+ */
+export const completionRejected = (v: MarkVerdict): boolean =>
+  v.kind === "refused" && v.slug === "completion_rejected";
+
+/**
  * Three tones, because the three answers demand three different reactions:
  * `await` = it is still your turn, `failed` = the node is failed *now*,
  * `stopped` = refused with no state change, or indeterminable.
@@ -54,7 +61,7 @@ export function verdictTone(v: MarkVerdict): "await" | "failed" | "stopped" | "d
       return "failed";
     case "refused":
       if (v.recoverable === true) return "await";
-      if (v.recoverable === false) return "failed";
+      if (v.recoverable === false && !completionRejected(v)) return "failed";
       return "stopped";
   }
 }
@@ -104,6 +111,14 @@ export const RUNNER_LOST_PREFIX = "runner_lost: ";
  */
 export function lostItsRunner(reason: string | null | undefined): boolean {
   return reason?.startsWith(RUNNER_LOST_PREFIX) ?? false;
+}
+
+/**
+ * Whether the interrupted banner's button is a Retry rather than a Recover: a
+ * script holds no conversation, and « Relaunch » moves the Run of a lost Runner.
+ */
+export function reopensByRetry(node: Pick<NodeState, "failure_reason">, isScript: boolean): boolean {
+  return isScript || lostItsRunner(node.failure_reason);
 }
 
 /**
@@ -159,7 +174,7 @@ export function verdictHeadline(v: MarkVerdict): string {
       return `${callFailureTitle(v.failure)} — ${v.message}`;
     case "refused":
       if (v.recoverable === true) return `Refused, still your turn — ${v.message}`;
-      if (v.recoverable === false) return `Refused, the node is now failed — ${v.message}`;
+      if (v.recoverable === false && !completionRejected(v)) return `Refused, the node is now failed — ${v.message}`;
       return `Refused — ${v.message}`;
   }
 }

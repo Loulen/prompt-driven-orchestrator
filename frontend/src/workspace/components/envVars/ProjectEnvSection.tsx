@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import FormRow, { FormSection } from "../../../shared/ui/FormRow";
 import type { EnvRow, InheritedVar } from "../../model/envVars";
 import EnvVarsEditor from "./EnvVarsEditor";
@@ -12,6 +13,7 @@ export default function ProjectEnvSection({
   onChange,
   inherited,
   error,
+  errorRef,
   disabled = false,
 }: {
   rows: EnvRow[];
@@ -19,6 +21,8 @@ export default function ProjectEnvSection({
   inherited: InheritedVar[];
   /** The daemon's refusal of the last write (a `400` naming the variable). */
   error: string | null;
+  /** The element showing `error`, for the modal to bring it into view. */
+  errorRef?: Ref<HTMLSpanElement>;
   /** The layer has not loaded (or failed to): nothing to edit, nothing written. */
   disabled?: boolean;
 }) {
@@ -28,7 +32,7 @@ export default function ProjectEnvSection({
         <div className="env-ed__host">
           <EnvVarsEditor rows={rows} onChange={onChange} layer="project" inherited={inherited} disabled={disabled} testId="project-env" />
           {error && (
-            <span className="ln-err" role="alert" data-testid="project-env-error">
+            <span ref={errorRef} className="ln-err" role="alert" data-testid="project-env-error">
               {error}
             </span>
           )}

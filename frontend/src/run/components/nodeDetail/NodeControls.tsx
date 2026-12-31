@@ -82,22 +82,23 @@ export default function NodeControls({
   );
 }
 
+const REFUSED_TITLE: Record<ActionVerdict["action"], string> = {
+  retry: "Retry refused",
+  reopen: "Reopen refused",
+  restart: "Restart refused",
+  start: "Start refused",
+};
+
 /** #487: the refusal of a Retry/Play or Start click, rendered AT the gesture. */
 export function ActionVerdictBanner({
   actionVerdict,
 }: {
   actionVerdict: ActionVerdict;
 }) {
-  const title =
-    actionVerdict.action === "retry"
-      ? "Retry refused"
-      : actionVerdict.action === "restart"
-        ? "Restart refused"
-        : "Start refused";
   return (
     <NodeBanner
       tone="failed"
-      title={title}
+      title={REFUSED_TITLE[actionVerdict.action]}
       text={actionVerdict.message}
       testId="action-verdict"
       data={{ "data-action": actionVerdict.action }}

@@ -1,14 +1,14 @@
 import { RotateCcw, Square } from "lucide-react";
 import { Button } from "../../../shared/ui/kit";
+import InterruptedBanner from "./InterruptedBanner";
 import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
 import AwaitingBanner from "./AwaitingBanner";
-import InterruptedBanner from "./InterruptedBanner";
 import SetAsideBanner from "./SetAsideBanner";
 import ValidationEvidence from "./ValidationEvidence";
 import type { SetAside } from "../../../shared/generated/SetAside";
-import { isOutputValidationFailure, retryVerb } from "../../model/nodeStatus";
+import { isOutputValidationFailure } from "../../model/nodeStatus";
 import type { NodeGestureRefusals } from "./types";
 import type { ListedPageMount } from "../../../platform/api/pages";
 import { OpenNodePageButton } from "../../../platform/components/NodePagesSection";
@@ -16,7 +16,6 @@ import { OpenNodePageButton } from "../../../platform/components/NodePagesSectio
 // The prefix of a node whose harness exited on its dialog at start
 // (`harness_dialog_exit: <what it asked>`, CORE-400).
 const HARNESS_DIALOG_EXIT_PREFIX = "harness_dialog_exit: ";
-
 /**
  * The generic Failed banner's detail. The exit on a harness's dialog says what
  * was asked and what to do, without its machine code, read whole (FP of
@@ -54,6 +53,7 @@ export default function NodeBanners({
   reopen,
   refused,
   runId,
+  isScript = false,
   setAside = null,
   latestPage = null,
 }: {
@@ -76,11 +76,13 @@ export default function NodeBanners({
   killStale: () => void;
   restartIteration: () => void;
   retry: () => void;
-  /** The interrupted banner's Retry: of an item that is interrupted, on screen or not. */
+  /** The interrupted banner's button: on an item that is interrupted, on screen or not. */
   reopen: () => void;
   /** CORE-205: the gestures on this node the caller may not make, and why; they stay, greyed. */
   refused: NodeGestureRefusals;
   runId: string;
+  /** A `script` node: its Reopen is a Retry. */
+  isScript?: boolean;
   /** ADR-0133: the Run is set aside; its banner shows on a node it set aside. */
   setAside?: SetAside | null;
   /** CORE-628: the newest page the node mounted, which the wait of its latest iteration opens. */
@@ -158,29 +160,8 @@ export default function NodeBanners({
         <NodeBanner tone="skipped" title="Stopped" text={node.failure_reason ?? undefined} testId="stopped-banner" />
       )}
 
-      {/* Interrupted banner — #598 / ADR-0049. An infra incident killed the
-          session (tmux gone, daemon restart, spawn-abort); the work on disk is
-          presumed intact and the run is parked, not failed. The one action that
-          matters here is Reopen (Relaunch on a lost Runner, which moves it
-          elsewhere): it re-drives the interrupted node (the daemon
-          reopens the run atomically on the node retry). */}
       {node.status === "interrupted" && (
-        <InterruptedBanner
-          node={node}
-          actions={
-            !isArchived && (
-              <Button
-                size="sm"
-                icon={RotateCcw}
-                data-testid="interrupted-reopen-btn"
-                disabledReason={refused.retry}
-                onClick={reopen}
-              >
-                {retryVerb(node.status, node.failure_reason, "Reopen")}
-              </Button>
-            )
-          }
-        />
+        <InterruptedBanner node={node} isArchived={isArchived} isScript={isScript} reopen={reopen} refused={refused} />
       )}
 
       {/* Skipped banner (#620) — a structurally-unreachable node the resilience

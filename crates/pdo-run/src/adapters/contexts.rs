@@ -129,6 +129,16 @@ impl Projects for WorkspaceProjects {
         })
     }
 
+    fn refresh_remotes<'a>(
+        &'a self,
+        actor: &'a pdo_kernel::Actor,
+        path: &'a str,
+        project: Option<&'a str>,
+        within: std::time::Duration,
+    ) -> BoxFuture<'a, Option<pdo_workspace::domain::branches::FetchError>> {
+        Box::pin(self.0.refresh_remotes(actor, path, project, within))
+    }
+
     fn save_run_env<'a>(
         &'a self,
         run_id: &'a str,

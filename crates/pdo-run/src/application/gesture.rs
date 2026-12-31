@@ -58,6 +58,11 @@ pub fn carried<F: Future>(task: F) -> impl Future<Output = F::Output> {
     }
 }
 
+/// Who makes the gesture being handled now; `None` outside of one.
+pub(crate) fn actor() -> Option<Actor> {
+    GESTURE.try_with(|gesture| gesture.actor.clone()).ok()
+}
+
 /// `event`, naming the Actor of the gesture being handled when it is an
 /// event of that gesture's Run; otherwise `event` as it is.
 pub(crate) fn stamped(event: &Event) -> Option<Event> {
@@ -107,8 +112,14 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_gesture_says_who_makes_it() {
+        assert_eq!(by(&alice(), "r1", async { actor() }).await, Some(alice()));
+    }
+
+    #[tokio::test]
     async fn outside_a_gesture_nothing_is_stamped() {
         assert!(stamped(&event("r1")).is_none());
+        assert_eq!(actor(), None);
     }
 
     #[tokio::test]

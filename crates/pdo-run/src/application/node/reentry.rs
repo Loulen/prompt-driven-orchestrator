@@ -11,9 +11,10 @@ pub enum Reentry {
     /// on another Runner after a Mise de côté.
     SameTentative,
     /// A new Tentative of the iteration: a node resumed after the loss of its
-    /// Runner (« Relaunch node », ADR-0133). The Runner stops the sessions of
-    /// the earlier Tentatives before resuming, so a session an earlier one
-    /// left alive (a Runner only presumed lost) is never adopted.
+    /// Runner (« Relaunch node », ADR-0133), or whose interruption left its
+    /// session alive (CORE-763). The Runner stops the sessions of the earlier
+    /// Tentatives before resuming, so a session an earlier one left alive (a
+    /// Runner only presumed lost) is never adopted.
     NewTentative,
     /// The Tentative whose session lived on, on a provided Runner back
     /// (CORE-502): its attempt kept, its `NodeStarted` marked `back`, so its
@@ -22,10 +23,10 @@ pub enum Reentry {
 }
 
 impl Reentry {
-    /// A new Tentative when the node resumes after the loss of its Runner
-    /// (ADR-0050 §2), else the same.
-    pub fn after_runner_loss(lost_runner: bool) -> Self {
-        if lost_runner {
+    /// A new Tentative when the resume may find an earlier session alive, on
+    /// the Runner its Run left or in place (ADR-0050 §2), else the same.
+    pub fn replacing_a_session(may_live: bool) -> Self {
+        if may_live {
             Self::NewTentative
         } else {
             Self::SameTentative
@@ -89,9 +90,9 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_a_resume_after_a_runner_loss_opens_a_new_tentative() {
-        assert_eq!(Reentry::after_runner_loss(true), Reentry::NewTentative);
-        assert_eq!(Reentry::after_runner_loss(false), Reentry::SameTentative);
+    fn only_a_resume_that_replaces_a_session_opens_a_new_tentative() {
+        assert_eq!(Reentry::replacing_a_session(true), Reentry::NewTentative);
+        assert_eq!(Reentry::replacing_a_session(false), Reentry::SameTentative);
     }
 
     #[test]

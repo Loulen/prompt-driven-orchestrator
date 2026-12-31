@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { RotateCcw } from "lucide-react";
+import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
 import ValidationEvidence from "./ValidationEvidence";
 import type { NodeState } from "../../../shared/generated/NodeState";
@@ -8,8 +10,11 @@ import {
   deliveryFailureOf,
   exitedCleanly,
   lostItsRunner,
+  reopensByRetry,
+  retryVerb,
   RUNNER_LOST_PREFIX,
 } from "../../model/nodeStatus";
+import type { NodeGestureRefusals } from "./types";
 
 // The prefix the daemon puts on a merge-back conflict's interruption reason
 // (`merge_conflict: <detail>`, #601).
@@ -27,7 +32,8 @@ const LAUNCH_UNANSWERED_PREFIX = "runner_unreachable: ";
 const DELIVERY_FAILED_PREFIX = "delivery_failed: ";
 // The prefixes of a node interrupted because its outputs did not validate: a
 // `script` node at once, an agent after its frontmatter retry (ADR-0049).
-const OUTPUTS_REFUSED_PREFIXES = ["script_validation_failed: ", "frontmatter_retry_exhausted: "];
+const AGENT_OUTPUTS_REFUSED_PREFIX = "frontmatter_retry_exhausted: ";
+const OUTPUTS_REFUSED_PREFIXES = ["script_validation_failed: ", AGENT_OUTPUTS_REFUSED_PREFIX];
 
 /**
  * A cause under the banner's line: its first line as the list's item, the rest
@@ -80,7 +86,7 @@ function interruptedBanner(node: NodeState): {
     const hasEvidence = (node.frontmatter_violations?.length ?? 0) > 0 || (node.missing_outputs?.length ?? 0) > 0;
     return {
       title: "Outputs refused",
-      text: "fix them, then Reopen",
+      text: reason.startsWith(AGENT_OUTPUTS_REFUSED_PREFIX) ? "Reopen: the agent fixes them" : "fix them, then Reopen",
       // An event without its evidence still says why, through its reason.
       children: hasEvidence ? <ValidationEvidence node={node} /> : reasonDetail(reason),
     };
@@ -105,14 +111,14 @@ function interruptedBanner(node: NodeState): {
       ),
     };
   }
-  // No session ever ran (FP of CORE-399): « Session died » sent the reader
+  // No session started (FP of CORE-399), at the launch or at a Reopen: « Session died » sent the reader
   // looking for one. The fix is the machine's: its binary, then Reopen. Short
   // enough to stay whole on the line of a 480 px panel, beside Reopen.
   if (reason?.startsWith(HARNESS_MISSING_PREFIX)) {
     return {
       title: "Harness missing",
       text: "install it, then Reopen",
-      tip: "Harness missing · no session ran · make its binary available on the Runner, then Reopen",
+      tip: "Harness missing · no session started · make its binary available on the Runner, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
     };
   }
@@ -120,7 +126,7 @@ function interruptedBanner(node: NodeState): {
     return {
       title: "Unknown harness",
       text: "pick another, then Reopen",
-      tip: "Unknown harness · no session ran · give it a known harness in Edit › Edit for this run, Save, then Reopen",
+      tip: "Unknown harness · no session started · give it a known harness in Edit › Edit for this run, Save, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_UNKNOWN_PREFIX.length)),
     };
   }
@@ -129,7 +135,7 @@ function interruptedBanner(node: NodeState): {
     return {
       title: "Launch failed",
       text: "fix the cause, then Reopen",
-      tip: "Launch failed · no session ran · fix the cause below, then Reopen",
+      tip: "Launch failed · no session started · fix the cause below, then Reopen",
       children: reasonDetail(reason.slice(LAUNCH_FAILED_PREFIX.length)),
     };
   }
@@ -164,7 +170,43 @@ function interruptedBanner(node: NodeState): {
   };
 }
 
-/** The banner of an interrupted node: what interrupted it, and its way back. */
-export default function InterruptedBanner({ node, actions }: { node: NodeState; actions?: ReactNode }) {
-  return <NodeBanner tone="awaiting" testId="interrupted-banner" {...interruptedBanner(node)} actions={actions} />;
+/**
+ * The banner of a node an incident or a refusal interrupted (ADR-0049): the
+ * Run is parked, not failed. Its one action is Reopen, which takes the
+ * conversation of its agent up again (Relaunch on a lost Runner, which moves
+ * the node elsewhere); the daemon reopens the Run with it.
+ */
+export default function InterruptedBanner({
+  node,
+  isArchived,
+  isScript,
+  reopen,
+  refused,
+}: {
+  node: NodeState;
+  isArchived?: boolean;
+  isScript: boolean;
+  reopen: () => void;
+  refused: NodeGestureRefusals;
+}) {
+  return (
+    <NodeBanner
+      tone="awaiting"
+      testId="interrupted-banner"
+      {...interruptedBanner(node)}
+      actions={
+        !isArchived && (
+          <Button
+            size="sm"
+            icon={RotateCcw}
+            data-testid="interrupted-reopen-btn"
+            disabledReason={reopensByRetry(node, isScript) ? refused.retry : refused.recover}
+            onClick={reopen}
+          >
+            {retryVerb(node.status, node.failure_reason, "Reopen")}
+          </Button>
+        )
+      }
+    />
+  );
 }

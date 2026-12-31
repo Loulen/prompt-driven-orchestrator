@@ -31,6 +31,8 @@ pub struct FakeGit {
     reached: Mutex<Vec<String>>,
     /// The credentials of each network operation, in order.
     credentials: Mutex<Vec<GitCredentials>>,
+    /// How long each fetch was given, in order.
+    bounds: Mutex<Vec<std::time::Duration>>,
     /// The clones wait for their cancel instead of ending.
     hold: std::sync::atomic::AtomicBool,
 }
@@ -41,6 +43,10 @@ impl FakeGit {
     }
     pub fn fetched(&self) -> Vec<String> {
         self.fetched.lock().unwrap().clone()
+    }
+    /// How long each fetch was given, in order.
+    pub fn bounds(&self) -> Vec<std::time::Duration> {
+        self.bounds.lock().unwrap().clone()
     }
     pub fn moved(&self) -> Vec<String> {
         self.moved.lock().unwrap().clone()
@@ -115,8 +121,10 @@ impl Git for FakeGit {
         &'a self,
         repo: &'a Path,
         credentials: &'a GitCredentials,
+        within: std::time::Duration,
     ) -> BoxFuture<'a, Option<FetchError>> {
         self.credentials.lock().unwrap().push(credentials.clone());
+        self.bounds.lock().unwrap().push(within);
         self.fetched
             .lock()
             .unwrap()

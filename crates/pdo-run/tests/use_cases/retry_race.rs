@@ -52,6 +52,10 @@ async fn reached(pause: &Pause) {
 
 /// The Retry of `worker`, answered with its status.
 fn retry_worker(w: &World) -> impl Future<Output = u16> + Send + 'static {
+    retry_worker_as(w, Actor::LocalOperator)
+}
+
+fn retry_worker_as(w: &World, who: Actor) -> impl Future<Output = u16> + Send + 'static {
     let runs = w.runs.clone();
     async move {
         let command = RetryNode {
@@ -59,7 +63,7 @@ fn retry_worker(w: &World) -> impl Future<Output = u16> + Send + 'static {
             node_id: "worker".into(),
             iter: None,
         };
-        let answer = runs.retry_node(&Actor::LocalOperator, command).await;
+        let answer = runs.retry_node(&who, command).await;
         answer.status().as_u16()
     }
 }
@@ -161,4 +165,47 @@ async fn a_reopening_during_the_reset_does_not_start_the_node_the_retry_stopped(
     assert_eq!(retry.await.unwrap(), 200);
     reopening.await.unwrap();
     assert_eq!(starts(&w, "worker"), [1, 1, 2], "{:?}", kinds(&w, "r1"));
+}
+
+/// The page that asked the Retry is closed or reloaded before its answer: the
+/// server drops the request, wherever the Retry is. The node starts all the
+/// same, in the name of who retried it.
+#[tokio::test]
+async fn a_retry_whose_request_is_abandoned_still_starts_its_node() {
+    for kind in [
+        EventKind::NodeStopped,
+        EventKind::NodeInvalidated,
+        EventKind::NodeStarted,
+    ] {
+        let w = world();
+        seed_relay(&w, "r1").await;
+        write_out(&w, "r1", "worker");
+        for (kind, node) in [
+            (EventKind::NodeStarted, "worker"),
+            (EventKind::NodeCompleted, "worker"),
+            (EventKind::NodeStarted, "second"),
+        ] {
+            let event = event("r1", kind, Some(node));
+            w.runs.append_event().execute(&event).await.unwrap();
+        }
+        let alice = Actor::Identified {
+            namespace: "test".into(),
+            id: "alice".into(),
+        };
+        let pause = pause_after(&w, kind.clone());
+        let request = tokio::spawn(retry_worker_as(&w, alice.clone()));
+        reached(&pause).await;
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        pause.go.notify_one();
+        settle().await;
+
+        let written = kinds(&w, "r1");
+        assert_eq!(starts(&w, "worker"), [1, 2], "{written:?}");
+        let live = w.tmux.live.lock().unwrap().clone();
+        assert!(live.contains("pdo-r1-worker-iter-2"), "{kind:?}: {live:?}");
+        let events = w.store.events.lock().unwrap();
+        let started = events.iter().rfind(|e| e.kind == EventKind::NodeStarted);
+        assert_eq!(started.and_then(|e| e.actor()), Some(alice), "{kind:?}");
+    }
 }

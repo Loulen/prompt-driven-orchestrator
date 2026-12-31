@@ -12,8 +12,8 @@ use super::super::tests::side_over;
 use super::super::RunnerSide;
 use crate::adapters::embedded::testing::{FakeTmux, LossySink};
 use crate::domain::contract::{
-    AttemptKey, Iterations, NodeCommand, NodeTail, Reply, RunnerEvent, RunnerRequest, SessionOp,
-    SessionProbe,
+    AttemptKey, Iterations, NodeCommand, NodeTail, Reply, ResumeCommand, RunnerEvent,
+    RunnerRequest, SessionOp, SessionProbe,
 };
 use crate::domain::guarantees::ProbeCache;
 
@@ -171,4 +171,34 @@ fn a_session_stopped_again_after_its_relaunch_is_told_dead_by_the_next_beat() {
     rig.beat();
     rig.stop(MANAGER);
     assert_eq!(said(&rig.beat()), [(MANAGER, false)]);
+}
+
+/// CORE-763: a resume without the harness's binary answers so, as a launch
+/// does, and touches no session.
+#[test]
+fn a_resume_whose_harness_is_not_on_the_runner_is_refused_naming_it() {
+    let rig = Rig::new();
+    let mut harness = pdo_harness::registry::claude();
+    harness.binary = "pdo-no-such-binary".into();
+    let resume = ResumeCommand {
+        key: AttemptKey::new("r", "n", 1, 1),
+        session: NODE.into(),
+        working_dir: rig.dir.path().to_path_buf(),
+        harness: Box::new(harness),
+        effort: None,
+        session_id: Some("s".into()),
+        sandbox: None,
+        turn_end_hook: false,
+        interactive: false,
+        session_env: vec![],
+        message: None,
+    };
+    let Reply::Err { message } = handle(&rig.side, RunnerRequest::ResumeNode(resume), None) else {
+        panic!("resumed without its harness");
+    };
+    assert!(
+        message.starts_with("harness_missing: harness `claude` not found on Runner"),
+        "{message}"
+    );
+    assert!(!rig.tmux.session_exists(NODE));
 }

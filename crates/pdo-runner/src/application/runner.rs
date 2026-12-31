@@ -34,7 +34,7 @@ impl std::fmt::Display for RunnerUnreachable {
 
 impl std::error::Error for RunnerUnreachable {}
 
-/// Why a launch launched nothing.
+/// Why a launch, or a resume, launched nothing.
 #[derive(Debug)]
 pub enum LaunchError {
     /// The Tentative is already launched (or its session already runs): the
@@ -91,8 +91,8 @@ pub trait Runner: Sessions + Workspaces + Secrets + Sandboxes + Reads + Send + S
     fn launch_infra_session(&self, command: &NodeCommand) -> anyhow::Result<()>;
 
     /// Re-enter a Tentative's session on its pinned conversation. Keeps the
-    /// attempt.
-    fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
+    /// attempt. [`LaunchError::HarnessMissing`] as at a launch.
+    fn resume_node(&self, command: &ResumeCommand) -> Result<(), LaunchError>;
 
     /// The launch (or the resume) of Tentative `key`, in session `session`,
     /// is about to be reserved (its `NodeStarted`) then sent: the session is
@@ -112,7 +112,7 @@ pub trait Runner: Sessions + Workspaces + Secrets + Sandboxes + Reads + Send + S
     /// Whether a harness's binary is on the interactive `PATH` of the host
     /// that runs `run_id` (always `true` under the per-daemon test seam that
     /// replaces the harness tail). A Runner that is not the daemon's host
-    /// answers `true` and checks it at the launch
+    /// answers `true` and checks it at the launch or the resume
     /// ([`LaunchError::HarnessMissing`]).
     fn harness_binary_available(&self, run_id: &str, binary: &str) -> bool;
 

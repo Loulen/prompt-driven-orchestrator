@@ -4,7 +4,7 @@
  * its Expand. Fixtures of a transcript and of a RunState; the gestures are the
  * existing ones, mocked at their API.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetArtifactReads } from "../../store/useArtifactText";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
@@ -385,6 +385,84 @@ describe("Approve", () => {
     await screen.findByTestId("reply-box");
     expect(screen.queryByTestId("chat-approve")).toBeNull();
     expect(screen.queryByTestId("chat-approve-head")).toBeNull();
+  });
+});
+
+describe("an Approve turned down (CORE-723)", () => {
+  const refusal = (slug: string, message: string, recoverable: boolean) => ({
+    kind: "refused",
+    slug,
+    recoverable,
+    message,
+    missing: [],
+    violations: [],
+    body: {},
+  });
+  const isStopped = "node b iter 1 is Stopped: cannot complete";
+  const page = (status: NodeState["status"]) => (
+    <ChatModePage
+      run={run(node({ status, iterations: [{ iter: 1, status, started_at: null, completed_at: null, interactive: true }] } as Partial<NodeState>))}
+      selectedNodeId={null}
+      runsPane={null}
+      onOpenCanvas={() => {}}
+    />
+  );
+  const approve = async () => {
+    const check = await screen.findByTestId("chat-approve-head-btn");
+    await waitFor(() => expect(check).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(check);
+  };
+
+  it("says why under the head when the node stopped meanwhile, until it runs again", async () => {
+    let answer: (v: unknown) => void = () => {};
+    markNodeDone.mockImplementation(() => new Promise((r) => (answer = r)));
+    const { rerender } = render(page("running"));
+    await approve();
+    rerender(page("stopped"));
+    expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+    await act(async () => answer(refusal("completion_rejected", isStopped, false)));
+    expect(screen.queryByTestId("chat-approve-head")).toBeNull();
+    const verdict = screen.getByTestId("mark-complete-verdict");
+    expect(verdict).toHaveTextContent(isStopped);
+    expect(verdict).not.toHaveTextContent("now failed");
+    rerender(page("running"));
+    expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+  });
+
+  it("says any other refusal too, beside an Approve still offered", async () => {
+    markNodeDone.mockResolvedValue(refusal("missing_outputs", "outputs are incomplete", true));
+    render(page("awaiting_user"));
+    await approve();
+    expect(await screen.findByTestId("mark-complete-verdict")).toHaveTextContent("outputs are incomplete");
+    expect(screen.getByTestId("chat-approve-head")).toBeInTheDocument();
+  });
+
+  it("stays in sight when the terminal takes the thread's place", async () => {
+    markNodeDone.mockResolvedValue(refusal("missing_outputs", "outputs are incomplete", true));
+    render(page("awaiting_user"));
+    fireEvent.click(await screen.findByTestId("chat-open-terminal"));
+    await approve();
+    const verdict = await screen.findByTestId("mark-complete-verdict");
+    expect(screen.getByTestId("chat-conversation")).not.toContainElement(verdict);
+  });
+
+  it("shows in the Path's drawer on a phone when Approve was clicked there", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      markNodeDone.mockResolvedValue(refusal("missing_outputs", "outputs are incomplete", true));
+      render(page("awaiting_user"));
+      fireEvent.click(screen.getByTestId("chat-open-path"));
+      const button = await screen.findByTestId("chat-approve-btn");
+      await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+      fireEvent.click(button);
+      const verdict = await screen.findByTestId("mark-complete-verdict");
+      expect(screen.getByTestId("chat-path-zone")).toContainElement(verdict);
+      fireEvent.click(screen.getByTestId("chat-path-zone-close"));
+      expect(screen.getByTestId("chat-thread")).toContainElement(screen.getByTestId("mark-complete-verdict"));
+    } finally {
+      window.innerWidth = width;
+    }
   });
 });
 

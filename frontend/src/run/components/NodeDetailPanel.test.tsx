@@ -24,6 +24,7 @@ const tmuxUnmountCount = { current: 0 };
 
 const killNodeMock = vi.fn().mockResolvedValue(undefined);
 const restartNodeMock = vi.fn().mockResolvedValue(undefined);
+const recoverNodeMock = vi.fn().mockResolvedValue({ ok: true, mechanism: "reattach" });
 const stopNodeMock = vi.fn().mockResolvedValue(undefined);
 const startNodeMock = vi.fn().mockResolvedValue({ ok: true, iter: 1 });
 const retryNodeMock = vi.fn().mockResolvedValue({ ok: true, iter: 2, invalidated: [] });
@@ -53,6 +54,7 @@ vi.mock("../api/artifacts", async (importOriginal) => ({
 }));
 vi.mock("../api/commands", () => ({
   killNode: (...args: unknown[]) => killNodeMock(...args),
+  recoverNode: (...args: unknown[]) => recoverNodeMock(...args),
   restartNode: (...args: unknown[]) => restartNodeMock(...args),
 }));
 vi.mock("../api/completion", () => ({
@@ -1763,6 +1765,8 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("frontmatter-violation-list")).toHaveTextContent(
         "out.(frontmatter): output.md is over the 8 MiB",
       );
+      // CORE-763: nothing left to the person but the click.
+      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("Reopen: the agent fixes them");
     });
 
     // FP of CORE-399: a harness absent from the Runner (or the sandbox image)
@@ -1778,7 +1782,7 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Harness missing");
       const message = screen.getByTestId("interrupted-banner-message");
       expect(message).toHaveTextContent("install it, then Reopen");
-      expect(message).toHaveAttribute("title", expect.stringContaining("no session ran"));
+      expect(message).toHaveAttribute("title", expect.stringContaining("no session started"));
       expect(message).not.toHaveTextContent("presumed intact");
       const detail = screen.getByTestId("interrupted-banner-reason");
       expect(detail).toHaveTextContent("harness `opencode` not found on Runner test-runner");
@@ -1798,7 +1802,7 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Launch failed");
       const message = screen.getByTestId("interrupted-banner-message");
       expect(message).toHaveTextContent("fix the cause, then Reopen");
-      expect(message).toHaveAttribute("title", expect.stringContaining("no session ran"));
+      expect(message).toHaveAttribute("title", expect.stringContaining("no session started"));
       const detail = screen.getByTestId("interrupted-banner-reason");
       expect(detail).toHaveTextContent("for node w: tmux new-session failed: Permission denied");
       expect(detail).not.toHaveTextContent("spawn_aborted:");
@@ -1806,7 +1810,7 @@ describe("NodeDetailPanel", () => {
     });
 
     // CORE-776: its Runner did not answer, so nobody knows whether it ran.
-    it("does not say that no session ran when the Runner did not answer the launch", () => {
+    it("does not say that no session started when the Runner did not answer the launch", () => {
       const reason = "runner_unreachable: failed to spawn tmux session pdo-r-w-iter-1 for node w: the link closed";
       render(
         <>
@@ -1816,7 +1820,7 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Launch unanswered");
       const message = screen.getByTestId("interrupted-banner-message");
       expect(message).toHaveTextContent("its Runner did not answer");
-      expect(message).not.toHaveAttribute("title", expect.stringContaining("no session ran"));
+      expect(message).not.toHaveAttribute("title", expect.stringContaining("no session started"));
       const detail = screen.getByTestId("interrupted-banner-reason");
       expect(detail).toHaveTextContent("for node w: the link closed");
       expect(detail).not.toHaveTextContent("runner_unreachable:");
@@ -1899,16 +1903,38 @@ describe("NodeDetailPanel", () => {
       expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
     });
 
-    it("the banner Reopen button also re-drives the node", async () => {
-      render(
-        <>
-          <NodeDetailPanel node={interrupted()} runId="run-1" />
-        </>,
-      );
-      await act(async () => {
-        fireEvent.click(screen.getByTestId("interrupted-reopen-btn"));
-      });
-      expect(retryNodeMock).toHaveBeenCalledWith("run-1", "test-node", undefined);
+    const clickReopen = () => act(async () => void fireEvent.click(screen.getByTestId("interrupted-reopen-btn")));
+
+    // CORE-763: a Retry lost the conversation PDO still held.
+    it("the banner Reopen recovers the node, in its iteration, and shows its terminal", async () => {
+      recoverNodeMock.mockClear();
+      retryNodeMock.mockClear();
+      render(<NodeDetailPanel node={interrupted()} runId="run-1" />);
+      await clickReopen();
+      expect(recoverNodeMock).toHaveBeenCalledExactlyOnceWith("run-1", "test-node", 1);
+      expect(retryNodeMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("terminal-minimized")).not.toBeInTheDocument();
+    });
+
+    it("says in the panel why a Reopen was refused", async () => {
+      recoverNodeMock.mockRejectedValueOnce(new Error("session cap reached (4/4)"));
+      render(<NodeDetailPanel node={interrupted()} runId="run-1" />);
+      await clickReopen();
+      expect(screen.getByTestId("action-verdict-title")).toHaveTextContent("Reopen refused");
+      expect(screen.getByTestId("action-verdict")).toHaveTextContent("session cap reached (4/4)");
+    });
+
+    it("sends one Reopen for a double click, and another once it is answered", async () => {
+      recoverNodeMock.mockClear();
+      let answer!: (value: unknown) => void;
+      recoverNodeMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      render(<NodeDetailPanel node={interrupted()} runId="run-1" />);
+      await clickReopen();
+      await clickReopen();
+      expect(recoverNodeMock).toHaveBeenCalledTimes(1);
+      await act(async () => answer({ ok: true, mechanism: "reattach" }));
+      await clickReopen();
+      expect(recoverNodeMock).toHaveBeenCalledTimes(2);
     });
 
     it("offers no Approve: the daemon refuses to complete an interrupted node, Reopen re-drives it", () => {
@@ -2971,6 +2997,65 @@ describe("NodeDetailPanel", () => {
       const verdict = screen.getByTestId("mark-complete-verdict");
       expect(verdict).toHaveAttribute("data-verdict", "error");
       expect(verdict).toHaveTextContent("Failed to fetch");
+    });
+
+    describe("on a node stopped while its Approve was on its way (CORE-723)", () => {
+      const refusal = (slug: string, message: string, recoverable: boolean) => ({
+        kind: "refused",
+        slug,
+        recoverable,
+        message,
+        missing: [],
+        violations: [],
+        body: {},
+      });
+      const isStopped = "node test-node iter 1 is Stopped: cannot complete";
+      const panel = (status: NodeState["status"]) => <NodeDetailPanel node={makeNode({ status })} runId="run-1" />;
+
+      /** Approve is clicked, the node stops (or is interrupted), then the daemon answers `answer`. */
+      async function stopAcrossApprove(answer: ReturnType<typeof refusal>, as: NodeState["status"] = "stopped") {
+        let resolve: (v: unknown) => void = () => {};
+        markNodeDoneMock.mockImplementation(() => new Promise((r) => (resolve = r)));
+        const { rerender } = render(panel("running"));
+        await clickMarkComplete();
+        rerender(panel(as));
+        await act(async () => resolve(answer));
+        return rerender;
+      }
+
+      it("says why it was refused, and that nothing failed", async () => {
+        await stopAcrossApprove(refusal("completion_rejected", isStopped, false));
+        const verdict = screen.getByTestId("mark-complete-verdict");
+        expect(verdict).toHaveTextContent(isStopped);
+        expect(verdict).toHaveTextContent("Refused");
+        expect(verdict).not.toHaveTextContent("now failed");
+      });
+
+      it("keeps any other refusal away from the stopped node", async () => {
+        await stopAcrossApprove(refusal("missing_outputs", "outputs are incomplete", true));
+        expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+
+      it("forgets the refusal once the node runs again on the same iteration", async () => {
+        const rerender = await stopAcrossApprove(refusal("completion_rejected", isStopped, false));
+        expect(screen.getByTestId("mark-complete-verdict")).toBeInTheDocument();
+        rerender(panel("running"));
+        expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+
+      it("forgets it too once an interrupted node runs again on the same iteration", async () => {
+        const isInterrupted = "node test-node iter 1 is Interrupted: cannot complete";
+        const rerender = await stopAcrossApprove(refusal("completion_rejected", isInterrupted, false), "interrupted");
+        expect(screen.getByTestId("mark-complete-verdict")).toHaveTextContent(isInterrupted);
+        rerender(panel("running"));
+        expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+
+      it("keeps the refusal that failed the interrupted node", async () => {
+        const rerender = await stopAcrossApprove(refusal("delivery_failed", "the push was refused", false), "interrupted");
+        rerender(panel("failed"));
+        expect(screen.getByTestId("mark-complete-verdict")).toHaveTextContent("the push was refused");
+      });
     });
 
     it("scopes the verdict to the iteration it was produced for", async () => {

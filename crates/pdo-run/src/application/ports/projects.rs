@@ -1,8 +1,10 @@
 //! The Projets a Run is launched in, as the run context reaches the
 //! workspace context (ADR-0087).
 
+use std::time::Duration;
+
 use pdo_kernel::Actor;
-use pdo_workspace::domain::branches::FetchError;
+use pdo_workspace::domain::branches::{FetchError, FetchErrorKind};
 use pdo_workspace::domain::declared_env::{DeclaredVar, EnvOwner};
 use pdo_workspace::domain::default_source::DefaultSource;
 use pdo_workspace::domain::project::Project;
@@ -47,6 +49,24 @@ pub trait Projects: Send + Sync {
         _project: Option<&'a str>,
     ) -> BoxFuture<'a, Option<(DefaultSource, Option<FetchError>)>> {
         Box::pin(async { None })
+    }
+    /// Refresh the remote-tracking refs of the repository at `path` by a
+    /// fetch for `actor` in `project`, ending `within` that long; `None` on
+    /// success, else why they are as old as the last fetch. By default, as a
+    /// repository without remote: nothing to refresh.
+    fn refresh_remotes<'a>(
+        &'a self,
+        _actor: &'a Actor,
+        _path: &'a str,
+        _project: Option<&'a str>,
+        _within: Duration,
+    ) -> BoxFuture<'a, Option<FetchError>> {
+        Box::pin(async {
+            Some(FetchError {
+                kind: FetchErrorKind::NoRemote,
+                message: "this repository has no remote".into(),
+            })
+        })
     }
     /// Store the Run layer `vars` of the Run `run_id`, at its creation.
     fn save_run_env<'a>(

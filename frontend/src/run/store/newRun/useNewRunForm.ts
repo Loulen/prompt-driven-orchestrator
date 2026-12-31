@@ -16,6 +16,8 @@ import type { SectionFormHost } from "../../../shared/extensions/sectionForm";
 import { inheritedChain, instanceFloor } from "../../../settings/model/agentProfiles";
 import { useMyAgentDefault } from "../../../settings/store/useMyAgentDefault";
 import { inheritedAgentText } from "../../model/inheritedAgent";
+import { shownAgentChoice } from "../../model/runAgent";
+import type { AgentChoice } from "../../../shared/generated/AgentChoice";
 
 interface NewRunFormArgs {
   open: boolean;
@@ -126,6 +128,21 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     [state.agentProfiles, state.settings, runProject, myDefault],
   );
   const inheritedAgentLine = inheritedAgentText(inheritedAgent, runProject?.name ?? null);
+  // CORE-657: the row « Agent » shows the bare harness an edited Trigger stores, and any
+  // choice made in it replaces that harness. The save reads `harness` and `agentChoice`,
+  // never `shownAgent`: left untouched, the Trigger keeps what it stored.
+  const { agentChoice, harness, settings, setAgentChoice, setHarness } = state;
+  const shownAgent = useMemo(
+    () => shownAgentChoice(agentChoice, harness, settings?.default_harness_model?.effective),
+    [agentChoice, harness, settings],
+  );
+  const pickAgent = useCallback(
+    (choice: AgentChoice) => {
+      setAgentChoice(choice);
+      setHarness("");
+    },
+    [setAgentChoice, setHarness],
+  );
   const submit = useNewRunSubmit(state, {
     primaryInProject: launch.primaryInProject,
     launchProject: launch.launchProject,
@@ -172,6 +189,8 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     runEnv,
     inheritedAgent,
     inheritedAgentLine,
+    shownAgent,
+    pickAgent,
     ...attachmentState,
     ...submit,
   };

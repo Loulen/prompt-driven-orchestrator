@@ -192,6 +192,12 @@ async fn every_reattach_outcome_is_rendered_for_the_operator() {
              Restore its descriptor, or retry the node to start fresh.",
         ),
         (
+            ReattachOutcome::HarnessMissing {
+                reason: "harness `opencode` not found on Runner embedded".into(),
+            },
+            "Session cannot be resumed: harness `opencode` not found on Runner embedded",
+        ),
+        (
             ReattachOutcome::TraceRefused {
                 error: "run is terminal".into(),
             },

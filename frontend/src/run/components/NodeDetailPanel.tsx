@@ -145,6 +145,7 @@ function NodeDetailPanelOfRun({
     isArchived,
     nodeName,
     perItem,
+    isScript,
     onRetryStarted: showRetriedIteration,
   });
 
@@ -265,6 +266,7 @@ function NodeDetailPanelOfRun({
           reopen={reopen}
           refused={refused}
           runId={runId}
+          isScript={isScript}
           setAside={setAside}
           latestPage={pages[0] ?? null}
         />

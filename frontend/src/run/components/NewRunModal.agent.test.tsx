@@ -3,6 +3,8 @@
  * its own tier: the Projet's profile, then the caller's default (« cheap (your
  * default) »), then the instance — never copied into the Run tier.
  * CORE-648: in Trigger mode, the same field is what every fired Run names.
+ * CORE-657: it also shows the bare harness a Trigger stores (`--harness`), and any
+ * choice made in it replaces that harness.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -104,6 +106,7 @@ vi.mock("../../workspace/api/envVars", () => ({
 
 const { createRun } = await import("../api/createRun");
 const { fetchPipelines } = await import("../../pipeline/api/pipelines");
+const { fetchSettings } = await import("../../settings/api/settings");
 const { fetchProjects } = await import("../../workspace/api/projects");
 const { fetchInstanceEnv, fetchProjectEnv } = await import("../../workspace/api/envVars");
 const { fetchAgentDefault } = await import("../../settings/api/agentDefault");
@@ -262,6 +265,52 @@ describe("Trigger › Agent (CORE-648)", () => {
     expect(id).toBe("trg-1");
     // A field the edit leaves out keeps what the daemon stored; `null` clears it.
     expect(patch.agent_choice === undefined ? saved : patch.agent_choice).toEqual(stored);
+  });
+
+  describe("with a bare harness stored by --harness (CORE-657)", () => {
+    async function openStored(agent_choice?: AgentChoice) {
+      const trigger: Trigger = { ...nightly, harness: "opencode", agent_choice };
+      render(<NewRunModal open={true} onClose={() => {}} onCreated={() => {}} openIntent={{ kind: "edit-trigger", trigger }} />);
+      return screen.findByTestId("run-agent-control");
+    }
+
+    async function save() {
+      await waitFor(() => expect(screen.getByTestId("save-trigger-button")).toBeEnabled());
+      await userEvent.click(screen.getByTestId("save-trigger-button"));
+      await waitFor(() => expect(updateTrigger).toHaveBeenCalledOnce());
+      return vi.mocked(updateTrigger).mock.calls[0][1];
+    }
+
+    it("shows that harness, not « Inherit », and an untouched save converts nothing", async () => {
+      const field = await openStored();
+      await waitFor(() => expect(field).toHaveAttribute("data-choice", "custom"));
+      expect(field).toHaveTextContent("opencode · — · —");
+      expect(screen.queryByTestId("run-agent-inherited")).toBeNull();
+      expect(await save()).toMatchObject({ harness: "opencode", agent_choice: null });
+    });
+
+    it("names the instance's default model for that harness, and never saves it", async () => {
+      const settings = await fetchSettings();
+      vi.mocked(fetchSettings).mockResolvedValueOnce({
+        ...settings,
+        default_harness_model: { effective: { opencode: "openai/gpt-demo" }, stored: {} },
+      });
+      const field = await openStored();
+      await waitFor(() => expect(field).toHaveTextContent("opencode · openai/gpt-demo · —"));
+      expect(await save()).toMatchObject({ harness: "opencode", agent_choice: null });
+    });
+
+    it.each([
+      ["« Inherit » clears it", undefined, "custom", "inherit", "inherit", null],
+      ["a profile replaces it", undefined, "custom", "all", "profile:all", profile("all")],
+      ["« Inherit » clears it with the profile above it", profile("cheap"), "profile:cheap", "inherit", "inherit", null],
+    ])("%s", async (_, saved, shown, row, picked, stored) => {
+      const field = await openStored(saved);
+      await waitFor(() => expect(field).toHaveAttribute("data-choice", shown));
+      await pick(row);
+      expect(field).toHaveAttribute("data-choice", picked);
+      expect(await save()).toMatchObject({ harness: null, agent_choice: stored });
+    });
   });
 });
 

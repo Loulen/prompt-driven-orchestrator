@@ -28,7 +28,7 @@ vi.mock("../api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../../settings/api/settings")),
 }));
-vi.mock("../api/commands", () => ({ killNode: vi.fn(), restartNode: vi.fn() }));
+vi.mock("../api/commands", () => ({ killNode: vi.fn(), recoverNode: vi.fn(), restartNode: vi.fn() }));
 vi.mock("../api/completion", () => ({ markNodeDone: vi.fn(), releaseNodeCompletion: vi.fn() }));
 vi.mock("../api/nodes", () => ({
   fetchPrompt: vi.fn().mockResolvedValue(""),
@@ -52,7 +52,7 @@ vi.mock("../../shared/ui/resizable", () => ({
 }));
 
 const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
-const { killNode, restartNode } = await import("../api/commands");
+const { killNode, recoverNode, restartNode } = await import("../api/commands");
 const { stopNode, retryNode, retryNodePreview } = await import("../api/nodes");
 const { useGestureRightsStore } = await import("../store/gestureRightsStore");
 const { NOTHING_REFUSED } = await import("../model/runGestures");
@@ -82,6 +82,7 @@ beforeEach(() => {
   vi.mocked(stopNode).mockReset().mockResolvedValue(undefined as never);
   vi.mocked(killNode).mockReset().mockResolvedValue(undefined as never);
   vi.mocked(restartNode).mockReset().mockResolvedValue(undefined as never);
+  vi.mocked(recoverNode).mockReset().mockResolvedValue({ ok: true, mechanism: "reattach" });
   vi.mocked(retryNode).mockReset().mockResolvedValue({ ok: true, iter: 2, invalidated: [] });
   preview(0);
   useGestureRightsStore.setState({ rights: NOTHING_REFUSED, viewed: null, listed: new Set() });
@@ -140,10 +141,11 @@ describe("the Retry of an item (CORE-644)", () => {
     expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", 1);
   });
 
-  it("from the interrupted banner, is that of the dead item when another one is on screen", async () => {
+  it("the Reopen of the interrupted banner is that of the dead item when another one is on screen", async () => {
     await show(items("interrupted", "interrupted", "completed"), 2);
     await click(screen.getByTestId("interrupted-reopen-btn"));
-    expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", 1);
+    expect(recoverNode).toHaveBeenCalledExactlyOnceWith("r1", "implement", 1);
+    expect(retryNode).not.toHaveBeenCalled();
     shown(1);
   });
 

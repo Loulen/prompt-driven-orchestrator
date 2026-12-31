@@ -27,6 +27,8 @@ export default function FileEditor({
   const binary = editor.content?.binary ?? false;
   const dirty = files.dirty;
   const isSkillMd = editor.path === SKILL_MD;
+  // In a short window the pane scrolls: a question or an error never pushes the buttons out of reach.
+  const minHeight = editor.loading || binary ? "min-h-[320px] @max-[512px]:min-h-fit" : "min-h-fit";
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (locked || writeRefused) return;
@@ -38,7 +40,7 @@ export default function FileEditor({
 
   return (
     <div
-      className="flex min-h-[320px] min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-2 @max-[512px]:min-h-fit"
+      className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-2 ${minHeight}`}
       data-testid="skill-file-editor"
       data-path={editor.path}
       data-dirty={dirty || undefined}
@@ -136,7 +138,7 @@ export default function FileEditor({
           aria-label={`${editor.path} text`}
           aria-invalid={editor.error ? true : undefined}
           data-testid="skill-file-text"
-          className="min-h-[220px] flex-1 resize-none bg-surface-0 p-3 font-mono text-text outline-none text-xs @max-[512px]:min-h-[96px]" style={{ lineHeight: 1.55 }}
+          className="min-h-[240px] flex-1 resize-none bg-surface-0 p-3 font-mono text-text outline-none text-xs @max-[512px]:min-h-[96px]" style={{ lineHeight: 1.55 }}
         />
       )}
 

@@ -50,6 +50,7 @@ import { useCanvasScale } from "../store/useCanvasScale";
 import { useCanvasRunActions } from "../store/useCanvasRunActions";
 import { useCanvasWiring } from "../store/useCanvasWiring";
 import { useCanvasNodeDragStop } from "../store/useCanvasNodeDragStop";
+import { useDrawnNodes } from "../store/useDrawnNodes";
 import { useRunEditing } from "../store/useRunEditing";
 import FinishEditingConfirmModal from "./FinishEditingConfirmModal";
 import { EditNode } from "./EditNode";
@@ -198,9 +199,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
   }, [shown, compactCards, placed, activeRunState, editingRun]);
   const derivedEdges = useMemo(() => (shown ? deriveEditEdges(shown, activeRunState) : []), [shown, activeRunState]);
 
-  useEffect(() => {
-    setNodes(derivedNodes);
-  }, [derivedNodes, setNodes]);
+  useDrawnNodes(derivedNodes, setNodes);
 
   useEffect(() => {
     setEdges(derivedEdges);

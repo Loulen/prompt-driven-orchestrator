@@ -9,9 +9,10 @@ api: minor
   another, with its conversation and the uncommitted work of its copy. An answer given while every Runner is full is kept
   and read first when it resumes. Before, a session kept its place until someone ended it.
 - **A session whose turn is over waits for you**, even when its agent does not say so. So does a session relaunched into
-  its conversation, and any interactive node whose turn ends before PDO sees that you answered a dialog of its harness
-  (it stayed running for good). An agent at work is never set aside, a command it left running in the background included. A session
+  its conversation. An agent at work is never set aside, a command it left running in the background included. A session
   that waits rings no alert of the browser: what opened it shows it.
+- A turn that ends just after you answered a dialog of the harness ("Trust this repository?") is no longer lost: the
+  session, or the interactive node, waits for you instead of showing as running.
 - A session without a repository starts again from an empty folder on another Runner: its agent is told so, and told at
   its launch to keep what matters in its live artifacts.
 - A session whose harness does not resume a conversation by its identity keeps its place, with the reason. On the machine

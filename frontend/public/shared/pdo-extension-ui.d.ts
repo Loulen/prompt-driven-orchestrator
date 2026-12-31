@@ -775,7 +775,7 @@ export function personColor(person: { name?: string; actor?: Actor | null }): st
  *  (live, the same on every Poste) times the `zoom` the host imposes. It fills
  *  its parent, which needs a height. A Session hébergée is connected to once it
  *  is started (until then its screen says so), and anew when it is relaunched
- *  after it ended. Since 0.19. */
+ *  after it ended or resumes after it was set aside. Since 0.19. */
 export function SessionTerminal(props: {
   session: string;
   /** A zoom the host imposes, as a factor (`1`: none). */

@@ -9,6 +9,7 @@ mod drain;
 mod entrusted;
 mod fake;
 mod fake_link;
+mod first_report;
 mod frame_limit;
 mod harness_versions;
 mod outputs_relay;

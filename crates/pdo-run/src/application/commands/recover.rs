@@ -145,6 +145,16 @@ pub(super) async fn recover_node(
     let Some(run_state) = projection::project(&events) else {
         return (StatusCode::NOT_FOUND, "run not found").into_response();
     };
+    // ADR-0133: nothing starts in a Run set aside. Said before anything is
+    // written, not by the spawn once the Run is re-opened (CORE-737).
+    if run_state.affectation.set_aside.is_some() {
+        info!("recover_node refused for {node_id} iter {iter} in {run_id}: the Run is set aside");
+        return recover_conflict(
+            crate::domain::recovery::RecoveryMechanism::Reattach,
+            "recover_refused",
+            crate::domain::set_aside::HOLDS_ITS_NODES,
+        );
+    }
     // Both mechanisms start the iteration again, so the guard a start meets is
     // asked first, against a preview of the embedded re-open: a recovery it
     // refuses (an iteration already completed) leaves the Run as it was, with
@@ -202,11 +212,14 @@ pub(super) async fn recover_node(
     // --resume` answers « No conversation found » and exits): the node is
     // restarted instead, and the response says why.
     // CORE-388, ADR-0133: a node whose Runner was lost moves to the Runner of
-    // a new Affectation, and resumes there when it can (`resume_elsewhere`).
+    // a new Affectation, and resumes there when it can (`resume_elsewhere`);
+    // CORE-737: so does one whose Run already left the Runner it ran on.
     // CORE-528: the conversation is looked for first, where the node ran —
-    // the daemon's mirror when the Run must leave a lost Runner, else its
-    // Runner still there — and only then is the Run assigned again.
-    let mut moving = super::resume_elsewhere::must_move(&events, &node_id, iter);
+    // the daemon's mirror when the Run left that Runner or must leave it, else
+    // that Runner still there — and only then is the Run assigned again.
+    let runner_now = run_state.affectation.runner.as_deref();
+    let left = crate::domain::departure::left_since_it_ran(&events, &node_id, iter, runner_now);
+    let mut moving = left.is_some() || super::resume_elsewhere::must_move(&events, &node_id, iter);
     let mut found = if moving {
         conversation_in_mirror(&state, &events, &run_state, &node_id, iter)
     // CORE-401: a node of a Run on a provided Runner still connected resumes
@@ -228,22 +241,32 @@ pub(super) async fn recover_node(
         moving = true;
         found = conversation_in_mirror(&state, &events, &run_state, &node_id, iter);
     }
+    let node = (node_id.as_str(), iter);
     let resumed = if moving {
-        let resumed = super::resume_elsewhere::resume_elsewhere(
+        super::resume_elsewhere::resume_elsewhere(
             &state,
             &events,
             &run_state,
             &descriptor,
-            (&node_id, iter),
+            node,
             found,
-            moved,
-        );
-        match resumed.await {
-            Ok(resumed) => resumed,
-            Err(refused) => return *refused,
-        }
+            (left, moved),
+        )
+        .await
     } else {
-        super::resume_elsewhere::Resumed::in_place(found)
+        super::resume_elsewhere::resume_in_place(
+            &state,
+            &events,
+            &run_state,
+            &descriptor,
+            node,
+            found,
+        )
+        .await
+    };
+    let resumed = match resumed {
+        Ok(resumed) => resumed,
+        Err(refused) => return *refused,
     };
     let super::resume_elsewhere::Resumed {
         conversation,
@@ -307,7 +330,7 @@ pub(super) async fn recover_node(
         }
         crate::domain::recovery::RecoveryMechanism::Reattach => {
             // The optimal path: re-attach the session in place, without
-            // re-driving the run (as a new Tentative after a Runner loss). The
+            // re-driving the run (as a new Tentative on another Runner). The
             // log is read again: the move to another Runner writes in it.
             let events = match load_events(&state, &run_id).await {
                 Ok(e) => e,

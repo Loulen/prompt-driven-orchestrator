@@ -120,6 +120,10 @@ impl Sessions for RunnerRegistry {
         self.of_session(session).session_alive(session)
     }
 
+    fn session_dead(&self, session: &str) -> bool {
+        self.of_session(session).session_dead(session)
+    }
+
     fn session_in_launch(&self, session: &str) -> bool {
         self.of_session(session).session_in_launch(session)
     }

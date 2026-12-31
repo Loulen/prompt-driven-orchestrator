@@ -16,7 +16,8 @@ use crate::domain::harness_dialog::{dialog_exit_events, exited_on_dialog};
 /// in the sweep, keyed off [`Assessment::detection`].
 pub trait NodeProbes {
     /// Is the node's tmux session still alive? The one probe on the default path
-    /// — see [`decide`].
+    /// — see [`decide`]. One its Runner said nothing of yet is: only a death
+    /// it knows ends the node (CORE-737).
     fn session_alive(&self) -> bool;
 
     /// Trailing slice + mtime of *this node's* Claude Code transcript, or `None`

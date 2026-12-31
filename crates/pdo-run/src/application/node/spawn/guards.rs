@@ -26,7 +26,7 @@ pub(super) fn held_back(
     run: &crate::domain::state::RunState,
 ) -> Option<String> {
     if run.affectation.set_aside.is_some() {
-        return Some("the Run is set aside: answer one of its nodes or resume it first".into());
+        return Some(crate::domain::set_aside::HOLDS_ITS_NODES.into());
     }
     let runner = run.affectation.runner.as_deref()?;
     let runner = pdo_extension_api::RunnerId::new(runner);

@@ -99,6 +99,10 @@ pub(super) fn replay_fired_barriers(
 /// at that loop's current lap ([`dispatcher::reset_member_lap`]). A target that
 /// is another collection, fed its list by an ordinary producer, fans it out.
 /// `settled`: the other collections whose barrier fires in this very pass.
+///
+/// `End` reached by an unconditional `reason:` halts the Run instead
+/// ([`collection_halt`]), without waiting for the other branches into it: a
+/// blocked exit, not a completion (ADR-0006).
 pub(super) fn collection_barrier_spawns(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -114,15 +118,22 @@ pub(super) fn collection_barrier_spawns(
         .map(|n| n.id.as_str());
     let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
     let settled = &[settled, &[region.id.as_str()]].concat()[..];
+    let mut halt = collection_halt(laps, region);
     let mut actions = Vec::new();
     for target in crate::domain::loop_region::collection_barrier_targets(pipeline, region) {
+        let into_end = end_node_id == Some(target.as_str());
+        // Before `upstream_resolved`: a halt waits for no other branch.
+        if let Some(halt) = halt.take_if(|_| into_end) {
+            actions.push(halt);
+            continue;
+        }
         let own_list = crate::domain::loop_region::collection_region_for_member(pipeline, &target)
             .filter(|next| fans_out_after(laps, next, region));
         if let Some(next) = own_list {
             actions.extend(handle_collection_entry(laps, next, None, settled));
         } else if !upstream_resolved(laps, &target, None, settled) {
             continue;
-        } else if end_node_id == Some(target.as_str()) {
+        } else if into_end {
             actions.push(SchedulerAction::Complete);
         } else {
             let lap = dispatcher::reset_member_lap(pipeline, run_state, &target);
@@ -133,6 +144,47 @@ pub(super) fn collection_barrier_spawns(
         }
     }
     actions
+}
+
+/// The key, in a per-node frontmatter map, of what `node_id`, a member of a
+/// collection, wrote for the first item: under its own id, the map holds its
+/// last lap started. No node id contains a `/`.
+pub fn first_item_key(node_id: &str) -> String {
+    format!("{node_id}/iter-1")
+}
+
+/// The `Halt` of the first edge from `region` into `End` with a `reason:` and no
+/// condition, its fields read on the first item of the list, whichever ended
+/// last. On an empty list there is none to read, whatever file an earlier,
+/// longer list left: the fields stay as written.
+fn collection_halt(
+    laps: Laps<'_>,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+) -> Option<SchedulerAction> {
+    let (pipeline, run_state) = (laps.pipeline, laps.run_state);
+    let end = pipeline
+        .nodes
+        .iter()
+        .find(|n| n.node_type == NodeType::End)?;
+    let (source, reason) = pipeline
+        .edges
+        .iter()
+        .filter(|e| e.target.node == end.id && region.members.contains(&e.source.node))
+        .filter(|e| e.when.is_none() && !e.is_else)
+        .find_map(|e| Some((e.source.node.as_str(), e.reason.as_deref()?)))?;
+    // No state yet: this very pass found the list empty.
+    let has_items = run_state
+        .collection_states
+        .get(region.id.as_str())
+        .is_some_and(|cs| cs.total_items > 0);
+    let empty = HashMap::new();
+    let fields = laps
+        .frontmatter_by_node
+        .get(&first_item_key(source))
+        .filter(|_| has_items)
+        .unwrap_or(&empty);
+    let vars = vars_read_by(pipeline, run_state, source, laps.vars);
+    Some(halt_at_end(reason, source, 1, &vars, fields))
 }
 
 pub(super) fn check_all_upstream_completed(

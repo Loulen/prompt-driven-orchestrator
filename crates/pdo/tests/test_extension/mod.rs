@@ -697,6 +697,15 @@ impl TestExtension {
         (ext, control)
     }
 
+    /// The extension `control` already drives, in another daemon: what a
+    /// daemon restarted finds, the Runners of the former still running.
+    pub fn driven_by(control: &Control) -> Self {
+        Self {
+            control: control.clone(),
+            api_version: None,
+        }
+    }
+
     /// The same extension, declaring that it requires `api_version`.
     pub fn requiring_api(mut self, api_version: &str) -> Self {
         self.api_version = Some(api_version.to_string());

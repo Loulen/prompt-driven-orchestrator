@@ -800,6 +800,8 @@ describe("SkillBankPanel Files tab (#671)", () => {
     fireEvent.click(screen.getByTestId("tree-skill-s-cr"));
     const prompt = screen.getByTestId("skill-file-leave-prompt");
     expect(prompt).toHaveTextContent("Unsaved changes.");
+    // On its own line: in the header's row, the narrow editor hid Stay.
+    expect(screen.getByTestId("skill-file-editor-dot").parentElement).not.toContainElement(prompt);
     // Still on grilling.
     expect(screen.getByTestId("skill-detail-name")).toHaveTextContent("grilling");
     fireEvent.click(screen.getByTestId("skill-file-leave-stay"));
@@ -810,6 +812,48 @@ describe("SkillBankPanel Files tab (#671)", () => {
     fireEvent.click(screen.getByTestId("skill-file-leave-discard"));
     await waitFor(() => expect(screen.getByTestId("skill-detail-name")).toHaveTextContent("code-review"));
     expect(writeSkillFileMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["row", "Edit checklist.md"],
+    ["pencil button", "Edit checklist.md as plain text"],
+  ])("a click on the open file, by its %s, keeps its unsaved changes and a question on screen", async (_by, label) => {
+    setup(POPULATED);
+    await openFilesTab();
+    const clickOpenFile = () => fireEvent.click(screen.getByRole("button", { name: label }));
+    const editor = () => screen.getByTestId("skill-file-editor");
+    const draft = () => (screen.getByTestId("skill-file-text") as HTMLTextAreaElement).value;
+    clickOpenFile();
+    fireEvent.change(await screen.findByTestId("skill-file-text"), { target: { value: "- [x] mine\n" } });
+
+    clickOpenFile();
+    expect(editor()).toHaveAttribute("data-dirty", "true");
+    expect(draft()).toBe("- [x] mine\n");
+    expect(screen.queryByTestId("skill-file-leave-prompt")).toBeNull();
+    expect(fetchSkillFileMock).toHaveBeenCalledTimes(1);
+
+    // Another file asks; the open file, clicked meanwhile, answers nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Edit SKILL.md" }));
+    expect(screen.getByTestId("skill-file-leave-prompt")).toBeInTheDocument();
+    clickOpenFile();
+    expect(screen.getByTestId("skill-file-leave-prompt")).toBeInTheDocument();
+    expect(draft()).toBe("- [x] mine\n");
+    expect(fetchSkillFileMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("skill-file-leave-save"));
+    await waitFor(() => expect(editor()).toHaveAttribute("data-path", "SKILL.md"));
+    expect(writeSkillFileMock).toHaveBeenCalledWith("s-gr", "checklist.md", "- [x] mine\n");
+  });
+
+  it("a SKILL.md dropped while SKILL.md is open shows the dropped text", async () => {
+    setup(POPULATED);
+    await openFilesTab();
+    fireEvent.click(screen.getByRole("button", { name: "Edit SKILL.md" }));
+    await screen.findByTestId("skill-file-text");
+    const replacement = CONTENT.replace("name: tdd", "name: grilling").replace("Red, green, refactor.", "Replaced by drop.");
+    fetchSkillFileMock.mockResolvedValueOnce({ path: "SKILL.md", size: replacement.length, binary: false, text: replacement });
+    fireEvent.drop(screen.getByTestId("skill-detail"), dropEvent([new File([replacement], "SKILL.md", { type: "text/markdown" })]));
+    await waitFor(() => expect((screen.getByTestId("skill-file-text") as HTMLTextAreaElement).value).toBe(replacement));
   });
 
   it("a dropped SKILL.md that passes the five checks is saved on the spot and badged", async () => {

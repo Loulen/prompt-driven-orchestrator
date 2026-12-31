@@ -2949,13 +2949,13 @@ describe("NodeDetailPanel", () => {
       const isStopped = "node test-node iter 1 is Stopped: cannot complete";
       const panel = (status: NodeState["status"]) => <NodeDetailPanel node={makeNode({ status })} runId="run-1" />;
 
-      /** Approve is clicked, the node stops, then the daemon answers `answer`. */
-      async function stopAcrossApprove(answer: ReturnType<typeof refusal>) {
+      /** Approve is clicked, the node stops (or is interrupted), then the daemon answers `answer`. */
+      async function stopAcrossApprove(answer: ReturnType<typeof refusal>, as: NodeState["status"] = "stopped") {
         let resolve: (v: unknown) => void = () => {};
         markNodeDoneMock.mockImplementation(() => new Promise((r) => (resolve = r)));
         const { rerender } = render(panel("running"));
         await clickMarkComplete();
-        rerender(panel("stopped"));
+        rerender(panel(as));
         await act(async () => resolve(answer));
         return rerender;
       }
@@ -2978,6 +2978,20 @@ describe("NodeDetailPanel", () => {
         expect(screen.getByTestId("mark-complete-verdict")).toBeInTheDocument();
         rerender(panel("running"));
         expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+
+      it("forgets it too once an interrupted node runs again on the same iteration", async () => {
+        const isInterrupted = "node test-node iter 1 is Interrupted: cannot complete";
+        const rerender = await stopAcrossApprove(refusal("completion_rejected", isInterrupted, false), "interrupted");
+        expect(screen.getByTestId("mark-complete-verdict")).toHaveTextContent(isInterrupted);
+        rerender(panel("running"));
+        expect(screen.queryByTestId("mark-complete-verdict")).toBeNull();
+      });
+
+      it("keeps the refusal that failed the interrupted node", async () => {
+        const rerender = await stopAcrossApprove(refusal("delivery_failed", "the push was refused", false), "interrupted");
+        rerender(panel("failed"));
+        expect(screen.getByTestId("mark-complete-verdict")).toHaveTextContent("the push was refused");
       });
     });
 

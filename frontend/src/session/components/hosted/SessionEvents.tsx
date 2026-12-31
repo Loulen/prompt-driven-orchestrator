@@ -12,7 +12,7 @@ const LABEL: Record<HostedSessionEventKind, string> = {
   running: "Running",
   awaiting_user: "Waiting for you",
   set_aside: "Set aside",
-  resumed: "Answered",
+  resumed: "Resumed",
   terminated: "Terminated",
   exited: "Exited",
   relaunched: "Relaunched",

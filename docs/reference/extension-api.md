@@ -1038,7 +1038,8 @@ let session = host
   /sessions/<id>/wait-user/turn-ended`: `session` × `wait_user`, for the caller) makes it
   `awaiting_user`, without a `wait_message`; one that waits already, or is not running, is left
   alone. The next text submitted in its terminal makes it `running` again, as above. An agent at
-  work never waits. A harness without that hook, or a session in a folder of the daemon's machine
+  work never waits: with a command it left running in the background, it stays `running`, until a
+  turn ends with that work over. A harness without that hook, or a session in a folder of the daemon's machine
   opened without the hooks, declares its wait only with `pdo wait-user`.
 - **A question in its harness's own dialog** (1.13): with `question_hooks`, the session is opened
   and relaunched with the harness's hooks of a Node. The question makes it `awaiting_user`, its

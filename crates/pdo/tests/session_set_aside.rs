@@ -3,6 +3,8 @@
 //!
 //! - a finished turn waits for a person, without the agent saying so; at work,
 //!   a session is never set aside;
+//! - its background work open, its turn end waits for nobody, however late the
+//!   daemon's mirror of its transcript is;
 //! - set aside, its place is given back, and its extension reads it in its
 //!   state, its events and its journal;
 //! - its answer is kept while every Runner is full, then it resumes on another
@@ -20,6 +22,7 @@ use serde_json::{json, Value};
 
 use crate::hosted_sessions::{delete_as, get_as, in_path, open_as, post_as, session_when};
 use crate::provided_runner::{run_state, runner_worktree, seed, Fixture, AGENT_YAML};
+use crate::provided_runner_background_work::append;
 use crate::provided_runner_no_repository::project;
 use crate::provided_runner_resume_point::{until, RUNNER_B};
 use crate::provided_runner_set_aside::daemon_at;
@@ -181,6 +184,46 @@ async fn answered_while_every_runner_is_full_it_resumes_elsewhere_with_its_work_
         kinds[..5],
         ["opened", "running", "awaiting_user", "set_aside", "resumed"]
     );
+}
+
+/// The command an agent left running is work: its turn end carries what its
+/// transcript gained, so the daemon knows of it before any beat of the Runner.
+#[tokio::test]
+async fn its_background_work_open_it_does_not_wait_and_is_not_set_aside() {
+    const LAUNCHED: &str =
+        include_str!("../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl");
+    const COMPLETED: &str =
+        include_str!("../../pdo-harness/tests/fixtures/background_work/bash_completed.jsonl");
+    const TURN_ENDED: &str =
+        include_str!("../../pdo-harness/tests/fixtures/turn_state/turn_ended.jsonl");
+
+    // No beat during the test: only a turn end carries the transcript.
+    let f = under_a_floor(|setup| setup.transcript_ms = 600_000).await;
+    let session = opened(&f, "k", json!({ "kind": "empty" }), None).await;
+    let (id, run_id) = (&session["id"], session["run_id"].as_str().unwrap());
+    let folder = folder_of(&live(&f, "k", "where.md").await);
+    let transcript = conversation(&f, run_id, &folder).await;
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+
+    append(&transcript, &format!("{LAUNCHED}{TURN_ENDED}"));
+    let ends = b"pdo wait-user --turn-ended; touch turn.done\r";
+    press(&f.daemon, id.as_str().unwrap(), ends).await;
+    until("the turn end relayed", Duration::from_secs(30), || {
+        folder.join("turn.done").exists()
+    })
+    .await;
+    let (_, at_work) = get_as(&f.daemon.url(), K, "alice").await;
+    assert_eq!(at_work["state"], "running", "{at_work:#}");
+    let events = f.daemon.get_json(&format!("/runs/{run_id}/events")).await;
+    assert!(!events.to_string().contains("node_awaiting_user"));
+    let (status, refused) = set_aside(&f, &session, "alice").await;
+    assert_eq!(status, 409, "{refused}");
+    assert_eq!(refused["error"], "node_working", "{refused}");
+
+    // Its end woke the agent, which handed back: now it waits.
+    append(&transcript, &format!("{COMPLETED}{TURN_ENDED}"));
+    ends_its_turn(&f, &session).await;
+    is_set_aside(&f, &session).await;
 }
 
 #[tokio::test]

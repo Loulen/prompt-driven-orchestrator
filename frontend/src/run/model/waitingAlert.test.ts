@@ -104,6 +104,13 @@ describe("waitingTransitionOf: a live transition to a human wait", () => {
     expect(waitingTransitionOf(event("node_started", null))).toBeNull();
     expect(waitingTransitionOf(event("node_awaiting_user", { cause: "declared" }, null))).toBeNull();
   });
+
+  it("never alerts on the session of an extension, whatever it waits for", () => {
+    for (const cause of ["turn_ended", "declared", "harness_dialog"]) {
+      expect(waitingTransitionOf(event("node_awaiting_user", { cause }, "__session__"))).toBeNull();
+    }
+    expect(waitingTransitionOf(event("node_interrupted", { reason: "its session ended" }, "__session__"))).toBeNull();
+  });
 });
 
 describe("decideWaitingAlert", () => {

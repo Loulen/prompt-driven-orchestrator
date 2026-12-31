@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
 use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode};
+use pdo_session::domain::names::{session_run_of, HOSTED_NODE};
 use tracing::{info, warn};
 
 use super::{sent, RunnerSide};
@@ -234,13 +235,18 @@ fn completion_of(method: &str, path: &str) -> Option<(String, String)> {
     Some((run.to_string(), node.to_string()))
 }
 
-/// The Run and node of an agent's turn-end call (`POST
-/// /runs/{run}/nodes/{node}/wait-user/turn-ended`, its harness's hook).
+/// The Run and node of an agent's turn-end call, its harness's hook: `POST
+/// /runs/{run}/nodes/{node}/wait-user/turn-ended`, or, from the session of an
+/// extension, `POST /sessions/{session}/wait-user/turn-ended`.
 fn turn_end_of(method: &str, path: &str) -> Option<(String, String)> {
     if method != "POST" {
         return None;
     }
     let path = path.split('?').next()?;
+    if let Some(rest) = path.strip_prefix("/sessions/") {
+        let run = session_run_of(rest.strip_suffix("/wait-user/turn-ended")?)?;
+        return Some((run, HOSTED_NODE.to_string()));
+    }
     let rest = path.strip_prefix("/runs/")?;
     let mut parts = rest.split('/');
     let run = parts.next()?;
@@ -400,6 +406,25 @@ mod tests {
             turn_end_of("POST", "/runs/r/nodes/n/wait-user/turn-ended/x"),
             None
         );
+    }
+
+    #[test]
+    fn the_turn_end_of_a_session_is_the_one_of_the_node_of_its_run() {
+        let session = pdo_session::domain::names::session_run_session_name("2026-r-1");
+        let ended = format!("/sessions/{session}/wait-user/turn-ended");
+        assert_eq!(
+            turn_end_of("POST", &ended),
+            Some(("2026-r-1".into(), HOSTED_NODE.into()))
+        );
+        assert_eq!(turn_end_of("GET", &ended), None);
+        for other in [
+            format!("/sessions/{session}/wait-user"),
+            format!("/sessions/{session}/wait-user/lift"),
+            format!("{ended}/x"),
+            "/sessions/support/wait-user/turn-ended".to_string(),
+        ] {
+            assert_eq!(turn_end_of("POST", &other), None, "{other}");
+        }
     }
 
     #[test]

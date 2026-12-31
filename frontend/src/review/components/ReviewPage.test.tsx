@@ -1478,6 +1478,59 @@ describe("ReviewPage — reported / outdated comments (#752)", () => {
   });
 });
 
+// CORE-695: the daemon maps onto the refs as they are now, the page onto the diff it shows.
+describe("ReviewPage — a comment keeps its line until the reviewer reloads (CORE-695)", () => {
+  const first = sentComment({ id: "rc-001", line: 3, text: "first" });
+  const second = sentComment({ id: "rc-002", line: 2, text: "second" });
+  const lines = () => screen.getAllByTestId("mock-extend").map((s) => s.getAttribute("data-line"));
+
+  /** `first` is on screen; the worktree changes; `second` is sent, and the answer speaks of the new state. */
+  async function sendAfterTheWorktreeChanged(mapping: { outdated: boolean; mapped_line?: number; moved?: boolean }) {
+    mockedRun.mockResolvedValue(makeRun({ review_comments: [first] }));
+    mockedList.mockResolvedValue({ from_sha: "a", to_sha: "b", comments: [{ ...first, outdated: false, mapped_line: 3 }] });
+    await openPage();
+    await waitFor(() => expect(lines()).toEqual(["3"]));
+    expect(screen.queryByTestId("review-tip-moved")).toBeNull();
+
+    mockedList.mockResolvedValue({
+      from_sha: "a",
+      to_sha: "c",
+      comments: [
+        { ...first, ...mapping },
+        { ...second, outdated: false, mapped_line: 2 },
+      ],
+    });
+    mockedSend.mockResolvedValue({ sent: [second], batch_id: "b1", manager_started: false });
+    await openEditorAndSave("second");
+    mockedRun.mockResolvedValue(makeRun({ review_comments: [first, second] }));
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await screen.findByTestId("review-tip-moved");
+    await waitFor(() => expect(lines()).toEqual(["2", "3"]));
+  }
+
+  it("a line deleted since: its comment stays under it, Reload is offered, then says it is outdated", async () => {
+    await sendAfterTheWorktreeChanged({ outdated: true });
+    expect(screen.queryByTestId("review-outdated-group")).toBeNull();
+    expect(screen.queryByTestId("review-remap-note")).toBeNull();
+    expect(screen.queryByTestId("review-toggle-outdated")).toBeNull();
+    const banner = screen.getByTestId("review-tip-moved");
+    expect(banner).toHaveTextContent("The Run tip moved since this diff was loaded");
+
+    mockedDiff.mockResolvedValue({ ...TWO, to_sha: "c" });
+    fireEvent.click(within(banner).getByRole("button", { name: "Reload" }));
+    expect(await screen.findByTestId("review-outdated-group")).toHaveTextContent("1 outdated comment");
+    expect(lines()).toEqual(["2"]);
+    expect(screen.queryByTestId("review-tip-moved")).toBeNull();
+    expect(screen.getByTestId("review-remap-note")).toHaveTextContent("1 outdated");
+  });
+
+  it("a line shifted since: its comment stays under the line it is about, without a `from` chip", async () => {
+    await sendAfterTheWorktreeChanged({ outdated: false, mapped_line: 1, moved: true });
+    expect(screen.queryByTestId("review-comment-moved-from")).toBeNull();
+    expect(screen.queryByTestId("review-remap-note")).toBeNull();
+  });
+});
+
 // --- CORE-205: a gesture the caller may not make stays, greyed ---------------
 
 describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {

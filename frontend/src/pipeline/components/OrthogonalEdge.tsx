@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -8,16 +8,9 @@ import {
 } from "@xyflow/react";
 import { TimerOff } from "lucide-react";
 import type { Point } from "../../lib/orthogonalRouter";
-import { arrowChevron, pathMidpoint, pathToSvg, roundedPathToSvg, segHandleStyle } from "../../lib/edgePath";
-import {
-  acrossFromPill,
-  conditionPillPlacement,
-  conditionPillRect,
-  conditionPillSpot,
-  departureHeading,
-  outputLabelPlacement,
-} from "../../lib/edgeLabels";
-import { twinPillSpot, type EdgeTwins } from "../../lib/edgeTwins";
+import { arrowChevron, pathToSvg, roundedPathToSvg, segHandleStyle } from "../../lib/edgePath";
+import { departureHeading, outputLabelPlacement } from "../../lib/edgeLabels";
+import type { EdgeTwins } from "../../lib/edgeTwins";
 import { useEditStore } from "../store/editStore";
 import { storedEdgePatch, useCanvasShift } from "../store/canvasShift";
 import { selectActiveTabLocked } from "../store/editState";
@@ -25,7 +18,8 @@ import type { EdgeAnchor } from "../../shared/generated/EdgeAnchor";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { EdgeWaypoint } from "../../shared/generated/EdgeWaypoint";
 import type { PortSide } from "../../shared/generated/PortSide";
-import { EDGE_LABELS_ABOVE_NODES, EDGE_LABELS_UNDER_NODES, pillText as textOfPill } from "./editEdgeDerivation";
+import { EDGE_LABELS_ABOVE_NODES, EDGE_LABELS_UNDER_NODES } from "./editEdgeDerivation";
+import { useConditionPill } from "./useConditionPill";
 import { useEdgeRoute } from "./useEdgeRoute";
 import BrokenEdgeLabel from "./BrokenEdgeLabel";
 import { useSegmentDrag } from "./useSegmentDrag";
@@ -127,7 +121,7 @@ export default function OrthogonalEdge({
   const { screenToFlowPosition } = useReactFlow();
 
   const route = useEdgeRoute(source, target, sourceX, sourceY, targetX, targetY, data);
-  const { points, handles, targetPt, lanes } = route;
+  const { points, handles } = route;
   // Right angles with rounded corners, an open chevron at the arrival.
   const d = roundedPathToSvg(points, 8);
   const chevron = arrowChevron(points);
@@ -204,33 +198,7 @@ export default function OrthogonalEdge({
       ? "var(--color-st-failed)"
       : "var(--cv-edge)";
 
-  // Anchor the condition pill at the path's arc-length midpoint (#176) — the
-  // median vertex drifts off-center on unbalanced routes and stacks sibling
-  // pills on shared bends — nudged clear of the stroke (#845), because a pill
-  // straddling a straight edge sits exactly on the midpoint segment handle and
-  // eats the pointer events that handle needs. A spot that covers another
-  // pill or a card moves along the wire. A dragged pill overrides all of it.
-  const mid = pathMidpoint(points) ?? targetPt;
-  const pinnedCondition = data?.conditionLabelPos ?? null;
-  // The icon of a « limit reached » pill takes the room of two characters.
-  const pillText = textOfPill(data?.label, data?.forced);
-  const conditionText = data?.isLimit ? `${pillText}  ` : pillText;
-  const { otherPinnedPills, twins = null } = data ?? {};
-  const spot = useMemo(() => {
-    if (!conditionText) return null;
-    const taken = (otherPinnedPills ?? []).map((p) => conditionPillRect(p, route.cards, p.label));
-    return twins
-      ? twinPillSpot(lanes, twins, route.cards, conditionText, taken)
-      : conditionPillSpot(points, route.cards, conditionText, taken);
-  }, [conditionText, otherPinnedPills, points, route.cards, twins, lanes]);
-  const labelPoint: Point = pinnedCondition ?? spot?.at ?? mid;
-  // Never wider than the room between the cards on its line: a long condition
-  // on a short edge ellipsizes instead of covering a card's title; one dropped
-  // against a card slides into that room instead of shrinking.
-  const pill = conditionPillPlacement(labelPoint, route.cards, conditionText);
-
-  // On the wire, as in the design; across it from the condition pill, if any.
-  const brokenAt: Point = spot ? acrossFromPill(points, spot) : mid;
+  const pill = useConditionPill(data, route);
 
   // Output labels (#845): one per carried port, near the departure, alternating
   // around the base of the arrow until the author drags them elsewhere.
@@ -327,14 +295,14 @@ export default function OrthogonalEdge({
           <BrokenEdgeLabel
             edgeId={id}
             ports={missingPorts}
-            at={brokenAt}
+            at={pill.secondAt}
             zIndex={labelZ}
             onDelete={!locked && edgeIndex != null ? () => deleteEdge(edgeIndex) : undefined}
             onContextMenu={onLabelContextMenu}
           />
         )}
         {/* Conditional pill (ADR-0011) — always visible, draggable since #845. */}
-        {data && pillText && (
+        {data && pill.text && (
           <div
             className="nodrag nopan cv-pill"
             data-testid={`edge-condition-label-${id}`}
@@ -346,7 +314,7 @@ export default function OrthogonalEdge({
             title={
               data.whenNeverFires
                 ? `${data.label}: never fires. Write the condition as a mapping, e.g. when: { iter: { gte: 5 } }`
-                : pillText
+                : pill.text
             }
             onPointerDown={onLabelDrag((p) =>
               patchEdge({
@@ -356,7 +324,7 @@ export default function OrthogonalEdge({
             onContextMenu={onLabelContextMenu}
             style={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${pill.x}px, ${labelPoint.y}px)`,
+              transform: `translate(-50%, -50%) translate(${pill.x}px, ${pill.y}px)`,
               maxWidth: pill.maxWidth,
               // Grabbable, not click-through (#845): a plain click still hands
               // the selection to the edge, so the pill never blocks it.

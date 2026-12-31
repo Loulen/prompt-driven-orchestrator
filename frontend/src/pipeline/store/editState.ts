@@ -12,6 +12,7 @@ import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { NoteDef } from "../../shared/generated/NoteDef";
 import type { EditorNodeDef, EditorPipelineDef, PipelineScope } from "../model/pipeline";
+import type { Landing } from "../model/outOfLaps";
 import type { SaveResult } from "../api/pipelines";
 import type { SaveAs } from "../api/versions";
 import type { CostCapOverrides, RunCapSource, RunCostCapBaseline } from "../model/runCostCaps";
@@ -294,13 +295,13 @@ export interface EditState {
   // draw-edge arrival-side stamp (#168) so a single edge-draw gesture folds into
   // ONE undo step instead of two (the `addEdge` push + a separate stamp push).
   updateEdge: (index: number, updates: Partial<EdgeDef>, opts?: { track?: boolean }) => void;
-  // `opts.keepSelection` keeps the current selection instead of clearing it —
-  // used by the inspector's per-source × (#339) so the panel stays open on the
-  // node whose input was just deleted. Canvas deletions keep the default clear.
+  // `opts.keepSelection`: the inspector's per-source × (#339) stays open on the
+  // node whose input was just deleted. A deletion on the canvas clears it.
   deleteEdge: (index: number, opts?: { keepSelection?: boolean }) => void;
 
-  // Region mutations (ADR-0011 / #150) — edit a bounded region's bound live.
+  // Region mutations (ADR-0011 / #150): the bound, live; the node it goes to out of laps, `null` to wait for the person.
   updateRegion: (regionId: string, updates: Partial<LoopRegion>) => void;
+  setOutOfLaps: (regionId: string, target: string | null, landing?: Landing) => void;
   // Explicit "fan out over a collection" gesture (#151 / #269): wraps `members`
   // in a `collection` region iterating the list field `over`. No-ops when any
   // member already belongs to a region (a node lives in at most one).

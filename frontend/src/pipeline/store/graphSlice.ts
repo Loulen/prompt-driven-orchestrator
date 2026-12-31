@@ -15,6 +15,7 @@ import {
   reconcileLoopRegions,
   regionsDestroyedByEdgeRemoval,
 } from "../../lib/loopRegions";
+import { withOutOfLaps, type Landing } from "../model/outOfLaps";
 import type { EditState } from "./editState";
 import { mutateActiveTab, mutateActiveTabWithHistory, edgeReferencesNode, propagatePortChangesToEdges } from "./tabHistory";
 
@@ -174,6 +175,23 @@ export function graphSlice(set: Set, get: Get): Partial<EditState> {
       }),
       selection: opts?.keepSelection ? s.selection : { kind: "none" as const, id: null },
     }));
+  },
+
+  setOutOfLaps: (regionId: string, target: string | null, landing?: Landing) => {
+    set((s) => {
+      const active = s.openTabs.find((t) => t.id === s.activeTabId);
+      const next = active && withOutOfLaps(active.pipeline, regionId, target, landing);
+      // Nothing to change, or a refused target: no empty undo step.
+      if (!next) return {};
+      // An edge is selected by its index, which moves when one goes.
+      const isStale = s.selection.kind === "edge" && next.edges.length < active.pipeline.edges.length;
+      return {
+        ...mutateActiveTabWithHistory(s, (tab) => {
+          Object.assign(tab.pipeline, next);
+        }),
+        ...(isStale ? { selection: { kind: "none" as const, id: null } } : {}),
+      };
+    });
   },
 
   updateRegion: (regionId: string, updates: Partial<LoopRegion>) => {

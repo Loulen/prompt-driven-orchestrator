@@ -96,6 +96,15 @@ export function detectCycles(nodes: EditorNodeDef[], edges: EdgeDef[]): string[]
 }
 
 /**
+ * The member a loop starts each lap at: the first one an edge from outside feeds, in
+ * the order of `members`. Mirrors the daemon's `graph_resolver::region_entry`.
+ */
+export function loopEntry(edges: EdgeDef[], { members }: LoopRegion): string | undefined {
+  const isFedFromOutside = (id: string) => edges.some((e) => e.target.node === id && !members.includes(e.source.node));
+  return members.find(isFedFromOutside) ?? members[0];
+}
+
+/**
  * A short, deterministic region id derived from the sorted member ids, prefixed
  * `loop-`. Mirrors the daemon's `loop_region::generated_region_id` (FNV-1a) so a
  * region auto-materialized in the editor keeps the same id the engine would

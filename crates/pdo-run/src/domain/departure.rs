@@ -3,6 +3,7 @@
 //! there, and the daemon's mirror is where it is read from then on.
 
 use crate::domain::event::{Event, EventKind};
+use crate::domain::last_session::last_session;
 
 /// Why a Run left a Runner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,19 +28,26 @@ pub struct Left {
 /// node that last ran on the embedded Runner, or never.
 ///
 /// A node runs on the Runner named by the last Affectation before its last
-/// start, not before its interruption: a node the Reprise could not bring back
-/// is interrupted once the Run has moved, its conversation still where it ran.
+/// session started, not before its interruption: a node the Reprise could not
+/// bring back is interrupted once the Run has moved, its conversation still
+/// where it ran. A start given up (its harness missing) is no session: it
+/// counts only when none ever ran.
 pub fn left_since_it_ran(
     events: &[Event],
     node_id: &str,
     iter: i64,
     runner_now: Option<&str>,
 ) -> Option<Left> {
-    let started = events.iter().rposition(|e| {
-        e.kind == EventKind::NodeStarted
-            && e.node_id.as_deref() == Some(node_id)
-            && e.iter.unwrap_or(1) == iter
-    })?;
+    let last_start = || {
+        events.iter().rposition(|e| {
+            e.kind == EventKind::NodeStarted
+                && e.node_id.as_deref() == Some(node_id)
+                && e.iter.unwrap_or(1) == iter
+        })
+    };
+    let started = last_session(events, node_id, iter)
+        .map(|last| last.started)
+        .or_else(last_start)?;
     let assigned = |e: &&Event| e.kind == EventKind::RunAssigned;
     let ran_on = text(events[..started].iter().rev().find(assigned)?, "runner")?;
     if runner_now == Some(ran_on) {
@@ -184,6 +192,33 @@ mod tests {
                 Some("n"),
                 json!({ "reason_code": "resume_failed" }),
             ),
+        ];
+        assert_eq!(
+            left(&events, Some("r2")),
+            Some(("r1".into(), Why::SetAside))
+        );
+    }
+
+    /// Its Reprise started it on `r2`, where its session could not start
+    /// (CORE-763).
+    #[test]
+    fn a_node_started_where_its_session_could_not_run_still_left_the_runner_it_ran_on() {
+        let missing = json!({ "reason_code": "harness_binary_missing" });
+        let events = died_on_r1_then(vec![
+            on(json!({ "runner": "r2", "resumed_from": "r1" })),
+            started("n"),
+            ev(EventKind::NodeInterrupted, Some("n"), missing.clone()),
+        ]);
+        assert_eq!(
+            left(&events, Some("r2")),
+            Some(("r1".into(), Why::SetAside))
+        );
+        // No session ever ran: it left the Runner of its last start.
+        let events = [
+            on(json!({ "runner": "r1" })),
+            started("n"),
+            ev(EventKind::NodeInterrupted, Some("n"), missing),
+            on(json!({ "runner": "r2", "resumed_from": "r1" })),
         ];
         assert_eq!(
             left(&events, Some("r2")),

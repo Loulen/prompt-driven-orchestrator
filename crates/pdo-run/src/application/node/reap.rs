@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
+use crate::application::events::reload_run_state;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::supervision::detach_terminal_tail;
+use crate::domain::state::NodeStatus;
 use crate::Runs;
 
 /// Freeze a NodeRun's pane now, while the session that asked for its terminal
@@ -102,16 +104,31 @@ pub fn reap_dead_node_after_run_failure(
         run_id.to_string(),
         node_id.to_string(),
         async move {
-            reap_node_session(
-                &tail_state,
-                &tail_run_dir,
-                &tail_run,
-                &tail_node,
-                iter,
-                sandboxed,
-            );
+            // A person may have reopened the node by now (CORE-763): the
+            // session of that name is then the one it resumed.
+            if still_interrupted(&tail_state, &tail_run, &tail_node, iter).await {
+                reap_node_session(
+                    &tail_state,
+                    &tail_run_dir,
+                    &tail_run,
+                    &tail_node,
+                    iter,
+                    sandboxed,
+                );
+            }
             // The run is dead, so its slot is free.
             retry_waiting_nodes(&tail_state).await;
         },
     );
+}
+
+/// Whether `(node_id, iter)` still stands as its refusal left it. A log that
+/// cannot be read says nothing against it.
+async fn still_interrupted(state: &Runs, run_id: &str, node_id: &str, iter: i64) -> bool {
+    let Some((_, run)) = reload_run_state(state, run_id).await else {
+        return true;
+    };
+    let node = run.nodes.get(node_id);
+    node.and_then(|node| node.lap_status(iter))
+        .is_none_or(|status| *status == NodeStatus::Interrupted)
 }

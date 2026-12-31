@@ -3,9 +3,11 @@
 //! writes after it (the result of `pdo complete`, read once the daemon
 //! answered) was lost. At the reap of the session, the Runner lets the file
 //! settle, stops the session, reads the file again and sends what it gained
-//! past what the Fin de nœud shipped, in one delta marked `last`.
+//! past what the Fin de nœud shipped, in one delta marked `last`. A session
+//! reaped without a Fin de nœud (its Run set aside, CORE-763) has the rest of
+//! its transcript relayed instead.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
@@ -26,6 +28,10 @@ const POLL: Duration = Duration::from_millis(50);
 /// The longest the Runner waits, once the session is stopped, for its
 /// processes to exit: what the harness writes in stopping goes too.
 const EXIT_AT_MOST: Duration = Duration::from_secs(2);
+
+/// The longest a reap waits for the daemon to hold the whole transcript of a
+/// session that sent no Fin de nœud.
+const RELAYED_AT_MOST: Duration = Duration::from_secs(3);
 
 /// What a Fin de nœud shipped of a Tentative's transcript.
 #[derive(Debug, Clone)]
@@ -75,16 +81,18 @@ impl TranscriptRelay {
     /// delta through `send`: before the reap, the transcript settles, at
     /// most [`SETTLE_AT_MOST`]; after it, the session's processes exit, at
     /// most [`EXIT_AT_MOST`], so what the harness writes in stopping (pi's
-    /// aborted message) goes too.
+    /// aborted message) goes too. Without a Fin de nœud, what the transcript
+    /// under `home` gained is relayed, for a Run that leaves this Runner.
     pub(crate) fn around_reap<R>(
         &self,
+        home: &Path,
         at: Iteration<'_>,
         send: &dyn Fn(&FromRunner) -> bool,
         stopping: Stopping<'_>,
         reap: impl FnOnce() -> R,
     ) -> R {
         self.settle(at, QUIET, SETTLE_AT_MOST);
-        let tree = if self.watches(at) {
+        let tree = if self.watches(at) || self.follows(at) {
             (stopping.tree)()
         } else {
             Vec::new()
@@ -92,6 +100,9 @@ impl TranscriptRelay {
         let reaped = reap();
         wait_exited(&tree, stopping.exited, EXIT_AT_MOST);
         self.send_last(at, send);
+        if !self.relay_iteration(home, at, send, RELAYED_AT_MOST) {
+            warn!("{at:?}: the end of its transcript may be missing in the daemon's mirror");
+        }
         reaped
     }
 
@@ -202,7 +213,7 @@ fn wait_exited(tree: &[u32], exited: &dyn Fn(&[u32]) -> bool, at_most: Duration)
     }
 }
 
-fn of(key: &AttemptKey, (run_id, node_id, iter): Iteration<'_>) -> bool {
+pub(super) fn of(key: &AttemptKey, (run_id, node_id, iter): Iteration<'_>) -> bool {
     key.run_id == run_id && key.node_id == node_id && key.iter == iter
 }
 
@@ -359,6 +370,7 @@ mod tests {
             false
         };
         f.relay.around_reap(
+            f.dir.path(),
             ("r", "n", 1),
             &|m| {
                 if let FromRunner::TranscriptDelta(d) = m {
@@ -379,6 +391,7 @@ mod tests {
         // No last delta to follow: the session's processes are not looked at.
         let f = Fixture::new("pi", "sid.jsonl", "a\n");
         f.relay.around_reap(
+            f.dir.path(),
             ("r", "other", 1),
             &|_| true,
             Stopping {

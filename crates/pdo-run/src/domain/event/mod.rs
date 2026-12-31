@@ -28,6 +28,10 @@ pub const RESET_NODES: &str = "reset_nodes";
 /// that stay stopped. Without it, a re-open runs every stopped node again.
 pub const STILL_STOPPED: &str = "still_stopped";
 
+/// The `source` of a [`NodeInterrupted`](EventKind::NodeInterrupted) that gives
+/// a launch or a resume up.
+pub const SOURCE_SPAWN: &str = "spawn";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]

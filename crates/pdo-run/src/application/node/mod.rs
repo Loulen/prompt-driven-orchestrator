@@ -4,6 +4,7 @@
 
 pub mod declared_env;
 pub mod extension_launch;
+pub(crate) mod harness_binary;
 pub mod io;
 pub mod late_launch;
 pub mod launch;

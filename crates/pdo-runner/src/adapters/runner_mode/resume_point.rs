@@ -4,6 +4,7 @@
 //! conversation the daemon's mirror sends, written where its harness reads it.
 
 use std::path::Path;
+use std::time::Duration;
 
 use tracing::info;
 
@@ -12,9 +13,14 @@ use crate::adapters::{files, resume_point};
 use crate::application::sandboxes::Sandboxes;
 use crate::domain::contract::{ConversationQuery, FileBlob, PushedResumePoint};
 
+/// The longest a push waits for the daemon to hold the whole conversation.
+const RELAYED_AT_MOST: Duration = Duration::from_secs(10);
+
 /// Commit `working_dir`'s work in progress and push it as `git_ref`, with
-/// the remote and credentials of the Run's clone. The commit, and the annex
-/// conversations of `conversation` for the daemon's mirror.
+/// the remote and credentials of the Run's clone, and relay `conversation`
+/// whole to the daemon's mirror (CORE-763). The commit, and the annexes of that
+/// conversation. Refused when the mirror does not hold it all: the Run would
+/// leave without what was said last.
 pub(super) fn push(
     side: &RunnerSide,
     run_id: &str,
@@ -31,6 +37,21 @@ pub(super) fn push(
     let annexes = conversation
         .map(|query| annexes_of(side, query))
         .unwrap_or_default();
+    // Last, so that the mirror holds what was said up to the answer.
+    let session = conversation.and_then(|query| query.session_id.as_deref());
+    let relayed = session.is_none_or(|session| {
+        side.transcripts.relay_conversation(
+            &side.home,
+            (run_id, session),
+            &|m| side.send(m),
+            RELAYED_AT_MOST,
+        )
+    });
+    anyhow::ensure!(
+        relayed,
+        "the daemon does not hold its whole conversation after {} s",
+        RELAYED_AT_MOST.as_secs()
+    );
     Ok(PushedResumePoint { commit, annexes })
 }
 
@@ -53,7 +74,7 @@ fn annexes_of(side: &RunnerSide, query: &ConversationQuery) -> Vec<FileBlob> {
         session_id,
     )
     .into_iter()
-    // The first is the transcript itself, which the live relay follows.
+    // The first is the transcript itself, relayed whole by the push.
     .skip(1)
     .filter_map(|(path, rel)| files::gzip_blob(&path, &rel))
     .collect()
@@ -83,7 +104,9 @@ pub(super) fn restore(
 
 /// Write `files` into the folder where `harness` keeps the conversations of
 /// `working_dir` on this Runner, under `claude_root` when the node has its
-/// own. How many were written.
+/// own. A file that goes on from the one received is kept: the mirror may
+/// miss the end of a conversation this Runner held (CORE-763). How many were
+/// written.
 pub(super) fn write_conversation(
     side: &RunnerSide,
     run_id: &str,
@@ -98,7 +121,13 @@ pub(super) fn write_conversation(
         .stores
         .root_for(harness, claude_root.unwrap_or(&locations.projects_root))
         .join(folder);
-    let written = files::write_all(&store, files)?;
+    let mut behind = Vec::with_capacity(files.len());
+    for file in files {
+        if !files::goes_on_from(&store, file)? {
+            behind.push(file.clone());
+        }
+    }
+    let written = files::write_all(&store, &behind)?;
     info!(
         "run {run_id}: {written} file(s) of a `{harness}` conversation written under {}",
         store.display()

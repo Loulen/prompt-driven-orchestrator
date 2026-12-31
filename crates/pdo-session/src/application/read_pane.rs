@@ -126,6 +126,14 @@ impl ReadPane {
                         false,
                     )
                 }
+                ReattachOutcome::HarnessMissing { reason } => {
+                    warn!("node_pane: {node_id} iter {iter} in {run_id} not resumed: {reason}");
+                    Pane::new(
+                        format!("Session cannot be resumed: {reason}"),
+                        PaneSource::Unavailable,
+                        false,
+                    )
+                }
                 ReattachOutcome::TraceRefused { error } => {
                     warn!("node_pane: not resurrecting {node_id} iter {iter} in {run_id}: {error}");
                     snapshot_or("Session no longer available")

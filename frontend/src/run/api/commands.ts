@@ -1,6 +1,6 @@
 /**
  * The Pipeline Manager's commands on a Run (`POST /runs/{id}/commands`), as
- * the UI sends them: on a node (kill, restart), on the Run (pause, resume,
+ * the UI sends them: on a node (kill, restart, recover), on the Run (pause, resume,
  * reopen, rename, archive, retry all), on a loop region (end, give laps, force
  * its exit).
  */
@@ -32,6 +32,27 @@ export function restartNode(
     "POST",
     `/runs/${encodeURIComponent(runId)}/commands`,
     { body: { kind: "restart_node", node_id: nodeId, iter }, responseMode: "void", label: "Restarting node" },
+  );
+}
+
+/** How a dead node was recovered (`recover_node`, ADR-0049 §3). */
+export interface RecoverNodeResult {
+  ok: boolean;
+  /**
+   * Its session resumed; a new agent started on its partial files; or the
+   * reason of the refusal of its work told to its agent, still alive.
+   */
+  mechanism: "reattach" | "restart_with_artifacts" | "live_session";
+  /** Why a new agent started, when the daemon can tell. */
+  reason?: string | null;
+}
+
+/** Recover the interrupted iteration `iter` of a node: its conversation goes on when PDO holds it. */
+export function recoverNode(runId: string, nodeId: string, iter: number): Promise<RecoverNodeResult> {
+  return request<RecoverNodeResult>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/commands`,
+    { body: { kind: "recover_node", node_id: nodeId, iter }, label: "Reopening node" },
   );
 }
 

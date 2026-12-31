@@ -9,7 +9,7 @@ use anyhow::Context;
 use tracing::{debug, info};
 
 use super::RemoteRunner;
-use crate::adapters::{files, resume_point};
+use crate::adapters::{files, resume_point, transcript_files};
 use crate::domain::contract::{ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest};
 
 impl RemoteRunner {
@@ -144,9 +144,7 @@ impl RemoteRunner {
         let on_runner = placement.to_runner(working_dir);
         let mut blobs = Vec::with_capacity(found.len());
         for (path, rel) in found {
-            let bytes = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-            let bytes =
-                pdo_harness::adapters::transcripts::moved_conversation(harness, &bytes, &on_runner);
+            let bytes = self.moved_in_mirror(harness, &path, &on_runner)?;
             blobs.push(FileBlob {
                 path: rel,
                 bytes: files::gzip(&bytes),
@@ -172,6 +170,26 @@ impl RemoteRunner {
             self.name
         );
         Ok(true)
+    }
+
+    /// What the Runner is sent of `path`, a file of the mirror: moved to its
+    /// `working_dir`. The mirror then holds those very bytes (CORE-763): the
+    /// deltas by offset go on from its length, and `pi`'s header, rewritten,
+    /// may be longer or shorter.
+    fn moved_in_mirror(
+        &self,
+        harness: &str,
+        path: &Path,
+        working_dir: &Path,
+    ) -> anyhow::Result<Vec<u8>> {
+        let _writing = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
+        let held = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let moved =
+            pdo_harness::adapters::transcripts::moved_conversation(harness, &held, working_dir);
+        if let (true, Some(folder), Some(name)) = (moved != held, path.parent(), path.file_name()) {
+            transcript_files::append_confined(folder, &name.to_string_lossy(), &moved, true)?;
+        }
+        Ok(moved)
     }
 
     /// Delete every hidden ref of the Run from its remote, from the

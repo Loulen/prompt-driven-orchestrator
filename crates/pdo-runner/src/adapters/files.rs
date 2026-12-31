@@ -4,13 +4,16 @@
 //! daemon's end ([`super::remote`]) and the `pdo runner` mode
 //! ([`super::runner_mode`]).
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context};
 use tracing::warn;
 
+mod content;
 mod git;
+use content::content;
+pub(crate) use content::goes_on_from;
 pub use git::{
     delete_remote_branch, fetch_branch, follow_branch, git, push_branch, push_url, secondary_url,
 };
@@ -225,15 +228,7 @@ pub fn write_all(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<usize> {
             std::os::unix::fs::symlink(target, &dest)
                 .with_context(|| format!("link {}", dest.display()))?;
         } else {
-            let bytes = if blob.gzip {
-                let mut out = Vec::new();
-                flate2::read::GzDecoder::new(blob.bytes.as_slice())
-                    .read_to_end(&mut out)
-                    .with_context(|| format!("decompress {}", blob.path))?;
-                out
-            } else {
-                blob.bytes.clone()
-            };
+            let bytes = content(blob)?;
             if exists && std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_symlink()) {
                 let _ = std::fs::remove_file(&dest);
             }

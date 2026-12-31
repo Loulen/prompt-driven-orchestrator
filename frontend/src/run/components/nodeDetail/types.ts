@@ -49,6 +49,8 @@ export interface NodeGestureRefusals {
   kill?: string;
   /** Restart of the iteration (`restart_node`). */
   restart?: string;
+  /** Reopen of an interrupted agent (`recover_node`). */
+  recover?: string;
 }
 
 /** What the node detail panel of a Run is given. */

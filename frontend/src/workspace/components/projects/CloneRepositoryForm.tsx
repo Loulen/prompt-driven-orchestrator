@@ -227,7 +227,7 @@ export default function CloneRepositoryForm({
       ) : null}
 
       {(error || (failed && job?.error)) && (
-        <div className="ln-err ln-cform__err" title={error ?? job?.error ?? undefined} data-testid="project-clone-error">
+        <div className="ln-err ln-cform__err" data-testid="project-clone-error">
           {error ?? job?.error}
         </div>
       )}

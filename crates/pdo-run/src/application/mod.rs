@@ -88,6 +88,7 @@ pub mod retry_node;
 pub mod retry_preview;
 mod retry_relap;
 mod retry_reset;
+mod retry_respawn;
 mod retry_stops;
 pub mod run_branches;
 pub mod run_id;

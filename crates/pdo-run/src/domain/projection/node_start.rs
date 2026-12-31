@@ -137,6 +137,8 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         // violations on a green node.
         node.frontmatter_violations = Vec::new();
         node.missing_outputs = Vec::new();
+        // CORE-763: and its corrective message is left to it again.
+        node.frontmatter_retries = 0;
         // #616/ADR-0046: freeze the harness this session ran on, from the
         // `NodeStarted` payload (node_spawn records the resolved harness
         // there). A re-spawn (retry / resume) re-freezes it; absent payload
@@ -275,5 +277,35 @@ mod tests {
         let reset = (Some("00:05".to_string()), Some("00:05".to_string()));
         assert_eq!(started_again(json!({ "attempt": 2 })), reset);
         assert_eq!(started_again(json!({ "attempt": 1 })), reset);
+    }
+
+    /// The agent of a reopened node has its corrective message left again
+    /// (CORE-763), and its panel no longer shows a mismatch at work.
+    #[test]
+    fn a_node_started_again_has_its_frontmatter_retry_back() {
+        let refused = json!({
+            "reason": "frontmatter_retry_exhausted: x",
+            "reason_code": "frontmatter_retry_exhausted",
+        });
+        let mut events = vec![
+            ev(
+                EventKind::RunStarted,
+                None,
+                "t0",
+                json!({ "pipeline": "p" }),
+            ),
+            ev(EventKind::NodeStarted, Some("w"), "00:01", json!({})),
+            ev(
+                EventKind::FrontmatterRetryPending,
+                Some("w"),
+                "00:02",
+                json!({}),
+            ),
+            ev(EventKind::NodeInterrupted, Some("w"), "00:03", refused),
+        ];
+        let retries = |events: &[Event]| project(events).unwrap().nodes["w"].frontmatter_retries;
+        assert_eq!(retries(&events), 1);
+        events.push(ev(EventKind::NodeStarted, Some("w"), "00:04", json!({})));
+        assert_eq!(retries(&events), 0);
     }
 }

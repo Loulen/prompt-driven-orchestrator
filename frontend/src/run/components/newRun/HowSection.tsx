@@ -1,7 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { TriangleAlert, UserRound } from "lucide-react";
 import AgentControl from "../../../settings/components/AgentControl";
-import HarnessSelect from "../../../harness/components/HarnessSelect";
 import SkillSelector from "../../../skill/components/SkillSelector";
 import FormRow from "../../../shared/ui/FormRow";
 import PipelineSelect from "./PipelineSelect";
@@ -12,13 +11,13 @@ import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 /** ── HOW ── the pipeline, the sandbox, the agent, the skills and the Run's environment. */
 export default function HowSection({ form, onManageStagingProfiles }: { form: NewRunForm; onManageStagingProfiles?: () => void }) {
   const {
-    pipelines, selectedPipelineId, repoValid, mode, harness, setHarness,
-    agentChoice, setAgentChoice, skills, setSkills, agentProfiles, skillBank,
-    inheritedSkillTiers, handlePipelineChange, harnessCatalog, instanceDefaultHarness,
+    pipelines, selectedPipelineId, repoValid, mode,
+    shownAgent, pickAgent, skills, setSkills, agentProfiles, skillBank,
+    inheritedSkillTiers, handlePipelineChange, harnessCatalog,
     pipelineSections, repoProject, promptAddedSkills, remoteUrl, prefilledOpen, runEnv,
     inheritedAgent: chain, inheritedAgentLine: inheritedText,
   } = form;
-  const inheriting = !agentChoice || agentChoice.mode === "inherit";
+  const inheriting = shownAgent.mode === "inherit";
   return (
     <>
       <FormRow label="Pipeline" htmlFor="pipeline-select">
@@ -53,8 +52,8 @@ export default function HowSection({ form, onManageStagingProfiles }: { form: Ne
       <FormRow label="Agent" title={mode === "trigger" ? "Every fired Run, free nodes only" : "Every free node of the Run"}>
         <div className="ln-col ln-grow">
           <AgentControl
-            choice={agentChoice}
-            onChange={setAgentChoice}
+            choice={shownAgent}
+            onChange={pickAgent}
             profiles={agentProfiles}
             catalog={harnessCatalog}
             inherited={chain.combination}
@@ -77,19 +76,6 @@ export default function HowSection({ form, onManageStagingProfiles }: { form: Ne
               <span>{emphasise(inheritedText.help, [chain.profileName, "your default"])}</span>
             </span>
           )}
-        </div>
-        {/* The bare harness value an edited Trigger round-trips: kept mounted,
-            out of sight, of the tab order and of the accessibility tree. */}
-        <div className="d-sr" aria-hidden inert>
-          <HarnessSelect
-            id="harness-select"
-            data-testid="harness-select"
-            value={harness}
-            onChange={setHarness}
-            catalog={harnessCatalog}
-            inheritLabel="Use instance default"
-            inheritHint={mode === "run" ? (instanceDefaultHarness ?? undefined) : undefined}
-          />
         </div>
       </FormRow>
 

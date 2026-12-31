@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useToasts, type Toast, type ToastKind } from "./toast";
+import { useToastClearance } from "./toastClearance";
 
 const ICON: Record<ToastKind, LucideIcon> = {
   info: Info,
@@ -24,14 +26,17 @@ function tooltip(t: Toast): string | undefined {
 }
 
 /** Where the toasts show, bottom right, newest last; mounted once, over every
- *  surface. The live region stays mounted, so the first toast is announced. */
+ *  surface, above the footer of an open window (`toastClearance.ts`). The live
+ *  region stays mounted, so the first toast is announced. */
 export default function Toaster() {
   const toasts = useToasts((s) => s.toasts);
   const dismiss = useToasts((s) => s.dismiss);
   const hold = useToasts((s) => s.hold);
   const release = useToasts((s) => s.release);
+  const stack = useRef<HTMLDivElement>(null);
+  useToastClearance(stack);
   return (
-    <div className="d-toasts" aria-live="polite">
+    <div ref={stack} className="d-toasts" aria-live="polite">
       {toasts.map((t) => {
         const Icon = ICON[t.kind];
         return (

@@ -2,6 +2,7 @@
 //! an interrupt, a stale mark. And of the completion of the Run.
 
 use super::*;
+use crate::domain::event::SOURCE_SPAWN;
 
 pub(super) fn validate_completion(state: &RunState, event: &Event) -> Verdict {
     let Some(node_id) = event.node_id.as_deref() else {
@@ -179,6 +180,10 @@ pub(super) fn validate_fail(state: &RunState, event: &Event) -> Verdict {
 /// 2. The run-liveness gate is **not** applied. An interrupt arriving just after
 ///    a terminal event must be dropped as a duplicate rather than resurrect the
 ///    run — the already-terminal iteration arm below covers that.
+///
+/// An iteration already interrupted keeps its cause, unless a person tried to
+/// start it again and the launch was given up for another one (CORE-763): that
+/// one says what to fix now.
 pub(super) fn validate_interrupt(state: &RunState, event: &Event) -> Verdict {
     let Some(node_id) = event.node_id.as_deref() else {
         return Verdict::reject(RejectReason::MissingNodeId {
@@ -186,8 +191,14 @@ pub(super) fn validate_interrupt(state: &RunState, event: &Event) -> Verdict {
         });
     };
     let iter = event.iter.unwrap_or(1);
+    let node = state.nodes.get(node_id);
 
     match iteration_status(state, node_id, iter) {
+        Some(NodeStatus::Interrupted) | None
+            if node.is_some_and(|n| gives_up_for_another_cause(event, n)) =>
+        {
+            Verdict::Allow
+        }
         Some(NodeStatus::Completed)
         | Some(NodeStatus::Skipped)
         | Some(NodeStatus::Failed)
@@ -198,17 +209,17 @@ pub(super) fn validate_interrupt(state: &RunState, event: &Event) -> Verdict {
         )),
         // Never started: a fresh interrupt is allowed unless the node itself is
         // already interrupted (a re-interrupt is a no-op).
-        None if state
-            .nodes
-            .get(node_id)
-            .is_some_and(|n| n.status == NodeStatus::Interrupted) =>
-        {
-            Verdict::noop(format!(
-                "node {node_id} is already interrupted: interrupt ignored"
-            ))
-        }
+        None if node.is_some_and(|n| n.status == NodeStatus::Interrupted) => Verdict::noop(
+            format!("node {node_id} is already interrupted: interrupt ignored"),
+        ),
         _ => Verdict::Allow,
     }
+}
+
+/// Whether `event` gives a launch of `node` up for a cause it does not read yet.
+fn gives_up_for_another_cause(event: &Event, node: &NodeState) -> bool {
+    let text = |key: &str| event.payload.as_ref()?.get(key)?.as_str();
+    text("source") == Some(SOURCE_SPAWN) && text("reason") != node.failure_reason.as_deref()
 }
 
 pub(super) fn validate_stale(state: &RunState, event: &Event) -> Verdict {

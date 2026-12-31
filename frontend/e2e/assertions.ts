@@ -25,3 +25,23 @@ export async function expectNonZeroBBox(locator: Locator): Promise<void> {
     expect(box!.width).toBeGreaterThan(0);
   }).toPass({ timeout: 10_000 });
 }
+
+/**
+ * Assert a message reads whole: neither its element nor one inside it holds
+ * more than it shows (an ellipsis, a hidden overflow), and it stays within the
+ * window's width.
+ */
+export async function expectReadsWhole(locator: Locator): Promise<void> {
+  await expect(locator).toBeVisible();
+  const cut = await locator.evaluate((message) =>
+    [message, ...message.querySelectorAll("*")]
+      .filter(
+        (el) =>
+          el.scrollWidth > el.clientWidth ||
+          el.scrollHeight > el.clientHeight ||
+          el.getBoundingClientRect().right > window.innerWidth,
+      )
+      .map((el) => `${el.className}: ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`),
+  );
+  expect(cut).toEqual([]);
+}

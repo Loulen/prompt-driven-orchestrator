@@ -20,6 +20,7 @@ use crate::domain::contract::{
 };
 
 mod last;
+mod whole;
 pub(crate) use last::{Closing, Stopping};
 
 /// One Tentative followed.

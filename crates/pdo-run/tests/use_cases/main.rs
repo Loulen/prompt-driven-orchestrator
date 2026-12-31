@@ -15,6 +15,7 @@ mod dead_last_branch;
 mod disk_health;
 mod end_by_node;
 mod end_race;
+mod failed_lap;
 mod fakes;
 mod forced_route;
 mod forced_route_waits;

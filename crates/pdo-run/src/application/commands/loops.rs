@@ -14,6 +14,26 @@ fn extension_reopens(run_state: &state::RunState) -> bool {
     ) || run_state.is_parked_by_routing()
 }
 
+/// Does a new cap on `region_id` re-open this Run? As any command on the routing,
+/// unless the Run waits because a node of that loop failed or was stopped: the cap
+/// changes nothing to it. The Run keeps its reason, and the node its Retry.
+fn cap_reopens(
+    pipeline: Option<&pipeline::PipelineDef>,
+    run_state: &state::RunState,
+    region_id: &str,
+) -> bool {
+    use state::NodeStatus::{Failed, Stale, Stopped};
+    let region = pipeline.and_then(|p| p.loops.iter().find(|r| r.id == region_id));
+    let undone = region.is_some_and(|region| {
+        let mut members = region.members.iter();
+        members.any(|id| matches!(run_state.node_status(id), Some(Failed | Stale | Stopped)))
+    });
+    let waits_for_it = undone
+        && run_state.status == state::RunStatus::AwaitingUser
+        && !run_state.is_parked_by_routing();
+    routing_reopens(run_state) && !waits_for_it
+}
+
 pub(super) async fn extend_cycle(
     state: Arc<Runs>,
     run_id: String,
@@ -143,7 +163,11 @@ pub(super) async fn region(
     // `Running` before re-evaluating. An interactive `AwaitingUser` (no
     // incident reason) is left alone: routing a region never overrides a
     // node's genuine user wait.
-    let held = match Held::take(&state, run_state, routing_reopens).await {
+    let reopens = |run: &state::RunState| match &action {
+        RegionAction::Bump { .. } => cap_reopens(snapshot.as_ref(), run, &region_id),
+        RegionAction::End => routing_reopens(run),
+    };
+    let held = match Held::take(&state, run_state, reopens).await {
         Ok(held) => held,
         Err(refused) => return *refused,
     };
@@ -286,11 +310,11 @@ async fn set_region_cap(
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(state, &run_state);
-    if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
+    let snapshot = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
-        .map(|p| p.pipeline)
-    {
+        .map(|p| p.pipeline);
+    if let Some(pipeline) = &snapshot {
         let refusal = match pipeline.loops.iter().find(|r| r.id == region_id) {
             None => Some(format!("region '{region_id}' not found in pipeline")),
             Some(region)
@@ -314,7 +338,8 @@ async fn set_region_cap(
         warn!("{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation");
     }
 
-    let held = match Held::take(state, run_state, routing_reopens).await {
+    let reopens = |run: &state::RunState| cap_reopens(snapshot.as_ref(), run, region_id);
+    let held = match Held::take(state, run_state, reopens).await {
         Ok(held) => held,
         Err(refused) => return *refused,
     };

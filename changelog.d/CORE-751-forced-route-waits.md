@@ -13,3 +13,6 @@ level: minor
 - Lowering the cap of a loop under its current lap, or a Retry before the loop that opens a lap past
   the cap, no longer leaves that lap half done: it goes to its end, no other lap starts, and the Run
   then waits for its user, out of laps.
+- A node that failed or was stopped in a lap holds the exits of its loop open: a new cap on that loop
+  no longer replaces the reason the Run waits for with "unrouted", skips the nodes after the loop nor
+  starts a stopped node again.

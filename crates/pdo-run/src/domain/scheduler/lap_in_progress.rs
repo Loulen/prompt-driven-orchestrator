@@ -197,7 +197,13 @@ impl<'a> Laps<'a> {
     /// [`forward_spawn_iter`]: a member that already ran runs again only when it
     /// leads back to `source`, never on an on-demand node's behalf. Counting one
     /// that does not would hold its targets for ever.
-    fn can_start(&self, region: &LoopRegion, lap: i64, source: &str, target: &str) -> bool {
+    pub(super) fn can_start(
+        &self,
+        region: &LoopRegion,
+        lap: i64,
+        source: &str,
+        target: &str,
+    ) -> bool {
         let on_demand = |id: &str| {
             self.pipeline
                 .nodes
@@ -278,7 +284,7 @@ impl<'a> Laps<'a> {
             .is_some_and(|n| n.status.is_settled_complete() && !n.pruned)
     }
 
-    fn edges_from(&self, id: &str) -> Vec<&'a EdgeDef> {
+    pub(super) fn edges_from(&self, id: &str) -> Vec<&'a EdgeDef> {
         let edges = self.pipeline.edges.iter();
         edges.filter(|e| e.source.node == id).collect()
     }

@@ -1,6 +1,7 @@
 //! Which nodes can never run any more: dead edges and dead nodes.
 
 use super::*;
+use pdo_pipeline::domain::pipeline::LoopRegion;
 
 /// Returns `true` when `node_id` is **dead** for this run (ADR-0006 addendum): it
 /// has incoming edges and every one of them is dead — its producer completed and
@@ -61,7 +62,8 @@ pub(super) fn is_node_dead(
 /// lap says nothing of it) or the region is still in flight
 /// ([`crate::domain::loop_region::bounded_region_in_flight`]: a member at work, a
 /// lap started that a member has not reached), or a member still has to start in
-/// the lap in progress ([`Laps::a_member_is_due`]).
+/// the lap in progress ([`Laps::a_member_is_due`]), or one that failed or was
+/// stopped holds that lap ([`cut_short_before`]).
 ///
 /// [`edge_is_dead`] must consult this before pruning a member's exit edge: an exit
 /// that did not fire on lap N of a live loop is not permanently dead, since lap N+1
@@ -98,6 +100,31 @@ pub(super) fn bounded_loop_still_iterating(laps: Laps<'_>, src: &str) -> bool {
     laps.goes_round_again(region, max_iter)
         || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
         || laps.a_member_is_due(region)
+        || cut_short_before(laps, region, src)
+}
+
+/// Is the lap in progress of `region` held short of `src` by a member that failed
+/// or was stopped in it? The lap is not over: a Retry of that member takes it up
+/// again, and `src` may still run it, as a node that failed outside a loop keeps
+/// its edges live.
+fn cut_short_before(laps: Laps<'_>, region: &LoopRegion, src: &str) -> bool {
+    let lap = lap_in_progress(laps.pipeline, laps.run_state, region);
+    let undone = |id: &&str| {
+        let node = laps.run_state.nodes.get(*id);
+        node.is_some_and(|n| n.iter >= lap && !n.status.is_settled_complete())
+    };
+    let members = region.members.iter().map(String::as_str);
+    let mut queue: Vec<&str> = members.filter(undone).collect();
+    let mut to_come: HashSet<&str> = HashSet::new();
+    while let Some(source) = queue.pop() {
+        for edge in laps.edges_from(source) {
+            let target = edge.target.node.as_str();
+            if laps.can_start(region, lap, source, target) && to_come.insert(target) {
+                queue.push(target);
+            }
+        }
+    }
+    to_come.contains(src)
 }
 
 /// True when `src`, a settled member of a bounded region, may still feed

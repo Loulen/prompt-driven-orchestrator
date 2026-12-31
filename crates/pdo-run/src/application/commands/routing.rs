@@ -37,7 +37,7 @@ impl Held {
     pub(super) async fn take(
         state: &Arc<Runs>,
         mut run_state: state::RunState,
-        reopens: fn(&state::RunState) -> bool,
+        reopens: impl Fn(&state::RunState) -> bool,
     ) -> Result<Self, Box<Response>> {
         let run_id = run_state.run_id.clone();
         loop {

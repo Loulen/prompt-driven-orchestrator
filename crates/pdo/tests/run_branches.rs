@@ -148,7 +148,7 @@ async fn a_forced_route_is_said_with_the_branch_its_target_waits_for() {
 
 #[tokio::test]
 async fn an_unknown_run_has_no_branches() {
-    let daemon = TestDaemon::spawn(|repo| git_init(repo)).await.unwrap();
+    let daemon = TestDaemon::spawn(git_init).await.unwrap();
     let answer = reqwest::get(format!("{}/runs/nope/branches", daemon.url())).await;
     assert_eq!(answer.unwrap().status(), 404);
 }

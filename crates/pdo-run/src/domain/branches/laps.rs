@@ -145,7 +145,7 @@ impl<'a> Log<'a> {
         let mut own = played
             .iter()
             .filter(|(at, at_lap, _)| *at < until && *at_lap == lap);
-        let last = own.clone().last().map_or(0, |(at, ..)| at + 1);
+        let last = own.clone().next_back().map_or(0, |(at, ..)| at + 1);
         let done = own.rfind(|(.., kind)| is_end(kind));
         End {
             settled: done.map_or(loop_end.settled, |(at, ..)| at + 1),

@@ -46,7 +46,8 @@ pub struct GitOperation {
     pub url: String,
     pub kind: GitOperationKind,
     /// The remote's address as written, and as the daemon's machine rewrites
-    /// it (contract 1.14). `None` for a [`GitOperationKind::Guard`], which
+    /// it (contract 1.14): what an extension needs to undo that rewriting
+    /// with its variables; without any variable, it applies. `None` for a [`GitOperationKind::Guard`], which
     /// reaches no remote of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<GitAddress>,

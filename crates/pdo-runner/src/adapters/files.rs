@@ -4,13 +4,16 @@
 //! daemon's end ([`super::remote`]) and the `pdo runner` mode
 //! ([`super::runner_mode`]).
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{bail, Context};
 use tracing::warn;
 
+mod content;
 mod git;
+use content::content;
+pub(crate) use content::goes_on_from;
 pub use git::{
     delete_remote_branch, fetch_branch, follow_branch, git, push_branch, push_url, secondary_url,
 };
@@ -236,28 +239,6 @@ pub fn write_all(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<usize> {
     Ok(written)
 }
 
-/// The bytes `blob` carries.
-fn content(blob: &FileBlob) -> anyhow::Result<Vec<u8>> {
-    if !blob.gzip {
-        return Ok(blob.bytes.clone());
-    }
-    let mut out = Vec::new();
-    flate2::read::GzDecoder::new(blob.bytes.as_slice())
-        .read_to_end(&mut out)
-        .with_context(|| format!("decompress {}", blob.path))?;
-    Ok(out)
-}
-
-/// Whether the file under `root` that `blob` would replace starts with what it
-/// carries, and is longer.
-pub(crate) fn goes_on_from(root: &Path, blob: &FileBlob) -> anyhow::Result<bool> {
-    let Ok(held) = std::fs::read(root.join(safe_relative(&blob.path)?)) else {
-        return Ok(false);
-    };
-    let received = content(blob)?;
-    Ok(held.len() > received.len() && held.starts_with(&received))
-}
-
 const ASIDE_SUFFIX: &str = ".part";
 
 /// Whether `path` names a file [`write_whole`] is still writing: a pruning of
@@ -411,28 +392,6 @@ pub(crate) fn safe_relative(path: &str) -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_file_goes_on_from_what_it_starts_with_and_from_nothing_else() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("sid.jsonl"), "a\nb\n").unwrap();
-        let from = |path: &str, received: &str| {
-            let blob = FileBlob {
-                path: path.into(),
-                bytes: gzip(received.as_bytes()),
-                gzip: true,
-                link: None,
-                overwrite: true,
-                dir: false,
-            };
-            goes_on_from(dir.path(), &blob).unwrap()
-        };
-        assert!(from("sid.jsonl", "a\n"));
-        assert!(!from("sid.jsonl", "a\nb\n"), "the same");
-        assert!(!from("sid.jsonl", "a\nb\nc\n"), "older than what comes");
-        assert!(!from("sid.jsonl", "c\n"), "another conversation");
-        assert!(!from("absent.jsonl", ""));
-    }
 
     #[test]
     fn a_file_over_the_shipped_limit_is_left_out_and_the_others_collected() {

@@ -15,6 +15,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.148.5
+
+- "Edit project" scrolls to the reason when it refuses a Save, a variable or a local folder: with
+  many repositories or on a small screen, the message could stay out of view.
+- Saving a project that was deleted elsewhere says "no such project" instead of blaming a proxy: the
+  project routes answer an unknown project with `{"error": "no such project"}`, no longer plain text.
+
 ## 2.148.4
 
 - A manager that answers or resolves a review comment as soon as it starts is no longer refused with "unknown review comment": its reply, resolve or reopen waits until the comment is recorded, five seconds at most. An id nobody is sending is still refused at once.

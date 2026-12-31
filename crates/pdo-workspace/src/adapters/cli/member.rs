@@ -13,6 +13,7 @@ use super::render::{branch_line, members_line, role_line};
 #[derive(Subcommand, Debug)]
 pub enum MemberAction {
     /// Attach a repository to the Project (a no-op when it already is one).
+    /// Its path must be a folder on the daemon's machine.
     Add {
         id: String,
         path: String,

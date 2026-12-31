@@ -276,4 +276,6 @@ pub trait FileBrowser: Send + Sync {
         files: bool,
         hidden: bool,
     ) -> Result<Listing, BrowseRootError>;
+    /// Whether `path`, absolute, is a folder of the daemon's machine.
+    fn is_folder(&self, path: &str) -> bool;
 }

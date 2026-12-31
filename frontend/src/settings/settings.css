@@ -847,9 +847,10 @@
     border-radius: var(--radius-ui);
     background: var(--surface-1);
   }
-  /* Too narrow for the list beside the detail (a large UI scale): the list goes
-     above it, and the repositories get the full width. */
-  @container set-projects (max-width: 600px) {
+  /* Too narrow for the list beside the detail (a 1280 px window, a large UI
+     scale): the list goes above it, and the repositories get the full width.
+     Beside the list, the fixed columns would leave a path a few letters. */
+  @container set-projects (max-width: 800px) {
     .set-md {
       flex-direction: column;
       align-items: stretch;
@@ -1007,6 +1008,8 @@
   .set-pdet__repos .set-rrow__path {
     flex: 3 1 0;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .set-rrow__remote {
     flex: 1 1 0;
@@ -1030,7 +1033,7 @@
     width: var(--h-control-sm);
   }
   /* Too narrow for both: the remote goes to the row's tooltip. */
-  @container set-repos (max-width: 560px) {
+  @container set-repos (max-width: 640px) {
     .set-rrow__remote {
       display: none;
     }

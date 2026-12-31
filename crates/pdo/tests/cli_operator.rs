@@ -242,6 +242,23 @@ async fn a_projet_is_created_changed_and_deleted_by_the_cli_as_the_ui_does() {
     );
     let removed = pdo(&daemon, &["project", "member", "remove", &id, &other_path]).await;
     assert_eq!(removed.ok(), format!("{other_path} removed: {repo}\n"));
+
+    // A folder that has gone is still detached, and does not join again.
+    pdo(&daemon, &["project", "member", "add", &id, &other_path])
+        .await
+        .ok();
+    other.close().unwrap();
+    let removed = pdo(&daemon, &["project", "member", "remove", &id, &other_path]).await;
+    assert_eq!(removed.ok(), format!("{other_path} removed: {repo}\n"));
+    let absent = pdo(&daemon, &["project", "member", "add", &id, &other_path]).await;
+    assert_eq!(absent.code, Some(1), "{}", absent.stderr);
+    assert!(
+        absent.stderr.contains(&format!(
+            "no such folder on the daemon's machine: {other_path}"
+        )),
+        "{}",
+        absent.stderr
+    );
     let primary = pdo(
         &daemon,
         &["project", "update", &id, "--primary-repo", &repo, "--json"],

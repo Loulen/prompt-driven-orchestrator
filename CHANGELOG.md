@@ -15,6 +15,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.4
+
+- `pdo project member add`, like adding a repository to a Project in the UI, now refuses a path that
+  is not a folder on the daemon's machine (`no such folder on the daemon's machine: <path>`, exit 1,
+  a 400 over HTTP). The Project kept a repository no Run could use. A script that adds a path before
+  creating its folder must now create the folder first.
+- Settings > Projects: in a window about 1280 px wide, the list of Projects now goes above the
+  repositories, whose paths were cut to a few letters and whose "Repository" head ran under "Role".
+
 ## 2.146.3
 
 - After a restart of PDO (an Update, for instance), an agent still at work on a Runner is no longer

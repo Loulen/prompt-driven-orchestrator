@@ -59,7 +59,7 @@ fn route_from(pipeline: &PipelineDef, member: &str) -> String {
 
 /// `'Review' (id r7Kq)`: the name the canvas shows, then the id a command takes.
 /// The id alone when the node has no other name.
-fn named(pipeline: &PipelineDef, node_id: &str) -> String {
+pub(super) fn named(pipeline: &PipelineDef, node_id: &str) -> String {
     let node = pipeline.nodes.iter().find(|n| n.id == node_id);
     match node.map(|n| n.name.as_str()) {
         Some(name) if !name.is_empty() && name != node_id => format!("'{name}' (id {node_id})"),

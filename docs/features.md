@@ -80,7 +80,8 @@ out of laps waits for you. The canvas draws it in amber, from the frame of the l
 A loop that used all its laps on a verdict that leads nowhere makes the run wait for you: its Info tab
 and the loop on the canvas say so, and offer « Add laps… », « Continue to <exit> » and « Cancel run ».
 Laps can be given earlier too, from the loop's panel (its `↻` counter), or by raising `max_iter` in
-« Edit for this run ».
+« Edit for this run ». « Continue to » is refused when a node after the exit has already run without
+it: the notification names that node, and the ▶ of the exit still runs it.
 
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount

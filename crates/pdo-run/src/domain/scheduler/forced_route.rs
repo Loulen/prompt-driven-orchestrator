@@ -126,8 +126,10 @@ pub(super) fn launch_forced(
     if let Some(region) = collection_started_at(pipeline, source, target) {
         return handle_collection_entry(laps, region, Some(producer), &[]);
     }
-    let has_started = run_state.nodes.contains_key(target);
-    if !has_started && !held_by(laps, target, Some(source), &[]).is_empty() {
+    let has_started = ran_its_lap(laps, source, target);
+    let is_to_come = || a_new_lap_is_to_come(laps, source, target);
+    let is_held = || !held_by(laps, target, Some(source), &[]).is_empty();
+    if !has_started && (is_to_come() || is_held()) {
         return Vec::new();
     }
     if is_end(pipeline, target) {
@@ -140,6 +142,29 @@ pub(super) fn launch_forced(
         node_id: target.to_string(),
         iter: region.map_or(1, |region| lap_in_progress(pipeline, run_state, region)),
     }]
+}
+
+/// Has `target` run what a route forced from `source` asks of it? Not when both are
+/// in one loop, and `target` ended an earlier lap than the one in progress.
+pub(super) fn ran_its_lap(laps: Laps<'_>, source: &str, target: &str) -> bool {
+    let Some(node) = laps.run_state.nodes.get(target) else {
+        return false;
+    };
+    shared_region(laps.pipeline, source, target).is_none_or(|region| {
+        !node.status.is_settled_complete()
+            || node.iter >= lap_in_progress(laps.pipeline, laps.run_state, region)
+    })
+}
+
+/// Has `source` yet to end the lap in progress of the loop it shares with `target`,
+/// which ran an earlier one? The route it took then does not start that lap.
+fn a_new_lap_is_to_come(laps: Laps<'_>, source: &str, target: &str) -> bool {
+    let region = shared_region(laps.pipeline, source, target);
+    laps.run_state.nodes.contains_key(target)
+        && region.is_some_and(|region| {
+            let lap = lap_in_progress(laps.pipeline, laps.run_state, region);
+            !laps.settled_at(source, lap)
+        })
 }
 
 /// The end of the Run a route forced to `End` asks for, once nothing that leads
@@ -187,7 +212,7 @@ pub fn owed_by_forced_routes(
         .forced_routes
         .iter()
         .map(|(source, target)| (source.as_str(), target.as_str()))
-        .filter(|(_, target)| !run_state.nodes.contains_key(*target) && !is_end(pipeline, target))
+        .filter(|(source, target)| !ran_its_lap(laps, source, target) && !is_end(pipeline, target))
         .filter_map(|(source, target)| Some((target, source, taken_by(laps, source, target)?)))
         .collect();
     owed.sort_unstable();
@@ -215,6 +240,9 @@ fn takers(laps: Laps<'_>, source: &str, target: &str) -> Vec<String> {
     }
     let mut status = run_state.node_status(source).into_iter();
     if status.any(|status| status.is_settled_complete()) {
+        if a_new_lap_is_to_come(laps, source, target) {
+            return Vec::new();
+        }
         return vec![source.to_string()];
     }
     let Some(region) = bounded_region(laps.pipeline, source) else {

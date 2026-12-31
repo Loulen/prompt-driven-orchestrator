@@ -145,6 +145,7 @@ pub enum RunGesture {
     },
     /// Leave a node or a loop region through `--to`, past its conditions. `--to`
     /// still waits for the branches at work that lead to it, named in the answer.
+    /// Refused once a node `--to` leads to has run without it.
     ForceRoute {
         run_id: String,
         #[arg(long)]

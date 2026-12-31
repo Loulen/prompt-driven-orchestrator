@@ -49,6 +49,7 @@ mod retry_item;
 mod retry_race;
 mod retry_stops;
 mod route_past_a_stop;
+mod route_too_late;
 mod run_projects;
 mod run_summary;
 mod scheduler;

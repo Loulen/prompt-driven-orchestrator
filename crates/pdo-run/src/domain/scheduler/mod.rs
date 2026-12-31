@@ -85,6 +85,9 @@ mod regions;
 mod required_input;
 #[cfg(test)]
 mod required_input_tests;
+mod route_too_late;
+#[cfg(test)]
+mod route_too_late_tests;
 mod route_wait;
 mod untaken_branch;
 
@@ -112,6 +115,7 @@ pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
 use required_input::*;
+pub use route_too_late::{already_ran_after, too_late_reason};
 use route_wait::a_forced_route_goes_on;
 pub use route_wait::awaited_by_a_route;
 pub use untaken_branch::reopened_by_a_lap;

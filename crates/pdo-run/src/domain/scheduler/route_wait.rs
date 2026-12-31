@@ -22,7 +22,7 @@ pub fn awaited_by_a_route(
         return Vec::new();
     };
     let collection = collection_started_at(pipeline, source, target);
-    if run_state.nodes.contains_key(target)
+    if ran_its_lap(laps, source, target)
         || collection.is_some_and(|region| is_decided(laps, region, target))
         || run_state.delivers_nothing(source)
         || !arrives(laps, source, target)

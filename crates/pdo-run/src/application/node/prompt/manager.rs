@@ -174,7 +174,7 @@ curl -X POST {daemon_url}/runs/{run_id}/commands \
   -d '{{"kind":"force_route","from":"<node-id|region-id>","target":"<node-id>"}}'
 ```
 
-Both answer as `bump_region` does.
+Both answer as `bump_region` does. `force_route` is refused, `409 {{"error":"next_node_already_ran","message":"…","already_ran":["<node-id>"]}}`, when a node that `target` leads to already ran in the lap in progress, or is at work: it started without `target` and will not read it. Nothing was recorded, so do not re-issue it: tell the user, or run `target` with `start_node`.
 
 ### 5. kill_node
 

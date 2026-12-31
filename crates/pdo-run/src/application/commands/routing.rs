@@ -77,6 +77,12 @@ impl Held {
         &self.rearmed.run_state
     }
 
+    /// The command is refused: nothing written, the container as it was.
+    async fn give_up(self) {
+        drop(self.reset);
+        self.rearmed.settle().await;
+    }
+
     /// Write `command`, then the re-open of the Run if it needs one: the event
     /// of every command on the routing. `Err`: nothing written.
     pub(super) async fn issue(
@@ -156,6 +162,10 @@ pub(super) async fn force_route(
             )
                 .into_response();
         }
+        // Before the container of an ended Run comes up, which may take minutes.
+        if let Some(refused) = too_late(pipeline, &run_state, &target) {
+            return refused;
+        }
     } else {
         warn!("force_route: pipeline snapshot unreadable for run {run_id}; skipping endpoint validation");
     }
@@ -164,6 +174,14 @@ pub(super) async fn force_route(
         Ok(held) => held,
         Err(refused) => return *refused,
     };
+    // Asked again: a node may have started since.
+    let refused = snapshot
+        .as_ref()
+        .and_then(|pipeline| too_late(pipeline, held.run_state(), &target));
+    if let Some(refused) = refused {
+        held.give_up().await;
+        return refused;
+    }
     let before = Standing::of(held.run_state());
 
     let mut cmd_event = event::Event {
@@ -224,6 +242,24 @@ pub(super) async fn force_route(
         answer.insert("waits_for".into(), awaited.into());
     }
     (StatusCode::OK, Json(answer)).into_response()
+}
+
+/// The `409` of a route forced to `target` once a node it leads to already ran.
+fn too_late(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    target: &str,
+) -> Option<Response> {
+    let ran = scheduler::already_ran_after(pipeline, run_state, target);
+    if ran.is_empty() {
+        return None;
+    }
+    let body = serde_json::json!({
+        "error": "next_node_already_ran",
+        "message": scheduler::too_late_reason(pipeline, run_state, target, &ran),
+        "already_ran": ran,
+    });
+    Some((StatusCode::CONFLICT, Json(body)).into_response())
 }
 
 /// The nodes the target of the route forced from `from` waits for, on the Run as

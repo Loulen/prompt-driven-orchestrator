@@ -18,6 +18,8 @@ use super::guards::Loaded;
 pub(super) struct Worktree {
     pub(super) working_dir: PathBuf,
     pub(super) has_sub_worktree: bool,
+    /// A Run sans dépôt: `working_dir` is its `work/`.
+    pub(super) no_repo: bool,
     /// What this spawn created, reaped should it abort (#279). `None` on a reuse.
     pub(super) orphan_to_reap: Option<(PathBuf, String)>,
     pub(super) spawn_base_sha: Option<String>,
@@ -195,6 +197,7 @@ pub(super) async fn prepare(
 
     Ok(Worktree {
         working_dir,
+        no_repo,
         has_sub_worktree,
         orphan_to_reap,
         spawn_base_sha,

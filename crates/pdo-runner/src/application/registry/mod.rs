@@ -9,6 +9,7 @@
 //! business. A Run assigned nowhere (no provider, an old journal) is on the
 //! embedded Runner.
 
+mod assign;
 mod capacity;
 mod disk;
 mod drain;
@@ -25,11 +26,10 @@ mod routing_workspaces;
 mod sessions;
 
 pub use drain::{DrainLifted, DRAIN_WALK_PAUSE};
-use placed::refuses_sandboxed;
 pub use placed::{runner_name, Affectation, Placed};
 pub use ports::{PortConnection, PortRefused};
 pub use provided::{
-    refused_by_runner, Declaration, ProvidedRunner, RunnerConnector, RunnerRefusedRun,
+    refused_by_runner, CannotHost, Declaration, ProvidedRunner, RunnerConnector, RunnerRefusedRun,
 };
 pub use reach::HeldRun;
 pub use sessions::run_of_session;
@@ -38,7 +38,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use pdo_extension_api::{Assignment, AssignmentRequest, RunnerId, RunnerProvider};
+use pdo_extension_api::{RunnerId, RunnerProvider};
 use pdo_session::application::ports::Tmux;
 use tracing::warn;
 
@@ -67,6 +67,9 @@ pub struct RunnerRegistry {
     reaching: Mutex<std::collections::HashSet<RunnerId>>,
     /// The Runs ended on a provided Runner, told it (ADR-0136).
     entrusting: end_of_run::Entrusting,
+    /// The Runners too old for a Run without a repository, and the Runs that
+    /// wait for want of another one.
+    unfit: assign::Unfit,
 }
 
 impl RunnerRegistry {
@@ -93,6 +96,7 @@ impl RunnerRegistry {
             drain_lifted: Mutex::default(),
             reaching: Mutex::default(),
             entrusting: Default::default(),
+            unfit: Default::default(),
         })
     }
 
@@ -104,81 +108,6 @@ impl RunnerRegistry {
     /// The embedded Runner.
     pub fn embedded(&self) -> &Arc<dyn Runner> {
         &self.embedded
-    }
-
-    /// Ask the provider where the Run of `request` runs, and remember it.
-    /// A sandboxed Run, a Run of a repository a provided Runner cannot host,
-    /// a provider that panics: the embedded Runner, with a warning, unless it
-    /// takes no Run. A Run that waits or is refused is remembered nowhere.
-    pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Placed {
-        let (Some(provider), Some(_)) = (&self.provider, &self.connector) else {
-            return Placed::embedded();
-        };
-        let answer = self.answer_of(provider.as_ref(), request);
-        // A Runner the provider named but the core does not keep: the
-        // provider is told at once, as for an Affectation forgotten later.
-        let overruled = |id: &RunnerId| self.tell_forgotten(&request.run_id, id);
-        let runner = match answer {
-            Assignment::Embedded => None,
-            other if request.sandboxed && !refuses_sandboxed(&other) => {
-                warn!(
-                    "run {}: a sandboxed Run stays on the embedded Runner, not where the \
-                     provider answers",
-                    request.run_id
-                );
-                if let Assignment::Runner(id) = &other {
-                    overruled(id);
-                }
-                None
-            }
-            Assignment::Wait => {
-                self.record(&request.run_id, None);
-                return Placed::Waits(None);
-            }
-            Assignment::Refused(refusal) => {
-                self.record(&request.run_id, None);
-                return Placed::Refused(refusal);
-            }
-            Assignment::Runner(id) if self.still_draining(&id) => {
-                self.overrule_for_drain(&request.run_id, &id);
-                let name = self.name_of(&id);
-                overruled(&id);
-                self.record(&request.run_id, None);
-                return Placed::Waits(Some(format!(
-                    "the Runner {name} it was given to drains: it waits for another one"
-                )));
-            }
-            Assignment::Runner(id) => {
-                let provided = self.fresh(&id);
-                match provided.as_ref().map(|p| p.can_host(repo)) {
-                    Some(Ok(())) => {
-                        if let Some(p) = &provided {
-                            p.adopt(&request.run_id, RunOwner::of(request));
-                        }
-                        Some(id)
-                    }
-                    Some(Err(why)) => {
-                        warn!(
-                            "run {}: Runner `{id}` cannot host it ({why})",
-                            request.run_id
-                        );
-                        overruled(&id);
-                        if let Some(refused) = self.refused_unhosted(&id, &why) {
-                            self.record(&request.run_id, None);
-                            return refused;
-                        }
-                        None
-                    }
-                    None => {
-                        overruled(&id);
-                        None
-                    }
-                }
-            }
-        };
-        self.record(&request.run_id, runner.clone());
-        let name = runner.as_ref().map(|id| self.name_of(id));
-        Placed::On(Affectation { runner, name })
     }
 
     /// How people read `runner`: the name its provider gives it, its id

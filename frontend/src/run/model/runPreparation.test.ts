@@ -5,6 +5,7 @@ import {
   preparationFailureLine,
   preparationFailureTitle,
   preparationLine,
+  preparationText,
   preparationTitle,
   repoLabel,
 } from "./runPreparation";
@@ -32,6 +33,14 @@ describe("the words of a Run en préparation", () => {
     );
   });
 
+  it("never says a Run without a repository is cloned: its Runner makes its folder", () => {
+    const folder = { ...cloning, no_repo: true };
+    expect(preparationLine(folder)).toBe("Preparing on box-1 · making its folder…");
+    expect(preparationTitle(folder, null)).toBe("Preparing on box-1 · making its folder…");
+    expect(preparationText(folder)).toContain("when its folder is ready");
+    expect(preparationText(cloning)).toContain("when the repository is ready");
+  });
+
   it("reads the last segment of a path or a URL as the repository", () => {
     expect(repoLabel("https://git.example.com/acme/api.git")).toBe("api");
     expect(repoLabel("C:\\src\\api")).toBe("api");
@@ -45,6 +54,7 @@ describe("the words of an Échec de préparation", () => {
   it("titles the phase that failed and its Runner", () => {
     expect(preparationFailureTitle(failure)).toBe("Clone failed on box-1");
     expect(preparationFailureTitle({ ...failure, phase: "provisioning" })).toBe("Provisioning failed on box-1");
+    expect(preparationFailureTitle({ ...failure, no_repo: true })).toBe("Preparation failed on box-1");
   });
 
   it("says the cause, then the remedy when there is one", () => {
@@ -57,6 +67,9 @@ describe("the words of an Échec de préparation", () => {
   it("says on a Failed row which step failed and why", () => {
     const failure = { runner: "8f1c", runner_name: "box-1", phase: "cloning" as const, cause: "no token for git.example.com" };
     expect(preparationFailureLine(failure)).toBe("failed · clone failed: no token for git.example.com");
+    expect(preparationFailureLine({ ...failure, no_repo: true, cause: "disk full" })).toBe(
+      "failed · preparation failed: disk full",
+    );
     expect(preparationFailureLine({ ...failure, phase: "provisioning", cause: "disk full" })).toBe(
       "failed · provisioning failed: disk full",
     );

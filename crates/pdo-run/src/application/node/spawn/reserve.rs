@@ -208,6 +208,7 @@ pub(super) async fn reserve(
             // ever builds a preamble for a node that spawns a session, so the
             // two are exhaustive and mutually exclusive.
             shared_worktree_dir: (!has_sub_worktree).then_some(working_dir.as_path()),
+            no_repo: wt.no_repo,
             input_images,
             input_files,
             start_prompt_present,

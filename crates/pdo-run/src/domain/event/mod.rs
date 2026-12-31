@@ -211,7 +211,8 @@ pub enum EventKind {
     /// (CORE-441): its creation answered without waiting for the clone.
     /// Appended right after its `RunStarted`, and again at each phase.
     /// Payload: `runner` (the provider's id), `runner_name` (how people read
-    /// it), `phase` (`cloning`, `provisioning`). Projects
+    /// it), `phase` (`cloning`, `provisioning`), `no_repo` (`true` for a Run
+    /// without a repository, absent otherwise). Projects
     /// `RunStatus::Preparing` and `RunState::preparation`; the next
     /// `RunAssigned` (the Runner holds its workspace) projects `Running`, a
     /// `RunFailed` the cause of the clone. Inert on any other status. Wire
@@ -241,7 +242,9 @@ pub enum EventKind {
     /// `"run_resume_refused"`.
     RunResumeRefused,
     /// The sessions of a Run set aside are back: the Reprise is done.
-    /// Payload: `runner`, `runner_name`, `from_name`, `took_ms`, `nodes`.
+    /// Payload: `runner`, `runner_name`, `from_name`, `took_ms`, `nodes`,
+    /// `folder_empty` (a Run without a repository, whose folder did not
+    /// follow; absent otherwise).
     /// Clears `set_aside`, projects `last_resume`. Wire form:
     /// `"run_resume_done"`.
     RunResumeDone,

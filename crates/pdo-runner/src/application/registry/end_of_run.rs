@@ -71,12 +71,14 @@ impl RunnerRegistry {
     }
 
     /// `run_id` left `runner` (archived, forgotten): it is not ended any
-    /// more, it is nowhere; its Runner is told.
+    /// more, it is nowhere; its Runner is told, and so is the one it was set
+    /// aside from before, which may still hold its folder.
     pub(super) fn run_gone(&self, run_id: &str, runner: Option<&RunnerId>) {
         self.ended_runs().remove(run_id);
         let left = self.aside_runs().remove(run_id);
-        if let Some(runner) = runner.cloned().or(left) {
-            self.entrust(&runner);
+        let left = left.filter(|left| Some(left) != runner);
+        for told in runner.into_iter().chain(left.as_ref()) {
+            self.entrust(told);
         }
     }
 

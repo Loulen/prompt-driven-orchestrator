@@ -340,7 +340,7 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
                 .map(|r| r.workspace_root)
                 .unwrap_or_else(|_| side.options.root.join(&run_id));
             // The clone's run dir, where its pane snapshot goes.
-            let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&root, &run_id);
+            let run_dir = crate::domain::placement::run_dir_at(&root, &run_id);
             // What the harness writes in stopping goes as a last delta (CORE-581).
             let proc_root = std::path::Path::new(crate::adapters::processes::PROC);
             Reply::ok(side.transcripts.around_reap(

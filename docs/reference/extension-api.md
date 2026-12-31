@@ -1408,6 +1408,14 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     relaunch after its Runner was lost. A sandboxed Run stays embedded whatever the answer, but a
     refusal that says it holds for it (`sandboxed_too`, below); a Run whose repository has no
     `origin` to push its branch to, whatever the answer; a panic is `Embedded`.
+    `without_repository` (contract 1.11) says that the Run has no repository: any Runner whose
+    `pdo` speaks the revision 12 of the runner contract makes it an empty folder. `unfit`
+    (contract 1.11, `[UnfitRunner { runner, why }]`, empty at first) names the Runners the core
+    found unable to carry this Run, such as one of an older `pdo` for a Run without a repository:
+    named by your answer, the core tells you to `forget` the Run and asks again with that Runner
+    in the list. Name another one or answer `Wait`: the Run then says `why` it waits, unless
+    `wait_reason` gives a reason. Name one of them again and the Run runs on the embedded Runner,
+    or is refused with `not_hosted` when that one takes no Run.
     `embedded_excluded` (contract 1.8) says that the embedded Runner does not take this Run
     ([Imposing the Sandbox](#imposing-the-sandbox-contract-18)): name one of your Runners or
     answer `Wait`; an `Embedded` answer has it wait too.
@@ -1447,8 +1455,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     Sandbox now, the embedded one included ([below](#giving-no-sandbox-contract-19)).
   - `embedded_takes_runs() -> bool` (contract 1.9; default: `true`): `false`, and the core no
     longer keeps a Run on the embedded Runner by itself. A Run whose repository the Runner you
-    named cannot host (no `origin` remote), and a Run without a repository, are refused with
-    the code `not_hosted` and their reason. `Assignment::Embedded` still sends a Run there.
+    named cannot host (no `origin` remote), or a Run without a repository of which you name an
+    `unfit` Runner again, is refused with the code `not_hosted` and its reason. `Assignment::Embedded` still sends a Run there.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` and
@@ -1535,12 +1543,13 @@ What a Run on a provided Runner does differently:
   the daemon, a relaunch or the Reprise of a Run set aside.
 - **It is prepared after its creation.** Its creation answers as soon as `assign` named the
   Runner: the Run is **preparing** (status `preparing`, `run_preparing` event, `preparation:
-  {runner, runner_name, phase}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase `cloning`
-  then `provisioning`) while its branch is pushed and the Runner clones and provisions it; nothing
+  {runner, runner_name, phase, no_repo?}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase
+  `cloning` then `provisioning`; with `no_repo`, a Run without a repository, `cloning` only makes its
+  folder) while its branch is pushed and the Runner clones and provisions it; nothing
   of it starts meanwhile. Then `run_assigned` makes it `running` and its first nodes start. A clone
   that fails fails the Run (`run_failed` with the cause) and the provider is told to `forget` it;
-  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, cause, remedy?,
-  code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
+  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, no_repo?, cause,
+  remedy?, code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
   the Run's failure banner shows and hands to the `run/failure` actions;
   stopping it ends it `halted` and the Runner frees its place; a restart of the daemon resumes the
   preparation on the same Runner. `pdo run create --wait-prepared` waits for the end of it.
@@ -1846,6 +1855,11 @@ the daemon reads it back as it was.
   the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
   longer set aside. `Embedded` or `Refused` refuses the Reprise:
   the Run stays set aside, `set_aside.refusal` says why.
+- **A Run without a repository** (contract 1.11) has no Point de reprise of its folder: back on
+  the Runner it left, it finds its files there; on another one, an empty folder. Its conversation,
+  its inputs, its outputs and its live artifacts follow in both cases. Its agents are told at
+  their launch to write what matters in their live artifacts, and in the first message of the
+  Reprise that the folder is empty.
 
 ### A Runner drained (ADR-0133)
 

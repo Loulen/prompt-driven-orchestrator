@@ -11,12 +11,13 @@ use tracing::warn;
 use crate::application::affectation::{record_assignment_with, Assigned};
 use crate::application::events::{append_event, load_events};
 use crate::application::node::late_launch::moved_on;
-use crate::application::paths::effective_repo_root;
+use crate::application::node::launch::node_run_isolation;
+use crate::application::paths::{effective_repo_root, node_working_dir, run_dir};
 use crate::domain::attempt::current_key;
 use crate::domain::declared_wait::declared_again;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
-use crate::domain::set_aside::{cut_message, resumed_message};
+use crate::domain::set_aside::{cut_message, folders_now, resumed_message, FolderThere};
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -48,16 +49,17 @@ impl Runs {
                 )
             })
             .collect();
-        let (run, root) = (run_id.to_string(), repo.clone());
-        tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("the Runner `{name}` could not take the Run: {e:#}"))?;
         let previous = state
             .affectation
             .set_aside
             .as_ref()
             .and_then(|a| a.runner.clone());
+        let back = previous.as_deref() == Some(runner.as_str());
+        let (run, root) = (run_id.to_string(), repo.clone());
+        tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries, back))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("the Runner `{name}` could not take the Run: {e:#}"))?;
         let assigned = Assigned {
             runner: Some(runner.clone()),
             name: Some(name),
@@ -66,6 +68,41 @@ impl Runs {
         let provenance = serde_json::json!({ "resumed_from": previous });
         record_assignment_with(self, run_id, &assigned, provenance).await;
         Ok(())
+    }
+
+    /// What the Run finds of its files on the Runner it resumes on, `back`
+    /// when it is the one it left: a Run sans dépôt that went elsewhere, or
+    /// whose Runner kept nothing, starts from an empty folder.
+    pub(crate) fn folder_on(&self, state: &RunState, back: bool) -> FolderThere {
+        let prepared = self.runners().prepared(&state.run_id);
+        let kept = prepared.map_or(back, |prepared| prepared.kept_folder);
+        if state.place.no_repo && !kept {
+            FolderThere::Empty
+        } else {
+            FolderThere::AsLeft
+        }
+    }
+
+    /// Where the agent of `node_id` iteration `iter`, resumed on the Runner
+    /// the Run is on now, finds its paths, told as that Runner sees them.
+    pub(crate) fn folders_there(
+        &self,
+        events: &[Event],
+        state: &RunState,
+        node_id: &str,
+        iter: i64,
+    ) -> String {
+        let run_id = state.run_id.as_str();
+        let there = |path: PathBuf| {
+            self.runner()
+                .prompt_as_sent(run_id, &path.to_string_lossy())
+        };
+        let isolated = node_run_isolation(events, state, node_id, iter);
+        folders_now(
+            run_id,
+            &there(node_working_dir(self, state, node_id, iter, isolated)),
+            &there(run_dir(self, state)),
+        )
     }
 
     /// Resume the session of the node set aside on the Runner `to`: its
@@ -79,8 +116,7 @@ impl Runs {
         state: &RunState,
         node_id: &str,
         iter: i64,
-        from: Option<&str>,
-        to: &str,
+        (from, to, folder): (Option<&str>, &str, FolderThere),
         cut: bool,
     ) -> bool {
         let run_id = state.run_id.as_str();
@@ -100,9 +136,11 @@ impl Runs {
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
             Err(why) => Some(why),
             Ok(()) => {
+                let folders = self.folders_there(&events, &fresh, node_id, iter);
+                let there = (folder, folders.as_str());
                 let message = match cut {
-                    true => cut_message(from, to),
-                    false => resumed_message(from, to, news.as_deref(), answer.as_deref()),
+                    true => cut_message(from, to, there),
+                    false => resumed_message(from, to, there, news.as_deref(), answer.as_deref()),
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);

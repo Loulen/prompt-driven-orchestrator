@@ -24,4 +24,9 @@ took_ms?: number,
 /**
  * The nodes it resumed.
  */
-nodes?: Array<string>, };
+nodes?: Array<string>, 
+/**
+ * Its folder is empty where it resumed: a Run without a repository
+ * whose files stayed on the Runner it left.
+ */
+folder_empty?: boolean, };

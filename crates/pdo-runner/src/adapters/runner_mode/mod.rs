@@ -29,6 +29,7 @@ mod link;
 mod live;
 mod liveness;
 mod no_profiles;
+mod no_repository;
 mod options;
 mod ports;
 mod prepare;
@@ -67,10 +68,10 @@ pub use options::RunnerModeOptions;
 #[derive(Debug, Clone)]
 pub(crate) struct ClonedRun {
     /// Where it is cloned: the Runner's counterpart of the daemon's
-    /// repository.
+    /// repository; the Run's own run dir without a repository.
     pub workspace_root: PathBuf,
-    /// Where its branch is pushed.
-    pub url: String,
+    /// Where its branch is pushed; `None` without a repository.
+    pub url: Option<String>,
     pub git_env: Vec<(String, String)>,
 }
 

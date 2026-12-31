@@ -18,7 +18,7 @@ queue_rank?: number,
 waiting?: WaitReason, 
 /**
  * The Run is prepared on a provided Runner (CORE-441): which, and its
- * phase. Its first node starts once that Runner has cloned it. Absent
+ * phase. Its first node starts once that Runner holds its workspace. Absent
  * for any other Run.
  */
 preparation?: RunPreparation, };

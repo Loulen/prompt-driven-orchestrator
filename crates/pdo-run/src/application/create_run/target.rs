@@ -62,14 +62,12 @@ pub(super) fn run_dir(
     assigned: &crate::application::affectation::Assigned,
     run_id: &str,
 ) -> Result<PathBuf, Refusal> {
-    // A Run on a provided Runner keeps its folder in its repository: the
-    // daemon's mirror of the Runner's workspace lives there (CORE-388). So
-    // does a Run that waits for one (API 0.46).
-    if let (Some(target), true) = (target, assigned.runner.is_some() || assigned.waits) {
-        return Ok(pdo_workspace::domain::worktree_layout::default_run_dir(
-            &target.run_repo_root,
-            run_id,
-        ));
+    // A Run on a provided Runner keeps its folder in its repository, or under
+    // the home without one: the daemon's mirror of the Runner's workspace
+    // lives there (CORE-388). So does a Run that waits for one (API 0.46).
+    if !assigned.is_embedded() {
+        let root = mirrored_root(state, target, run_id);
+        return Ok(pdo_runner::domain::placement::run_dir_at(&root, run_id));
     }
     let home = Some(state.runner().host_home()).filter(|home| !home.as_os_str().is_empty());
     let stored = defaults.runs_root.as_deref();
@@ -91,6 +89,21 @@ pub(super) fn run_dir(
             }),
         )
     })
+}
+
+/// The root of a new Run on the daemon if a provided Runner takes it: its
+/// repository, or, for a Run sans dépôt, its run dir under the home's
+/// `.pdo/runs/` (the daemon's storage root when it has no home).
+pub(super) fn mirrored_root(state: &Runs, target: Option<&Target>, run_id: &str) -> PathBuf {
+    if let Some(target) = target {
+        return target.run_repo_root.clone();
+    }
+    let home = state.runner().host_home();
+    let storage = match home.as_os_str().is_empty() {
+        true => &state.repo_root,
+        false => &home,
+    };
+    pdo_workspace::domain::worktree_layout::default_run_dir(storage, run_id)
 }
 
 /// The repositories of a new Run, resolved.

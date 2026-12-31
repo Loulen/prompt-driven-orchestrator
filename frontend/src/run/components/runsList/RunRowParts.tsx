@@ -17,7 +17,7 @@ import type { ChildCounts } from "../../model/orchestration";
 import { useRunCost } from "../../store/runCosts";
 import { waitingLine } from "../../model/runStatus";
 import { preparationFailureLine, preparationLine } from "../../model/runPreparation";
-import { SET_ASIDE_TIP, setAsideListLine } from "../../model/setAside";
+import { setAsideListLine, setAsideTip } from "../../model/setAside";
 import { incompleteRowLine } from "../../model/archiveIncomplete";
 
 /**
@@ -126,7 +126,7 @@ export function SetAsideMark({ run }: { run: RunListEntry }) {
   const phase = run.set_aside?.phase;
   if (phase !== "set_aside" && phase !== "waiting") return null;
   return (
-    <span className="lp-mark" title={SET_ASIDE_TIP} aria-label="Set aside" role="img" data-testid="run-set-aside-mark">
+    <span className="lp-mark" title={setAsideTip(run.set_aside)} aria-label="Set aside" role="img" data-testid="run-set-aside-mark">
       <Moon size={11} strokeWidth={1.75} aria-hidden />
     </span>
   );

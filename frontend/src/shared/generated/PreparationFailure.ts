@@ -19,6 +19,10 @@ runner_name: string,
  */
 phase: PreparationPhase, 
 /**
+ * The Run has no repository: its Runner cloned nothing.
+ */
+no_repo?: boolean, 
+/**
  * What went wrong, without what to do about it.
  */
 cause: string, 

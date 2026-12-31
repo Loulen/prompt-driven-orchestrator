@@ -99,6 +99,7 @@ fn set_aside(state: &mut RunState, event: &Event) {
         runner: text(event, "runner"),
         runner_name: text(event, "runner_name"),
         phase: SetAsidePhase::SetAside,
+        no_repo: state.place.no_repo,
         resume_asked_at: None,
         resuming_on: None,
         answers: Vec::<KeptAnswer>::new(),
@@ -136,6 +137,12 @@ fn resume_done(state: &mut RunState, event: &Event) {
             .and_then(|p| p.get("took_ms"))
             .and_then(|v| v.as_u64()),
         nodes,
+        folder_empty: event
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("folder_empty"))
+            .and_then(|v| v.as_bool())
+            == Some(true),
     }));
 }
 

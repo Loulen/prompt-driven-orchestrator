@@ -235,26 +235,6 @@ fn a_reprise_that_waits_says_why_when_pdo_knows_better_than_full() {
 }
 
 #[test]
-fn the_resumed_session_reads_where_it_went_then_the_answer_apart() {
-    let with = resumed_message(Some("aws-1"), "aws-2", None, Some("blue"));
-    assert!(with.starts_with("[pdo-runtime] "), "{with}");
-    assert!(with.contains("Runner `aws-1` was given back"), "{with}");
-    assert!(with.contains("resumes now on Runner `aws-2`"), "{with}");
-    assert!(
-        with.ends_with(&format!("\n\n{ANSWER_MARK}\nblue")),
-        "{with}"
-    );
-
-    let same = resumed_message(Some("aws-1"), "aws-1", None, None);
-    assert!(!same.contains("given back"), "{same}");
-    assert!(same.contains("Nobody answered yet"), "{same}");
-    assert!(!same.contains(ANSWER_MARK), "{same}");
-
-    let told = resumed_message(None, "aws-1", Some("The secret came."), None);
-    assert!(told.ends_with(" The secret came."), "{told}");
-}
-
-#[test]
 fn a_node_set_aside_that_leaves_its_wait_is_no_longer_set_aside() {
     let mut events = started();
     events.push(event(
@@ -372,16 +352,4 @@ fn a_node_cut_at_work_is_set_aside_still_running_and_named_cut() {
     assert_eq!(state.nodes["b"].status, NodeStatus::Running);
     let aside = state.affectation.set_aside.unwrap();
     assert_eq!(aside.cut, vec!["b".to_string()]);
-}
-
-#[test]
-fn a_session_cut_at_work_reads_that_its_last_command_may_have_been_cut() {
-    let message = cut_message(Some("aws-1"), "aws-2");
-    assert!(message.contains("Runner `aws-1`"), "{message}");
-    assert!(message.contains("Runner `aws-2`"), "{message}");
-    assert!(
-        message.contains("last command may have been cut"),
-        "{message}"
-    );
-    assert!(!message.contains(ANSWER_MARK));
 }

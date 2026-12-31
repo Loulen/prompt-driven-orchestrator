@@ -11,7 +11,7 @@ use crate::domain::state::RunStatus;
 
 /// Why a `purge_caches` command is refused, `None` when it may purge. A
 /// `running` Run is building: its caches are its own. A Run en préparation
-/// (CORE-441) is being cloned on its Runner. An `archived` Run has no
+/// (CORE-441) is still getting its workspace on its Runner. An `archived` Run has no
 /// worktree left. Every other status (`awaiting_user`, `paused`, a terminal
 /// one) may purge, as the ticket asks: a Run that waits on its user or is
 /// paused is taken as idle, though a Node already launched may still finish
@@ -19,7 +19,7 @@ use crate::domain::state::RunStatus;
 pub fn purge_refusal(status: &RunStatus) -> Option<&'static str> {
     match status {
         RunStatus::Running => Some("run is running: its build caches are in use"),
-        RunStatus::Preparing => Some("run is being prepared: its Runner is cloning it"),
+        RunStatus::Preparing => Some("run is being prepared: its Runner is getting its workspace"),
         RunStatus::Archived => Some("run is archived: its worktrees are gone"),
         _ => None,
     }

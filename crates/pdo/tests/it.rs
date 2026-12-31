@@ -289,6 +289,16 @@ mod provided_runner_drain;
 #[path = "provided_runner_queue.rs"]
 mod provided_runner_queue;
 
+// A Run without a repository on a provided Runner: assigned, waiting, refused,
+// set aside and resumed like the others.
+#[path = "provided_runner_no_repository.rs"]
+mod provided_runner_no_repository;
+
+// The places of the embedded Runner, as the provider counts them: a Run
+// without a repository takes one and waits for one like any other.
+#[path = "embedded_runner_places.rs"]
+mod embedded_runner_places;
+
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 

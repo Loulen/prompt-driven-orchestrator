@@ -676,7 +676,7 @@ async fn while_the_embedded_runner_takes_no_run_none_falls_back_there() {
     assert!(reason.contains("has no `origin` remote"), "{body}");
     assert_eq!(f.control.runners.forgotten().len(), 1, "its place is freed");
 
-    // Without a repository, only the embedded Runner would run it.
+    // Without a repository, it needs none: the provided Runner runs it.
     let client = reqwest::Client::new();
     let project: Value = client
         .post(format!("{}/projects", f.daemon.url()))
@@ -700,7 +700,8 @@ async fn while_the_embedded_runner_takes_no_run_none_falls_back_there() {
         .unwrap();
     let status = resp.status().as_u16();
     let body: Value = resp.json().await.unwrap();
-    assert_eq!(status, 409, "{body}");
-    assert_eq!(body["refusal"]["code"], "not_hosted", "{body}");
-    assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
+    assert_eq!(status, 201, "{body}");
+    let run = until_done(&f.daemon, body["run_id"].as_str().unwrap()).await;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
 }

@@ -62,12 +62,13 @@ impl Workspaces for RemoteRunner {
                 .request(
                     RunnerRequest::PrepareRun(PrepareRun {
                         run_id: run_id.clone(),
-                        clone_url: url.clone(),
+                        clone_url: Some(url.clone()),
                         branch: branch.to_string(),
                         fork_sha: self.wiring.local.rev_parse(worktree_dir, "HEAD"),
                         git_env: clone.env.clone().into_iter().collect(),
                         identity: Default::default(),
                         reset_to: None,
+                        keep_folder: false,
                     }),
                     self.wiring.timeouts.long,
                 )
@@ -307,8 +308,7 @@ impl Workspaces for RemoteRunner {
         let run = run_of_path(worktree)
             .ok_or_else(|| anyhow!("{} is not a path of a Run", worktree.display()))?;
         let p = self.placement(&run)?;
-        let run_worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&p.daemon_root, &run);
+        let run_worktree = crate::domain::placement::run_tree_at(&p.daemon_root, &run);
         let value = self.request(
             RunnerRequest::ProvisionNodeWorktree {
                 repo: p.to_runner(&run_worktree),

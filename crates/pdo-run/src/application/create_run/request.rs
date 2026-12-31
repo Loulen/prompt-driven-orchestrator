@@ -254,7 +254,7 @@ pub struct CreateRunResponse {
     #[ts(optional)]
     pub waiting: Option<pdo_extension_api::WaitReason>,
     /// The Run is prepared on a provided Runner (CORE-441): which, and its
-    /// phase. Its first node starts once that Runner has cloned it. Absent
+    /// phase. Its first node starts once that Runner holds its workspace. Absent
     /// for any other Run.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

@@ -11,7 +11,7 @@ use super::RunnerSide;
 use crate::adapters::disk::{probe_filesystem, purge_build_caches, walk_footprint};
 use crate::domain::contract::{carries_disk, PurgeReport, RunnerEvent};
 use crate::domain::disk::{DiskReport, FilesystemUsage, RunDisk};
-use crate::domain::placement::plain_id;
+use crate::domain::placement::{plain_id, without_repository};
 
 /// The last measurement of the footprints of the Runner's clones.
 #[derive(Debug, Clone, Default)]
@@ -24,7 +24,13 @@ impl RunnerSide {
     /// Where `run_id` is cloned: as the daemon prepared it, or under the
     /// root (a Runner restarted since keeps its clones there).
     pub(super) fn clone_of(&self, run_id: &str) -> Option<PathBuf> {
-        if let Ok(run) = self.run(run_id) {
+        // The folder of a Run without a repository is in the workspace its
+        // name gives it, as a clone's run dir is.
+        if let Some(run) = self
+            .run(run_id)
+            .ok()
+            .filter(|run| !without_repository(&run.workspace_root, run_id))
+        {
             return Some(run.workspace_root);
         }
         plain_id(run_id).then(|| self.options.root.join(run_id))

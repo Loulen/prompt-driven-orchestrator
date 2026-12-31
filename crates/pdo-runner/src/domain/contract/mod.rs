@@ -103,7 +103,13 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   ([`private_dir::RUN_PRIVATE_DIR`]), and removes it with the Run. The
 ///   Secrets confiés it holds ([`RunnerRequest::Secrets`]), erased once the
 ///   Run ended.
-pub const PROTOCOL_REVISION: u32 = 11;
+/// - 12: a Run without a repository: a [`PrepareRun`] without `clone_url`,
+///   answered with the Run's own folder.
+pub const PROTOCOL_REVISION: u32 = 12;
+
+/// The revision from which a Runner prepares a Run without a repository
+/// ([`PrepareRun::clone_url`]): an older one is never given such a Run.
+pub const NO_REPOSITORY_REVISION: u32 = 12;
 
 /// The revision from which a Runner opens port streams ([`PortOpen`]): a
 /// mount de port of a Run on an older Runner is a 502 that says so.

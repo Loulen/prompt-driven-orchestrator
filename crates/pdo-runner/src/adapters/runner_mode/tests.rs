@@ -153,15 +153,17 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
     let pushed = git(&repo, &["rev-parse", &branch]);
     let prepare = crate::domain::contract::PrepareRun {
         run_id: run.into(),
-        clone_url: bare.to_string_lossy().to_string(),
+        clone_url: None,
         branch: branch.clone(),
         fork_sha: Some(pushed.clone()),
         git_env: vec![],
         identity: Default::default(),
         reset_to: None,
+        keep_folder: false,
     };
     let references = super::reference::ReferenceStore::new(&root, ReferenceRepos::DEFAULT);
-    let (workspace, _) = super::clone::clone_run(&root, &references, &prepare).unwrap();
+    let (workspace, _) =
+        super::clone::clone_run(&root, &references, &prepare, &bare.to_string_lossy()).unwrap();
     let worktree = pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&workspace, run);
     assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), pushed);
 
@@ -180,7 +182,7 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
         reset_to: Some(pushed.clone()),
         ..prepare
     };
-    super::clone::clone_run(&root, &references, &relaunch).unwrap();
+    super::clone::clone_run(&root, &references, &relaunch, &bare.to_string_lossy()).unwrap();
     assert_eq!(
         git(&worktree, &["rev-parse", "HEAD"]),
         pushed,
@@ -217,15 +219,18 @@ fn a_clone_that_fails_leaves_no_directory_behind() {
     // The clone works; the Run's branch is not on the remote.
     let prepare = crate::domain::contract::PrepareRun {
         run_id: run.into(),
-        clone_url: bare.to_string_lossy().to_string(),
+        clone_url: None,
         branch: format!("pdo/run-{run}"),
         fork_sha: None,
         git_env: vec![],
         identity: Default::default(),
         reset_to: None,
+        keep_folder: false,
     };
     let references = super::reference::ReferenceStore::new(&root, ReferenceRepos::DEFAULT);
-    assert!(super::clone::clone_run(&root, &references, &prepare).is_err());
+    assert!(
+        super::clone::clone_run(&root, &references, &prepare, &bare.to_string_lossy()).is_err()
+    );
     assert!(
         !root.join(run).exists(),
         "the failed clone is removed from the Runner's disk"

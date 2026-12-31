@@ -10,6 +10,7 @@ import {
   setAsideCanvasLine,
   setAsideListLine,
   setAsideThread,
+  setAsideTip,
 } from "./setAside";
 
 const SINCE = "2026-12-08T16:42:00Z";
@@ -142,6 +143,27 @@ describe("PDO's lines in a set-aside node's Conversation", () => {
   it("says a refused Reprise", () => {
     expect(setAsideThread(aside({ refusal: "no Runner carries it" }), "grill", 1).phase).toBe(
       "resume refused: no Runner carries it",
+    );
+  });
+
+  it("promises the files of a Run without a repository only on the Runner it left", () => {
+    expect(setAsideTip(aside())).toContain("resumes it, with its conversation and its files.");
+    const tip = setAsideTip(aside({ no_repo: true }));
+    expect(tip).toContain("with its conversation; without a repository, its files come back only on aws-1.");
+    expect(setAsideCanvasLine(aside({ no_repo: true }), 1)?.title).toBe(tip);
+
+    const back = aside({ no_repo: true, phase: "resuming", resuming_on: "aws-1" });
+    expect(setAsideBanner(back).text).toContain("its conversation and its files come back");
+    const elsewhere = { ...back, resuming_on: "aws-2" };
+    expect(setAsideBanner(elsewhere).text).toBe(
+      "its conversation comes back, its folder is empty there · about 20 s · your answer goes in once it is back",
+    );
+    expect(setAsideCanvasLine(elsewhere, 1)?.title).toBe(
+      "Its conversation comes back, its folder is empty there, in about 20 s.",
+    );
+    const last = { at: SINCE, runner_name: "aws-2", from_name: "aws-1", folder_empty: true };
+    expect(resumedLine(last, "grill")).toBe(
+      `resumed on aws-2 at ${AT} (was on aws-1) · its conversation came back, its folder is empty`,
     );
   });
 

@@ -13,7 +13,7 @@
 //! runs on again, and the sessions of earlier Tentatives are stopped
 //! ([`reconnect`], CORE-502).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pdo_extension_api::{AssignmentRefusal, AssignmentRequest, RunnerId};
@@ -76,9 +76,9 @@ impl Assigned {
 /// The new Run whose Affectation is asked.
 pub(crate) struct NewRun<'a> {
     pub run_id: &'a str,
-    /// Its repository; `None` for a Run sans dépôt, which has no git to clone
-    /// and stays on the embedded Runner (CORE-383).
-    pub repo: Option<&'a Path>,
+    /// Its repository, or its run dir on a provided Runner for a Run sans
+    /// dépôt.
+    pub root: PathBuf,
     pub project: Option<&'a str>,
     pub req: &'a CreateRunRequest,
     pub pipeline: &'a PipelineDef,
@@ -94,12 +94,15 @@ pub(crate) async fn assign_new_run(
     new: NewRun<'_>,
     floor: &UnderFloor,
 ) -> Result<Assigned, AssignmentRefusal> {
-    let NewRun { run_id, req, .. } = new;
+    let NewRun {
+        run_id, req, root, ..
+    } = new;
     let mut request = AssignmentRequest::new(run_id)
         .in_project(new.project.map(String::from))
         .by(req.created_by.clone())
+        .without_repository(req.no_repo)
         .sandboxed(new.sandboxed);
-    if runs.runners().has_provider() && new.repo.is_some() {
+    if runs.runners().has_provider() {
         // CORE-432: the harness its Agent resolves to, the Défaut being its
         // author's (the Trigger's last editor for a fired Run); CORE-444: and
         // every harness its nodes resolve to.
@@ -114,7 +117,8 @@ pub(crate) async fn assign_new_run(
         .await;
         request = harnesses.asked_in(request);
     }
-    match floor.place(runs.runners(), request, new.repo) {
+    let placed = floor.place(runs.runners(), request, root).await;
+    match placed.map_err(|why| AssignmentRefusal::new("not_asked", why))? {
         Placed::On(affectation) => Ok(Assigned {
             runner: affectation.runner,
             name: affectation.name,
@@ -185,7 +189,8 @@ pub(crate) async fn record_assignment_with(
     }
 }
 
-/// The Run creation (from the repository `repo`) failed after its
+/// The Run creation (from its root `repo`: its repository, or its run dir
+/// without one) failed after its
 /// Affectation: the branch pushed for its Runner is deleted from the remote,
 /// the Affectation forgotten, and the provider that assigned it told
 /// ([`RunnerProvider::forget`](pdo_extension_api::RunnerProvider::forget)).

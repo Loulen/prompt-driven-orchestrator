@@ -134,6 +134,11 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
     expect(tip).toContain("reference repository fetched");
   });
 
+  it("never says a Run without a repository was cloned", () => {
+    renderPanel(makeRun({ runner: "test-runner", runner_prepared_in_ms: 740, no_repo: true, target_repo: undefined }));
+    expect(screen.getByTestId("run-cloned")).toHaveTextContent("ready in 0.74 s");
+  });
+
   it("says nothing of a clone the Runner did not time", () => {
     renderPanel(makeRun({ runner: "test-runner" }));
     expect(screen.queryByTestId("run-cloned")).toBeNull();

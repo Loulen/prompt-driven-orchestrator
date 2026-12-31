@@ -83,7 +83,8 @@ enum Departure {
     /// It still waits: so do the Runs behind it.
     StillWaits,
     /// It still waits for a provided Runner, the only ones its Plancher
-    /// imposé leaves it: the Runs behind it may start on the embedded one.
+    /// imposé leaves it, or for a newer one than some there: the Runs behind
+    /// it may start on the embedded one, or on those too old for it.
     WaitsAside,
 }
 
@@ -146,27 +147,25 @@ impl Runs {
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
+            .without_repository(state.place.no_repo)
             .waiting(true);
         let request = harnesses.asked_in(request);
         let runners = self.runners().clone();
         let floor = self.floor_of_waiting(&state);
-        let placed = {
-            let (runners, floor) = (runners.clone(), floor.clone());
-            // A Run sans dépôt has nothing to clone on a Runner (CORE-383).
-            let repo = (!state.place.no_repo).then(|| repo.clone());
-            tokio::task::spawn_blocking(move || floor.place(&runners, request, repo.as_deref()))
-                .await
-        };
-        let affectation = match placed {
+        let affectation = match floor.place(&runners, request, repo.clone()).await {
             Ok(Placed::On(affectation)) => affectation,
-            Ok(Placed::Waits(_)) if floor.excludes_embedded() => return Departure::WaitsAside,
+            Ok(Placed::Waits(_))
+                if floor.excludes_embedded() || runners.too_old_for(run_id).is_some() =>
+            {
+                return Departure::WaitsAside
+            }
             Ok(Placed::Waits(_)) => return Departure::StillWaits,
             Ok(Placed::Refused(refusal)) => {
                 self.fail_waiting(run_id, refused_sentence(&refusal)).await;
                 return Departure::Left;
             }
             Err(e) => {
-                warn!("run {run_id}: its Affectation could not be asked: {e}");
+                warn!("run {run_id}: {e}");
                 return Departure::StillWaits;
             }
         };

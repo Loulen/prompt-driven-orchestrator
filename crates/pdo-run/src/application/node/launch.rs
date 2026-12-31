@@ -151,8 +151,10 @@ pub fn node_run_isolation(
     node_id: &str,
     iter: i64,
 ) -> bool {
-    merge_action::frozen_isolation(events, node_id, iter)
-        .unwrap_or_else(|| snapshot_isolation(run_state, node_id))
+    // A Run sans dépôt has no git to isolate a node in.
+    !run_state.place.no_repo
+        && merge_action::frozen_isolation(events, node_id, iter)
+            .unwrap_or_else(|| snapshot_isolation(run_state, node_id))
 }
 
 /// The provisioning rules the `NodeStarted` of `node_id`/`iter` froze.

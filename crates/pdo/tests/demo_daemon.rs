@@ -54,11 +54,13 @@
 //!   {"preamble": …}`).
 //! - `PDO_DEMO_RUNNER`: a directory; set, the test extension provides its
 //!   Runner `test-runner` (API 0.41, `test_extension/runners.rs`) and every
-//!   Run whose repository has an `origin` is assigned to it: `pdo runner` in
-//!   a child process, cloning under `<dir>/runner-root`, with the demo
-//!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
-//!   the embedded Runner, or to a second provided Runner `test-runner-b`
+//!   Run whose repository has an `origin`, or that has no repository, is
+//!   assigned to it: `pdo runner` in a child process, cloning under
+//!   `<dir>/runner-root`, with the demo daemon's `HOME` (its harness logins).
+//!   A relaunch after a loss goes to the embedded Runner, or to a second provided Runner `test-runner-b`
 //!   with `PDO_DEMO_RUNNERS=2` (same as `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b`).
+//!   A Run set aside comes back on the Runner it left, or on the one `PUT
+//!   /ext/test/runners/resume {"to": "test-runner-b"}` names.
 //!   Its tmux servers listen under `<dir>/tmux` (its `TMUX_TMPDIR`), never
 //!   beside the user's.
 //!   Kill the child (`pgrep -f runner_child`) to lose it:

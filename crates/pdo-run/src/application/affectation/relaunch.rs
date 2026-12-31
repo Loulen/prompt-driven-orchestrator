@@ -77,6 +77,7 @@ impl Runs {
                     .unwrap_or(pdo_kernel::Actor::LocalOperator),
             ))
             .sandboxed(!state.sandbox.is_off())
+            .without_repository(state.place.no_repo)
             .relaunching(Some(lost_id.clone()));
         let request = harnesses.asked_in(request);
         // A relaunch cannot wait: the node stays interrupted, and the next
@@ -84,7 +85,7 @@ impl Runs {
         // The mode it ran with is settled: under a Plancher imposé, a Run that
         // ran outside a Sandbox does not come back on the embedded Runner.
         let floor = self.floor_of_started(&state);
-        let affectation = match floor.place(&runners, request, Some(&repo)) {
+        let affectation = match floor.place(&runners, request, repo.clone()).await? {
             Placed::On(affectation) => affectation,
             Placed::Waits(why) => {
                 runners.record(run_id, Some(lost_id.clone()));
@@ -130,7 +131,9 @@ impl Runs {
                 })
                 .collect();
             let (run, root) = (run_id.to_string(), repo.clone());
-            tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
+            let back = *new_id == lost_id;
+            let taking = move || provided.take_over(&run, &root, &secondaries, back);
+            tokio::task::spawn_blocking(taking)
                 .await
                 .map_err(|e| forget(e.to_string()))?
                 .map_err(|e| forget(format!("the Runner `{new}` could not take the Run: {e:#}")))?;

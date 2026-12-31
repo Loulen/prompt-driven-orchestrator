@@ -7,8 +7,36 @@
 //! the daemon is the Runner's once its repository prefix is swapped for that
 //! root: [`Placement::to_runner`] for a path, [`Placement::text_to_runner`]
 //! for the prompt and the environment that name paths.
+//!
+//! A Run without a repository has no such root: its own, on both sides, is
+//! its **run dir** (`…/.pdo/runs/<id>`), and it works in its `work/`. Its
+//! root says it ([`without_repository`]), so [`run_dir_at`] and
+//! [`run_tree_at`] find any Run's folders from its root.
 
 use std::path::{Path, PathBuf};
+
+use pdo_workspace::domain::worktree_layout::{default_run_dir, shared_tree_in};
+
+/// Whether `root`, the root of Run `run_id` on the daemon or on its Runner,
+/// is that of a Run without a repository: its own run dir.
+pub fn without_repository(root: &Path, run_id: &str) -> bool {
+    root.ends_with(default_run_dir(Path::new(""), run_id))
+}
+
+/// The run dir of `run_id` from its `root`.
+pub fn run_dir_at(root: &Path, run_id: &str) -> PathBuf {
+    if without_repository(root, run_id) {
+        root.to_path_buf()
+    } else {
+        default_run_dir(root, run_id)
+    }
+}
+
+/// The tree the shared nodes of `run_id` work in, from its `root`: its
+/// worktree, or its `work/` without a repository.
+pub fn run_tree_at(root: &Path, run_id: &str) -> PathBuf {
+    shared_tree_in(&run_dir_at(root, run_id), without_repository(root, run_id))
+}
 
 /// Whether `run_id` can name a directory under the Runner's root: never a
 /// path of its own (`..`, a separator).
@@ -133,6 +161,25 @@ mod tests {
 
     fn placement() -> Placement {
         Placement::new("/repo", "/runner/r1")
+    }
+
+    #[test]
+    fn a_run_without_repository_is_rooted_at_its_own_run_dir() {
+        let (repo, own) = (Path::new("/repo"), Path::new("/home/x/.pdo/runs/r1"));
+        assert!(!without_repository(repo, "r1"));
+        assert!(without_repository(own, "r1"));
+        // Another Run's folder is the repository of no Run: never its own.
+        assert!(!without_repository(own, "r2"));
+        assert_eq!(run_dir_at(repo, "r1"), repo.join(".pdo/runs/r1"));
+        assert_eq!(run_dir_at(own, "r1"), own);
+        assert_eq!(run_tree_at(repo, "r1"), repo.join(".pdo/runs/r1/worktree"));
+        assert_eq!(run_tree_at(own, "r1"), own.join("work"));
+
+        let p = Placement::new(own, "/runner/r1/.pdo/runs/r1");
+        assert_eq!(
+            p.to_runner(&own.join("work/a.md")),
+            PathBuf::from("/runner/r1/.pdo/runs/r1/work/a.md")
+        );
     }
 
     #[test]

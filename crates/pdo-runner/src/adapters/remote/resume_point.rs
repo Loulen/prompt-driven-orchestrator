@@ -8,9 +8,11 @@ use std::path::Path;
 use anyhow::Context;
 use tracing::{debug, info};
 
+use super::runs::run_origin;
 use super::RemoteRunner;
 use crate::adapters::{files, resume_point};
 use crate::domain::contract::{ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest};
+use crate::domain::placement::without_repository;
 
 impl RemoteRunner {
     /// Whether the Runner keeps a Point de reprise (revision 2): asked of
@@ -28,7 +30,8 @@ impl RemoteRunner {
     /// Push the Point de reprise of `working_dir` (the daemon's path) as
     /// `git_ref`; the annex conversations of `conversation` (its paths the
     /// daemon's) written into the mirror. The commit, `None` when the Runner
-    /// keeps none.
+    /// keeps none, or for a Run without a repository, whose conversation and
+    /// artifacts alone reach the daemon.
     pub(super) fn push_resume_point_of(
         &self,
         run_id: &str,
@@ -71,7 +74,7 @@ impl RemoteRunner {
                 debug!("run {run_id}: {written} annex conversation file(s) mirrored");
             }
         }
-        Ok(Some(pushed.commit))
+        Ok(Some(pushed.commit).filter(|commit| !commit.is_empty()))
     }
 
     /// Restore into `working_dir` (the daemon's path) the newest of `refs`
@@ -86,6 +89,9 @@ impl RemoteRunner {
             return Ok(None);
         }
         let placement = self.placement(run_id)?;
+        if without_repository(&placement.daemon_root, run_id) {
+            return Ok(None);
+        }
         let value = self.request(
             RunnerRequest::RestoreResumePoint {
                 run_id: run_id.to_string(),
@@ -183,7 +189,7 @@ impl RemoteRunner {
     ) -> anyhow::Result<usize> {
         let Some(url) = self
             .run_url(run_id)
-            .or_else(|| files::push_url(daemon_root))
+            .or_else(|| run_origin(daemon_root, run_id))
         else {
             return Ok(0);
         };

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::domain::recovery::{Conversation, RestoredFrom};
+use crate::domain::set_aside::FolderThere;
 
 /// A `recover_node` refusal of a node whose Run could not move, or whose
 /// sub-worktree could not be made again on its new Runner.
@@ -154,6 +155,9 @@ pub(super) async fn resume_elsewhere(
     }
     let shared = moved.as_ref().map(|m| m.resume_point.clone());
     let from_point = match (isolated, &restored, &shared) {
+        _ if run_state.place.no_repo => RestoredFrom::Folder {
+            kept: state.folder_on(run_state, false) == FolderThere::AsLeft,
+        },
         (true, Some(commit), _) | (false, _, Some(Some(commit))) => {
             RestoredFrom::ResumePoint(commit)
         }
@@ -172,6 +176,8 @@ pub(super) async fn resume_elsewhere(
         .map(|id| state.runners().name_of(&id));
     let text =
         crate::domain::recovery::resumed_after_lost_runner(&from, now_on.as_deref(), from_point);
+    let folders = state.folders_there(events, run_state, node_id, iter);
+    let text = format!("{text} {folders}");
     Ok(Resumed {
         conversation: Conversation::SentFromMirror,
         first_message: Some(pdo_harness::steering::runtime_message(&text)),

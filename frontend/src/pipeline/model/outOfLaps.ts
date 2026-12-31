@@ -8,7 +8,7 @@ import type { EdgeSource } from "../../shared/generated/EdgeSource";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import { primaryPort } from "../../lib/edgePorts";
 import { limitedLoop } from "../../lib/limitEdge";
-import { detectCycles, materializeMissingRegions } from "../../lib/loopRegions";
+import { detectCycles, loopEntry, materializeMissingRegions } from "../../lib/loopRegions";
 import type { EditorPipelineDef } from "./pipeline";
 
 /** Where a drop lands on its target's card; absent, the edge is routed on its own. */
@@ -45,8 +45,7 @@ export function outOfLapsTarget(pipeline: Graph, regionId: string): string | nul
 function limitSource(pipeline: Graph, loop: LoopRegion, target: string): EdgeSource | null {
   const members = new Set(loop.members);
   const inside = pipeline.edges.filter((e) => members.has(e.source.node) && members.has(e.target.node));
-  const entered = (id: string) => pipeline.edges.some((e) => e.target.node === id && !members.has(e.source.node));
-  const entry = loop.members.find(entered) ?? loop.members[0];
+  const entry = loopEntry(pipeline.edges, loop);
   const candidates: EdgeSource[] = [
     ...pipeline.edges.filter(isLimitOf(pipeline, loop)).map((e) => e.source),
     ...inside.filter((e) => e.target.node === entry).map((e) => e.source),
@@ -69,31 +68,27 @@ function reached(from: string[], next: (id: string) => string[], stops: (id: str
 
 /**
  * Does `target` run before `loop`, or always lead back to it? The laps are not counted
- * from the start again, so it would lead to a loop that has none left. A node that comes
- * after the loop and goes back on a condition may also leave: neither it nor what feeds
- * it is one of them.
+ * from the start again, so it would lead to a loop that has none left. Before and after
+ * are the daemon's: an edge back to where a loop starts is no step forward.
  */
 function leadsBack(pipeline: Graph, loop: LoopRegion, target: string): boolean {
   const isMember = (id: string) => loop.members.includes(id);
   const isLimit = isLimitOf(pipeline, loop);
   const edges = pipeline.edges.filter((e) => !isLimit(e));
-  const along = (via: EdgeDef[]) => (id: string) => via.filter((e) => e.source.node === id).map((e) => e.target.node);
-  const feeders = (id: string) => edges.filter((e) => e.target.node === id).map((e) => e.source.node);
+  const targets = (via: EdgeDef[]) => (id: string) => via.filter((e) => e.source.node === id).map((e) => e.target.node);
+  const feeders = (via: EdgeDef[]) => (id: string) => via.filter((e) => e.target.node === id).map((e) => e.source.node);
   const isSure = (e: EdgeDef) => e.when == null && !e.else && !e.limit;
-  if (reached([target], along(edges.filter(isSure)), isMember).some(isMember)) return true;
+  if (reached([target], targets(edges.filter(isSure)), isMember).some(isMember)) return true;
 
+  const loops = loopsOnceEdgesAre(pipeline, edges).filter((r) => r.kind === "bounded");
+  const reenters = (e: EdgeDef) => loops.some((r) => r.members.includes(e.source.node) && e.target.node === loopEntry(edges, r));
+  const forward = edges.filter((e) => !reenters(e));
+  if (!reached([target], targets(forward), isMember).some(isMember)) return false;
   // What starts without the loop: Start, or a node that nothing feeds.
-  const starts = pipeline.nodes
-    .filter((n) => n.id !== target && !isMember(n.id) && !n.on_demand && feeders(n.id).length === 0)
-    .map((n) => n.id);
-  if (!reached([target], feeders, isMember).some((id) => starts.includes(id))) return false;
-
-  // The loop leads to it, and starts without it: a node the loop starts after is no such
-  // node, even when what follows the loop goes back to it.
-  const fedByLoop = new Set(reached(loop.members, along(edges), () => false));
-  const comesAfter = (id: string) =>
-    fedByLoop.has(id) && reached(starts, along(edges), (n) => n === id || isMember(n)).some(isMember);
-  return reached([target], along(edges), (id) => isMember(id) || comesAfter(id)).some(isMember);
+  const isStart = (n: Graph["nodes"][number]) =>
+    n.id !== target && !isMember(n.id) && !n.on_demand && feeders(edges)(n.id).length === 0;
+  const starts = new Set(pipeline.nodes.filter(isStart).map((n) => n.id));
+  return reached([target], feeders(forward), isMember).some((id) => starts.has(id));
 }
 
 /** Why the loop cannot go to `target` when its laps run out; `null` when it can. */

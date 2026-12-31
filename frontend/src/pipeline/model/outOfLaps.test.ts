@@ -188,6 +188,29 @@ describe("a target that leads back to the loop", () => {
     expect(outOfLapsTarget(going(pipeline, target), LOOP)).toBe(target);
   });
 
+  /** Docs decides whether the loop runs, beside Start; Ship may send the work back to it. */
+  const planned = (order: string[]) => {
+    const pipeline = graph(
+      edge("start", "docs"), edge("docs", "coder", AGAIN), edge("docs", "end", { else: true }),
+      edge("ship", "docs", AGAIN), edge("ship", "end", { else: true }),
+    );
+    pipeline.loops!.push(loop("outer", order));
+    return pipeline;
+  };
+
+  it("is refused when the loop around both starts at it, though what follows the loop goes back to it", () => {
+    const pipeline = planned(["docs", "coder", "tester", "ship"]);
+    expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toMatch(NO_LAP);
+    expect(outOfLapsRefusal(pipeline, LOOP, "ship")).toBeNull();
+    // The edge written by hand closes no loop that would change the answer.
+    pipeline.edges.push(edge("tester", "docs", { limit: true }));
+    expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toMatch(NO_LAP);
+  });
+
+  it("is taken when the loop around both starts at the loop itself: the daemon then holds it", () => {
+    expect(outOfLapsRefusal(planned(["coder", "tester", "docs", "ship"]), LOOP, "docs")).toBeNull();
+  });
+
   it("is taken when it waits for the loop through another node", () => {
     const pipeline = graph(
       edge("ship", "ask"), edge("start", "docs"), edge("docs", "ask"),
@@ -202,9 +225,12 @@ describe("a target that leads back to the loop", () => {
   ])("is refused when the loop starts after it, though a node after the loop goes back to it: %s", (_, more) => {
     const pipeline = graph(...delivery("ask"), edge("start", "ask"), edge("ask", "coder", more));
     pipeline.edges = pipeline.edges.filter((e) => !(e.source.node === "start" && e.target.node === "coder"));
+    pipeline.loops!.push(loop("outer", ["ask", "coder", "tester", "ship"]));
     expect(outOfLapsRefusal(pipeline, LOOP, "ask")).toMatch(/Ask a person leads back to this loop/);
     expect(outOfLapsRefusal(pipeline, LOOP, "ship")).toBeNull();
-    expect(outOfLapsRefusal(pipeline, LOOP, "docs")).toBeNull();
+    // Entered by Ship, which Docs feeds: the loop then starts after both.
+    pipeline.loops![1].members = ["ship", "ask", "coder", "tester"];
+    for (const target of ["ask", "ship", "docs"]) expect(outOfLapsRefusal(pipeline, LOOP, target)).toMatch(/leads back/);
   });
 
   it("says so of an edge written by hand, which stays", () => {

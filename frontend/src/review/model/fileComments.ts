@@ -2,6 +2,8 @@ import type { DiffHunk } from "../../shared/generated/DiffHunk";
 import { commentState } from "./commentStatus";
 import type { CommentState } from "./commentStatus";
 import type { ReviewEntry } from "./entries";
+import { showsLine } from "./openBoxes";
+import type { NewBox } from "./openBoxes";
 
 // Where a file card of the Review page puts its comments (#750, #751, #752):
 // inline in the library's extend slots, in the outdated group, or above the
@@ -17,27 +19,32 @@ const STATE_VAR: Record<CommentState, string> = {
 
 /** #752: drafts anchored on a line the displayed hunks no longer show — listed above the body. */
 export function orphanDraftsOf(entries: ReviewEntry[], hunks: DiffHunk[]): ReviewEntry[] {
-  const drafts = entries.filter((e) => e.kind === "draft");
-  if (drafts.length === 0) return [];
-  const present = new Set<string>();
-  for (const h of hunks) {
-    for (const l of h.lines) {
-      if (l.old_no != null) present.add(`old:${l.old_no}`);
-      if (l.new_no != null) present.add(`new:${l.new_no}`);
-    }
-  }
-  return drafts.filter((e) => !present.has(`${e.anchor.side}:${e.anchor.line}`));
+  return entries.filter((e) => e.kind === "draft" && !showsLine(hunks, e.anchor));
 }
 
-/** The library's extend slots: one entry per anchored line, resolved ones dropped when hidden. */
-export function extendDataOf(inlineEntries: ReviewEntry[], showResolved: boolean) {
-  const oldFile: Record<string, { data: ReviewEntry }> = {};
-  const newFile: Record<string, { data: ReviewEntry }> = {};
+/** What sits under a line: its comment, the box of a new one (CORE-725), or both once a comment moves there. */
+export interface LineSlot {
+  entry?: ReviewEntry;
+  newBox?: NewBox;
+}
+
+/**
+ * The library's extend slots: one entry per anchored line, resolved ones
+ * dropped when hidden, and the new comment being written under its line.
+ */
+export function extendDataOf(inlineEntries: ReviewEntry[], showResolved: boolean, newBox?: NewBox) {
+  const oldFile: Record<string, { data: LineSlot }> = {};
+  const newFile: Record<string, { data: LineSlot }> = {};
   for (const e of inlineEntries) {
     if (!showResolved && e.kind === "sent" && e.comment.status === "resolved") continue;
     const slot = e.anchor.side === "old" ? oldFile : newFile;
     // Sent wins over a stale draft on the same line (entries are sorted so).
-    if (!slot[String(e.anchor.line)]) slot[String(e.anchor.line)] = { data: e };
+    if (!slot[String(e.anchor.line)]) slot[String(e.anchor.line)] = { data: { entry: e } };
+  }
+  if (newBox) {
+    const slot = newBox.anchor.side === "old" ? oldFile : newFile;
+    const line = String(newBox.anchor.line);
+    slot[line] = { data: { ...slot[line]?.data, newBox } };
   }
   return { oldFile, newFile };
 }

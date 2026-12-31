@@ -126,7 +126,9 @@ export default function ReviewDiffBody({
             const p = filePath(f);
             return (
               <ReviewFileCard
-                key={`${pair.repo ?? ""}|${pair.from}|${pair.to}|${p}`}
+                // The diff's key: a card holds the text of its file at the refs
+                // of one loaded diff, never under the hunks of the next.
+                key={`${current.kind === "ready" ? current.key : ""}|${p}`}
                 runId={runId}
                 file={f}
                 pair={pair}

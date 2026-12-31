@@ -16,8 +16,8 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 use crate::domain::event::{Event, EventKind};
 use crate::Runs;
 
-/// One lock per Run (being reset or advanced, or its secrets changed),
-/// forgotten once nobody holds it.
+/// One lock per Run (being reset or advanced, its secrets changed, or its
+/// manager started), forgotten once nobody holds it.
 #[derive(Default)]
 pub(crate) struct RunLocks(Mutex<HashMap<String, Weak<RwLock<()>>>>);
 

@@ -367,8 +367,9 @@ impl Event {
         })
     }
 
-    /// Whether this is the `NodeStarted` of a session that lived on while its
-    /// Runner was lost (CORE-502): the Tentative goes on, its first start and
+    /// Whether this is the `NodeStarted` of a session that lived on: its Runner
+    /// was lost and came back (CORE-502), or a re-attach was asked on a session
+    /// still alive (CORE-740). The Tentative goes on, its first start and
     /// its declared waits with it. Any other start opens its clock again.
     pub fn is_session_back(&self) -> bool {
         self.kind == EventKind::NodeStarted

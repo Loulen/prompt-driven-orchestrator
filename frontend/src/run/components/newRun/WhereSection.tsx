@@ -66,7 +66,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
   const {
     branches, defaultSource, branchesLoading, sourceBranch, setSourceBranch, lastFetchAt, branchFetchError, unreadRemotes,
     branchesFetching, refetchRemotes, rereadBranches, fastForward, targetRepo, repoValid,
-    repoError, repoValidating, handleRepoChange, mode, secondaryRepos,
+    repoError, repoValidating, chooseRepo, mode, secondaryRepos,
     recentRepos, updateSecondary, removeSecondary, addSecondary, settings,
     offeredProjects, allowNoProject, launchProject, projectNote, chooseProject, projectRepos,
     toggleProjectSecondary, outsideProjectReason, projectId, remoteUrl, projects, loadPipelines,
@@ -198,10 +198,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
             <RepoCombobox
               ariaLabel="Target repository"
               value={targetRepo}
-              onChange={(path) => {
-                setNoRepo(false);
-                handleRepoChange(path);
-              }}
+              onChange={chooseRepo}
               recentRepos={recentRepos}
               repoValid={repoValid}
               repoValidating={repoValidating}
@@ -211,14 +208,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
               groups={groups}
               groupsNote={!launchProject && restricted && !searchOnly ? hiddenProjectsNote(rights) : null}
               searchOnly={searchOnly}
-              onPick={
-                searchOnly
-                  ? (path, group) => {
-                      setNoRepo(false);
-                      pickRepo(path, group);
-                    }
-                  : undefined
-              }
+              onPick={searchOnly ? pickRepo : undefined}
               noRepo={noRepoOffered ? { chosen: noRepo, onChoose: () => setNoRepo(true) } : undefined}
               home={home}
               // CORE-97: a URL is cloned first, then launched on.

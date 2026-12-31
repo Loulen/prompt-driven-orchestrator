@@ -94,8 +94,9 @@ impl ReviewRuns for Runs {
             if let Some(refusal) = self.manager_refusal.lock().unwrap().clone() {
                 return Err(refusal);
             }
-            let mut running = self.manager_running.lock().unwrap();
-            let created = !*running;
+            let created = !*self.manager_running.lock().unwrap();
+            // A start takes a while: another request runs meanwhile.
+            tokio::task::yield_now().await;
             if created {
                 self.manager_started_by.lock().unwrap().push(actor.clone());
                 self.launched_with
@@ -103,7 +104,7 @@ impl ReviewRuns for Runs {
                     .unwrap()
                     .push(first_message.to_string());
             }
-            *running = true;
+            *self.manager_running.lock().unwrap() = true;
             Ok(created)
         })
     }

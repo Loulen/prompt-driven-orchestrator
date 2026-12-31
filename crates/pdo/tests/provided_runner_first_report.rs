@@ -12,12 +12,15 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use pdo_harness::claude_transcript::encode_working_dir;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 use serde_json::{json, Value};
 
 use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::provided_runner::{
     events, fixture_of, run_state, runner_worktree, seed, wait_node, AGENT_YAML, PIPELINE,
 };
+use crate::provided_runner_background_work::{append, open_in};
 use crate::provided_runner_tentative::{runs, wait_file};
 use crate::test_extension::runners::{RunnerSetup, RUNNER};
 use crate::test_extension::{Control, Refusal, TestExtension};
@@ -373,4 +376,108 @@ async fn a_sweep_before_the_first_report_of_a_runner_back_from_a_loss_interrupts
     eprintln!("=== back, its node runs on again");
     f.daemon.run_stale_detection_tick().await;
     all_at_work(&f.daemon, &agents, "a sweep before the first report").await;
+}
+
+/// A background command launched, then a turn that ended on a text.
+const LAUNCHED: &str =
+    include_str!("../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl");
+const TURN_ENDED: &str =
+    include_str!("../../pdo-harness/tests/fixtures/turn_state/turn_ended.jsonl");
+
+/// The agent of `run_id` launched a background command, by its transcript on
+/// the Runner and in the mirror of a daemon over `root`.
+async fn launched_background_work(daemon: &TestDaemon, root: &Path, run_id: &str) {
+    let file = format!("{}.jsonl", daemon.pinned_session_id(run_id, "w").await);
+    let clone = runner_worktree(daemon, run_id).await;
+    let on_runner = root
+        .join("runner-home/.claude/projects")
+        .join(encode_working_dir(&clone));
+    std::fs::create_dir_all(&on_runner).unwrap();
+    append(&on_runner.join(&file), &format!("{LAUNCHED}{TURN_ENDED}"));
+    let mirror = root
+        .join(".pdo/runs")
+        .join(run_id)
+        .join("transcripts")
+        .join(encode_working_dir(&worktree_dir_for_run(root, run_id)))
+        .join(&file);
+    until("the open work in the mirror", || open_in(&mirror)).await;
+}
+
+/// `POST {path}`: its status and its body.
+async fn posted(daemon: &TestDaemon, path: &str, body: Value) -> (u16, Value) {
+    let resp = reqwest::Client::new()
+        .post(format!("{}{path}", daemon.url()))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap_or(Value::Null))
+}
+
+/// `w` recovered on a Runner just linked that declared no session (one of
+/// before protocol revision 5), before its first report, its background work
+/// open; `away` ran while no daemon did. What the recovery
+/// answered, then what the end of a turn did.
+async fn recovered_before_the_first_report(
+    root: &Path,
+    away: impl FnOnce(&[Agent]),
+) -> ((u16, Value), (u16, Value)) {
+    let control = provider(root, |setup| setup.declares_nothing = true);
+    let _guard = control.runners.guard();
+    let (daemon, agents) = restarted(root, &control, 1, false, |agents| {
+        control.runners.hold_reports(true);
+        away(agents);
+    })
+    .await;
+    let run_id = &agents[0].run_id;
+    let (passed, _) = control.runners.reports();
+    control.runners.hold(RUNNER, false);
+    launched_background_work(&daemon, root, run_id).await;
+
+    let recovered = posted(
+        &daemon,
+        &format!("/runs/{run_id}/commands"),
+        json!({ "kind": "recover_node", "node_id": "w", "iter": 1 }),
+    )
+    .await;
+    let ended = posted(
+        &daemon,
+        &format!("/runs/{run_id}/nodes/w/done"),
+        json!({ "iter": 1, "auto": true }),
+    )
+    .await;
+    assert_eq!(control.runners.reports().0, passed, "no report came");
+    (recovered, ended)
+}
+
+/// CORE-740: a recovery asked while the session lives resumes nothing, known
+/// to live or not: its background work is still open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_recovery_before_the_first_report_leaves_the_work_of_a_live_session_open() {
+    let root = tempfile::tempdir().unwrap();
+    let ((status, body), ended) = recovered_before_the_first_report(root.path(), |_| {}).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "reattach_failed", "{body}");
+    assert_eq!(ended.0, 409, "{}", ended.1);
+    assert_eq!(ended.1["error"], "background_work_open", "{}", ended.1);
+}
+
+/// The other way round: a session that died while no daemon ran is resumed,
+/// and its background work died with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_recovery_before_the_first_report_closes_the_work_of_a_dead_session() {
+    let root = tempfile::tempdir().unwrap();
+    let ((status, body), ended) = recovered_before_the_first_report(root.path(), |agents| {
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", &agents[0].pid.to_string()])
+            .status();
+        // blocking: the first daemon stopped, the second one is not started yet
+        std::thread::sleep(Duration::from_secs(1));
+    })
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    assert_ne!(ended.1["error"], "background_work_open", "{}", ended.1);
+    eprintln!("=== the end of its turn: {} {}", ended.0, ended.1);
 }

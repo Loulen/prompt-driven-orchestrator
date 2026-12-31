@@ -141,6 +141,8 @@ pub struct Runs {
     pub(crate) pause_lock: tokio::sync::Mutex<()>,
     pub(crate) resets: crate::application::run_reset::RunLocks,
     pub(crate) secret_locks: crate::application::run_reset::RunLocks,
+    /// One start of a Run's Pipeline Manager at a time.
+    pub(crate) manager_starts: crate::application::run_reset::RunLocks,
     pub(crate) rearming: crate::application::rearm_sandbox::Rearming,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
     pub(crate) queue_walk: tokio::sync::Mutex<()>,
@@ -268,6 +270,7 @@ impl Runs {
             pause_lock: tokio::sync::Mutex::new(()),
             resets: Default::default(),
             secret_locks: Default::default(),
+            manager_starts: Default::default(),
             rearming: Default::default(),
             queue_walk: tokio::sync::Mutex::new(()),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),

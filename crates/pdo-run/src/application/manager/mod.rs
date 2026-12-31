@@ -135,9 +135,9 @@ pub(crate) fn name_hint_of(run_state: &RunState) -> RunNameHint {
 /// `actor`, whose gesture asks for it (CORE-61). A manager this call spawns
 /// gets `first_message` at the end of its launch prompt (CORE-239); one already
 /// running does not, its caller hands the message over. `Ok(true)` when
-/// THIS call spawned it, `Ok(false)` when it already existed; `Err` carries the
-/// status + JSON body the HTTP surfaces answer with (`409` no worktree, `500`
-/// the session did not come up).
+/// THIS call spawned it, `Ok(false)` when it already existed or another start
+/// won meanwhile (CORE-703); `Err` carries the status + JSON body the HTTP
+/// surfaces answer with (`409` no worktree, `500` the session did not come up).
 ///
 /// The Manager of a sandboxed Run runs in its container, which the end of the
 /// Run stopped: it is brought up first, or the start is refused with the reason
@@ -215,7 +215,7 @@ pub async fn ensure_run_manager(
     // carries the best-effort rename), a named Run is left alone.
     let name_hint = name_hint_of(run_state);
 
-    spawn_manager_session(
+    let started = spawn_manager_session(
         state,
         run_id,
         &worktree_dir,
@@ -238,5 +238,5 @@ pub async fn ensure_run_manager(
             }),
         ));
     }
-    Ok(true)
+    Ok(started)
 }

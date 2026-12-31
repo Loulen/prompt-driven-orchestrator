@@ -35,7 +35,8 @@ affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne
 4. **Sens de l'erreur.** Les transcripts et journaux des harnais ne sont pas des contrats documentés.
    Un lancement non reconnu ne compte pas (on retombe sur une fausse attente, levée à la reprise) ;
    une fin non reconnue laisse le travail ouvert (seul `pdo wait-user` déclare alors l'attente). Ainsi
-   une dérive de format ne fait jamais compléter un nœud au travail.
+   une dérive de format ne fait jamais compléter un nœud au travail. Un lancement reconnu compte où
+   qu'il soit dans le transcript.
 5. **Sur un Runner fourni** (CORE-532), le daemon lit le travail en arrière-plan dans le Miroir des
    transcripts, que le Relais de transcript remplit par intervalles. Le Runner envoie donc tout ce
    que le transcript a gagné **avant** de relayer l'appel de fin de tour d'un agent (son attente,
@@ -45,6 +46,9 @@ affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne
    La **Mise de côté** d'un Run (ADR-0133) refuse un nœud en attente dont le travail en
    arrière-plan est ouvert, comme un nœud au travail (`node_working`) : arrêter sa session tuerait
    ce travail ; le Drain à son échéance le coupe et le dit.
+6. **Reprise de la session.** Une reprise ferme le travail en arrière-plan lancé avant elle : l'arrêt
+   de la session l'a tué, et sa fin peut ne jamais être écrite. Une session restée vivante pendant la
+   perte de son Runner n'est pas une reprise.
 
 ## Considered Options
 

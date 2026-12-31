@@ -2,7 +2,8 @@
 //! resolved harness's own implementation ([`resolved`], ADR-0051), never to a
 //! parser named by the caller.
 
-use super::{resolved, ObservedIdentity};
+use super::{resolved, BackgroundWorkSource, ObservedIdentity};
+use crate::domain::background_work::BackgroundWork;
 
 /// `harness`'s context-window peak for this transcript/journal `text`, dispatched
 /// to its implementation (ADR-0051 §585) — the seam
@@ -73,11 +74,18 @@ pub fn sweep_declares_turn_end_wait(harness: &str) -> bool {
         .is_some_and(|substrate| substrate.sweep_declares_the_wait())
 }
 
-/// Whether `harness`'s agent has background work still open by this transcript
-/// `tail`, dispatched to its implementation (CORE-496, ADR-0113). A harness that
-/// writes no such capability answers `false`.
-pub fn background_work_open(harness: &str, tail: &str) -> bool {
-    resolved(harness).background_work_open(tail)
+/// How `harness` tells that background work is open (CORE-496, ADR-0113);
+/// `None` when it writes no such capability: nothing is ever open for it.
+pub fn background_work_source(harness: &str) -> Option<BackgroundWorkSource> {
+    resolved(harness).background_work_source()
+}
+
+/// Whether `harness`'s agent has background work still open at the end of this
+/// transcript `text`, whenever it was launched: the pure form of what the
+/// daemon reads through
+/// [`crate::adapters::background_work_reader::BackgroundWorkReader`].
+pub fn background_work_open(harness: &str, text: &str) -> bool {
+    BackgroundWork::of(harness, text).open_since(None)
 }
 
 /// Whether `harness`'s usage-limit menu is showing in this `pane`, dispatched to

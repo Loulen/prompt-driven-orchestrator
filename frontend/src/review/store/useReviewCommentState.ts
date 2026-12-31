@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReviewComment } from "../../shared/generated/ReviewComment";
+import { foldChoice, isFolded } from "../model/commentStatus";
+import type { FoldChoice } from "../model/commentStatus";
 import { SHOW_OUTDATED_KEY } from "../model/entries";
 import { readDrafts, writeDrafts } from "../model/drafts";
 import type { ReviewDraft } from "../model/drafts";
@@ -31,14 +34,17 @@ function useStoredToggle(key: string): [boolean, () => void] {
 
 /**
  * What the Review page keeps about its comments (#750, #751, #752): the drafts
- * of this browser (localStorage per Run), the one opened for edit, the ones
- * travelling in a send, the Resolve / Reopen in flight, what this browser had
- * seen BEFORE the page opened (the unread dots read against it), the eye
- * toggles (resolved, outdated), the `c` / `C` cursor and the toast.
+ * of this browser (localStorage per Run), the one opened for edit (its text on
+ * screen is `useReviewBoxes`'), the comments folded or unfolded by hand, the ones travelling in a send, the Resolve / Reopen in flight,
+ * what this browser had seen BEFORE the page opened (the unread dots read
+ * against it), the eye toggles (resolved, outdated), the `c` / `C` cursor and
+ * the toast.
  */
 export function useReviewCommentState(runId: string) {
   const [drafts, setDrafts] = useState<ReviewDraft[]>(() => readDrafts(runId));
+  const currentDrafts = useRef(drafts);
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [folds, setFolds] = useState<ReadonlyMap<string, FoldChoice>>(() => new Map());
   const [sendingKeys, setSendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [startingManager, setStartingManager] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
@@ -56,17 +62,30 @@ export function useReviewCommentState(runId: string) {
   }, []);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
-  const persistDrafts = useCallback(
-    (next: ReviewDraft[]) => {
+  /**
+   * The only way to change the drafts (CORE-703): from their present content,
+   * never from a list read in an earlier render. Returns the new list.
+   */
+  const changeDrafts = useCallback(
+    (change: (current: ReviewDraft[]) => ReviewDraft[]): ReviewDraft[] => {
+      const next = change(currentDrafts.current);
+      currentDrafts.current = next;
       setDrafts(next);
       writeDrafts(runId, next);
+      return next;
     },
     [runId],
   );
+  /** The header's click: the choice outlives the card, which the diff view mounts again (CORE-725). */
+  const toggleFold = useCallback((c: ReviewComment, outdated: boolean) => {
+    setFolds((cur) => new Map(cur).set(c.id, foldChoice(c, !isFolded(cur.get(c.id), c, outdated))));
+  }, []);
 
   return {
     drafts,
-    persistDrafts,
+    changeDrafts,
+    folds,
+    toggleFold,
     editingKey,
     setEditingKey,
     sendingKeys,

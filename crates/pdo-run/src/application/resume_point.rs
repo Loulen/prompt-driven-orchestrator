@@ -2,8 +2,9 @@
 //! every turn end of one of its agents (the node hands over: a wait declared,
 //! a turn ended), its Runner pushes the node's work in progress on a hidden
 //! ref of the Run's remote; a node relaunched on another Runner starts from
-//! it; the Run's end deletes those refs. A Run on the embedded Runner has
-//! none: its work is on the daemon's disk.
+//! it; the Run's end deletes those refs, or its archive when it is a session
+//! ended while set aside, whose relaunch starts from them. A Run on the
+//! embedded Runner has none: its work is on the daemon's disk.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +23,7 @@ use crate::application::node::launch::{
     node_run_isolation,
 };
 use crate::application::paths::{effective_repo_root, node_working_dir, run_worktree};
+use crate::domain::departure::work_still_aside;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::{merge_action, projection, state::RunState};
 use crate::Runs;
@@ -137,10 +139,13 @@ fn push_job(
     }
 }
 
-/// The Run ended (completed, failed, stopped, skipped, archived): its hidden
-/// refs are deleted from its remote, on their own thread. Nothing for a Run
-/// never on a provided Runner.
-pub async fn delete_on_end(state: &Runs, run_id: &str) {
+/// The Run ended (completed, failed, stopped, skipped, archived), as `end`
+/// says: its hidden refs are deleted from its remote, on their own thread.
+/// Nothing for a Run never on a provided Runner, nor for a session ended while
+/// its work is set aside: a relaunch takes it from there, which its archive
+/// rules out.
+pub async fn delete_on_end(state: &Runs, end: &Event) {
+    let run_id = end.run_id.as_str();
     if !state.runners().has_provider() {
         return;
     }
@@ -153,6 +158,11 @@ pub async fn delete_on_end(state: &Runs, run_id: &str) {
     let Some(last) = last_provided_runner(&events) else {
         return;
     };
+    let relaunchable = run_state.session.is_some() && end.kind != EventKind::RunArchived;
+    if relaunchable && work_still_aside(&events) {
+        info!("run {run_id}: ended while set aside, its Point de reprise kept for a relaunch");
+        return;
+    }
     let repo = effective_repo_root(state, &run_state);
     let runners = state.runners().clone();
     let run = run_id.to_string();

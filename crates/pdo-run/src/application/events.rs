@@ -76,7 +76,8 @@ async fn after_append(state: &Runs, event: &event::Event) {
         crate::application::run_secrets::erase_on_end(state, &event.run_id).await;
     }
     // ADR-0133: the Point de reprise of a Run on a provided Runner, pushed at
-    // each turn end of a node, deleted at the Run's end. Both detached.
+    // each turn end of a node, deleted at the Run's end (at its archive for a
+    // session ended while set aside). Both detached.
     match event.kind {
         event::EventKind::NodeAwaitingUser => {
             crate::application::resume_point::push_on_turn_end(state, event).await;
@@ -86,7 +87,7 @@ async fn after_append(state: &Runs, event: &event::Event) {
         | event::EventKind::RunSkipped
         | event::EventKind::RunHalted
         | event::EventKind::RunArchived => {
-            crate::application::resume_point::delete_on_end(state, &event.run_id).await;
+            crate::application::resume_point::delete_on_end(state, event).await;
         }
         _ => {}
     }

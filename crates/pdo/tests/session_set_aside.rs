@@ -12,6 +12,8 @@
 //! - its answer is kept while every Runner is full, then it resumes on another
 //!   one with its conversation, its uncommitted file and the answer; resumed
 //!   without one, it waits again; the Runner it left keeps no copy of it;
+//! - ended set aside, its uncommitted work waits for its relaunch, or goes with
+//!   its archive;
 //! - without a repository, its agent is told its folder is empty;
 //! - a restart of the daemon reads it back set aside;
 //! - a harness that does not resume by identity, the embedded Runner and a
@@ -26,7 +28,7 @@ use crate::hosted_sessions::{delete_as, get_as, in_path, open_as, post_as, sessi
 use crate::provided_runner::{run_state, runner_worktree, seed, Fixture, AGENT_YAML};
 use crate::provided_runner_background_work::append;
 use crate::provided_runner_no_repository::project;
-use crate::provided_runner_resume_point::{until, RUNNER_B};
+use crate::provided_runner_resume_point::{hidden_ref_named, until, RUNNER_B};
 use crate::provided_runner_set_aside::daemon_at;
 use crate::session_runs::press;
 use crate::session_runs_on_runner::{
@@ -314,23 +316,78 @@ async fn resumed_without_an_answer_it_waits_again_and_ended_set_aside_it_relaunc
     assert_eq!(folder_of(&live(&f, "k", "where.md").await), folder);
 }
 
+/// The Point de reprise of the session of `run_id` on its remote, if any.
+fn resume_point(f: &Fixture, run_id: &str) -> Option<String> {
+    hidden_ref_named(&f.daemon, &format!("refs/pdo/runs/{run_id}/*"))
+}
+
+/// Ended while set aside, then relaunched, where its provider prefers: its
+/// uncommitted work comes back with it, on the Runner that kept its copy as on
+/// another one, which leaves none behind. Ended again, nothing of it stays on
+/// its remote.
 #[tokio::test]
-async fn ended_set_aside_then_relaunched_elsewhere_it_leaves_no_copy_behind() {
-    let f = under_a_floor(|setup| setup.resume_to = Some(RUNNER_B.to_string())).await;
-    let url = f.daemon.url();
-    let (session, folder) = in_a_copy(&f).await;
+async fn ended_set_aside_then_relaunched_it_has_its_uncommitted_work() {
+    for on in [RUNNER, RUNNER_B] {
+        let f = under_a_floor(|setup| setup.resume_to = Some(on.to_string())).await;
+        let url = f.daemon.url();
+        let (session, folder) = in_a_copy(&f).await;
+        let run_id = session["run_id"].as_str().unwrap();
+        std::fs::write(folder.join("untracked.txt"), "in progress\n").unwrap();
+        ends_its_turn(&f, &session).await;
+        is_set_aside(&f, &session).await;
+        let (status, ended) = delete_as(&url, K, "alice").await;
+        assert_eq!(status, 200, "{ended}");
+        assert!(folder.is_dir(), "kept for a relaunch there");
+        // What its end deletes is deleted apart, on a thread of its own.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let kept = resume_point(&f, run_id);
+        assert!(kept.is_some(), "its Point de reprise outlives its end");
+
+        let (status, back) = post_as(&url, &format!("{K}/relaunch"), "alice", None).await;
+        assert_eq!(status, 200, "{back}");
+        let run = run_state(&f.daemon, run_id).await;
+        assert_eq!(run["runner"], on, "{run:#}");
+        let there = match on {
+            RUNNER => folder_of(&live(&f, "k", "where.md").await),
+            _ => {
+                no_copy_left_in(&folder).await;
+                elsewhere_than(&f, &folder).await
+            }
+        };
+        let work = std::fs::read_to_string(there.join("untracked.txt"));
+        assert_eq!(work.ok().as_deref(), Some("in progress\n"), "on {on}");
+
+        let (status, ended) = delete_as(&url, K, "alice").await;
+        assert_eq!(status, 200, "{ended}");
+        until("its Point de reprise", Duration::from_secs(30), || {
+            resume_point(&f, run_id).is_none()
+        })
+        .await;
+    }
+}
+
+/// Ended while set aside and never relaunched: its Point de reprise goes with
+/// it once it is archived.
+#[tokio::test]
+async fn ended_set_aside_then_archived_it_leaves_no_resume_point() {
+    let f = under_a_floor(|_| {}).await;
+    let (session, _) = in_a_copy(&f).await;
+    let run_id = session["run_id"].as_str().unwrap();
     ends_its_turn(&f, &session).await;
     is_set_aside(&f, &session).await;
+    let url = f.daemon.url();
     let (status, ended) = delete_as(&url, K, "alice").await;
     assert_eq!(status, 200, "{ended}");
-    assert!(folder.is_dir(), "kept for a relaunch there");
+    assert!(resume_point(&f, run_id).is_some());
 
-    let (status, back) = post_as(&url, &format!("{K}/relaunch"), "alice", None).await;
-    assert_eq!(status, 200, "{back}");
-    let run = run_state(&f.daemon, session["run_id"].as_str().unwrap()).await;
-    assert_eq!(run["runner"], RUNNER_B, "{run:#}");
-    no_copy_left_in(&folder).await;
-    assert!(elsewhere_than(&f, &folder).await.is_dir());
+    let path = format!("/runs/{run_id}/commands");
+    let archive = Some(json!({ "kind": "cleanup_run", "force": true }));
+    let (status, body) = post_as(&url, &path, "alice", archive).await;
+    assert_eq!(status, 200, "{body}");
+    until("its Point de reprise", Duration::from_secs(30), || {
+        resume_point(&f, run_id).is_none()
+    })
+    .await;
 }
 
 #[tokio::test]

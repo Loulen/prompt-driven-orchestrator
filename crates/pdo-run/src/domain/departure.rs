@@ -72,6 +72,19 @@ pub fn ended_set_aside_from(events: &[Event]) -> Option<&str> {
         .flatten()
 }
 
+/// Whether the work of the Run is still where its last Mise de côté left it,
+/// in its Point de reprise: no agent of it started again since, by a Reprise
+/// that went to its end or by a relaunch.
+pub fn work_still_aside(events: &[Event]) -> bool {
+    let last = events.iter().rev().find(|e| {
+        matches!(
+            e.kind,
+            EventKind::RunSetAside | EventKind::RunResumeDone | EventKind::NodeStarted
+        )
+    });
+    last.is_some_and(|e| e.kind == EventKind::RunSetAside)
+}
+
 /// The text `event` gives under `key`.
 fn text<'a>(event: &'a Event, key: &str) -> Option<&'a str> {
     event.payload.as_ref()?.get(key)?.as_str()
@@ -135,6 +148,25 @@ mod tests {
         assert_eq!(ended_set_aside_from(&events), Some("r1"));
         events.push(on(json!({ "runner": "r2" })));
         assert_eq!(ended_set_aside_from(&events), None);
+    }
+
+    #[test]
+    fn the_work_of_a_run_is_aside_until_an_agent_of_it_starts_again() {
+        let mut events = vec![on(json!({ "runner": "r1" })), started("n")];
+        assert!(!work_still_aside(&events), "never set aside");
+        events.push(ev(EventKind::RunSetAside, None, json!({ "runner": "r1" })));
+        events.push(ev(EventKind::RunHalted, None, json!({})));
+        assert!(work_still_aside(&events), "ended set aside");
+        // Placed again, its work not restored there yet.
+        events.push(on(json!({ "runner": "r2", "resumed_from": "r1" })));
+        assert!(work_still_aside(&events), "placed again");
+        for back in [
+            ev(EventKind::RunResumeDone, None, json!({ "runner": "r2" })),
+            started("n"),
+        ] {
+            let events = [events.clone(), vec![back]].concat();
+            assert!(!work_still_aside(&events), "its agent is back");
+        }
     }
 
     #[test]

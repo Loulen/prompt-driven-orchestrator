@@ -1123,7 +1123,8 @@ was, on the Runner it left when it has a place, else on another. The core never 
   its folder is empty: its agent is told so when it resumes, and told at its launch to keep what
   matters in its Artefacts live.
 - **Meanwhile**, `type_in_session` is `409` (it has no terminal to type in) and `relaunch_session`
-  too (it is not ended). It may be configured, terminated, then relaunched as any session.
+  too (it is not ended). It may be configured, terminated, then relaunched as any session: its
+  uncommitted work is kept until then, and comes back as above; archived, it goes.
 
 ```json
 "state": "awaiting_user",

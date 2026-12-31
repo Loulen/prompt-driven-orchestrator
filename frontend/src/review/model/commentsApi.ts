@@ -31,7 +31,10 @@ export interface ReviewCommentsApi {
   updateDraft: (key: string, text: string) => void;
   cancelEdit: () => void;
   deleteDraft: (key: string) => void;
+  /** Sends the text on screen when the draft is being edited (CORE-703). */
   sendDraft: (key: string) => void;
+  /** CORE-703: the text on screen in the draft's editor; `null` once that editor is gone. */
+  noteTyped: (key: string, text: string | null) => void;
   /** The `+` landed on a sent comment: nothing to open, the page explains. */
   sentLineClicked: () => void;
   /** #751: the human's decision on a sent comment. */

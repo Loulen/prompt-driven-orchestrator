@@ -4,7 +4,7 @@ import type { ReviewComposerContext } from "../../shared/extensions/contract";
 import { useCompletion, type CompletionItem } from "../../shared/extensions/useCompletion";
 import type { RefPair } from "../../run/model/runRefs";
 import type { Anchor } from "../model/drafts";
-import { anchorLabel, sideLabel } from "../model/drafts";
+import { anchorLabel, readWip, sideLabel, writeWip } from "../model/drafts";
 import CompletionList from "./CompletionList";
 import ReviewMarkdown from "./ReviewMarkdown";
 import { Refusable } from "./commentBits";
@@ -39,26 +39,11 @@ interface Props {
   onSave: (text: string) => void;
   onSend: (text: string) => void;
   onCancel: () => void;
+  /** CORE-703: the text on screen after each change, `null` once the editor is gone. Keep it stable across renders. */
+  onText?: (text: string | null) => void;
 }
 
-function readWip(key: string): string {
-  try {
-    return sessionStorage.getItem(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeWip(key: string, text: string): void {
-  try {
-    if (text) sessionStorage.setItem(key, text);
-    else sessionStorage.removeItem(key);
-  } catch {
-    // ignore
-  }
-}
-
-export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisabledReason, sendRefused, onSave, onSend, onCancel }: Props) {
+export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisabledReason, sendRefused, onSave, onSend, onCancel, onText }: Props) {
   const refused = sendDisabledReason ? undefined : sendRefused;
   const [text, setText] = useState<string>(() => initial ?? readWip(wipKey));
   const [tab, setTab] = useState<"write" | "preview">("write");
@@ -76,9 +61,12 @@ export default function CommentEditor({ anchor, pair, initial, wipKey, sendDisab
     return () => window.clearTimeout(t);
   }, []);
 
+  useEffect(() => () => onText?.(null), [onText]);
+
   const change = (v: string) => {
     setText(v);
     writeWip(wipKey, v);
+    onText?.(v);
   };
   const clearWip = () => writeWip(wipKey, "");
   const pickSuggestion = (item: CompletionItem) => {

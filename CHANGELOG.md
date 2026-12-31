@@ -15,6 +15,16 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.147.0
+
+- `pdo trigger create` and `update`: a Trigger given secondary repositories (`--secondary-repo`,
+  `--read-only-repo`), or a new main one (`--repo`), now fires. Its main repository was missing
+  from the list, or was still the former one, and every fire was refused. A Trigger already stored
+  that way is repaired by `pdo trigger update <id> --repo <main>`.
+- Extensions (contract 1.9): a `run/new` section receives every repository chosen in New Run,
+  `context.repositories`: the main one first, then the others. `context.repository` is unchanged.
+  An extension that relies on the new field asks for contract 1.9.
+
 ## 2.146.18
 
 - `pdo node recover` on the same Runner now tells the agent that its session was resumed: its last

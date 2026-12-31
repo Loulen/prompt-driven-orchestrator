@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useEditStore } from "../pipeline/store/editStore";
-import { watchCenter } from "../pipeline/store/centerAsk";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { useNodeLinkFocus } from "../run/store/nodeLinkFocus";
 import { fetchRun } from "../run/api/runs";
 import type { RunState } from "../shared/generated/RunState";
@@ -51,7 +51,7 @@ export function useRunLink(
       if (!target) return;
       const { runId, nodeId, iter } = target;
       const attempt = ++latest;
-      const stillAsked = watchCenter();
+      const stillAsked = askCenterSoon();
       let failure: string | null = null;
       let run: RunState | null = null;
       try {

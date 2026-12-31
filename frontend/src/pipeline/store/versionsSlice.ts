@@ -7,7 +7,7 @@ import type { StoreApi } from "zustand";
 import { fetchPipelineVersion } from "../api/versions";
 import type { EditState } from "./editState";
 import { noteDraftGesture } from "./draftGesture";
-import { watchCenter } from "./centerAsk";
+import { askCenterSoon } from "./centerAsk";
 
 type Set = StoreApi<EditState>["setState"];
 type Get = StoreApi<EditState>["getState"];
@@ -55,7 +55,7 @@ export function versionsSlice(set: Set, get: Get): Partial<EditState> {
 
     restoreVersion: async (pipelineId: string, number: number) => {
       // What the user opens meanwhile keeps the center: the restore goes on behind it (CORE-706).
-      const stillAsked = watchCenter();
+      const stillAsked = askCenterSoon();
       const version = await fetchPipelineVersion(pipelineId, number);
       await get().openPipeline(pipelineId, undefined, stillAsked);
       const { openTabs, pendingSingleTab } = get();

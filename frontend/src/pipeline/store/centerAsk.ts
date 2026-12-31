@@ -18,10 +18,12 @@ export function askCenter(id: string | null): () => boolean {
 }
 
 /**
- * For a gesture that opens a tab only after a first request (a link, a copy):
- * the function returned says whether nothing was asked for since.
+ * For a gesture that names its tab only after a first request (a link, a copy):
+ * it counts from now, what was opening before it is given up. The function
+ * returned says whether nothing was asked for since.
  */
-export function watchCenter(): () => boolean {
+export function askCenterSoon(): () => boolean {
+  askCenter(null);
   const since = asks;
   const pages = useMountedPages.getState().asked;
   return () => asks === since && useMountedPages.getState().asked === pages;

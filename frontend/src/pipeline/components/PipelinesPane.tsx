@@ -8,7 +8,7 @@ import { Copy, FileUp, Funnel, Plus, Trash2, Workflow } from "lucide-react";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import { duplicatePipeline } from "../api/pipelines";
 import { useEditStore } from "../store/editStore";
-import { watchCenter } from "../store/centerAsk";
+import { askCenterSoon } from "../store/centerAsk";
 import { useSelectionStore } from "../../stores/selectionStore";
 import { handleSelectionKeydown } from "../../lib/selectionKeys";
 import { type BulkItem, type BulkOutcome } from "../../lib/bulk";
@@ -137,7 +137,7 @@ export default function PipelinesPane({
   async function handleDuplicate(id: string) {
     if (duplicatingId === id) return;
     setDuplicatingId(id);
-    const stillAsked = watchCenter();
+    const stillAsked = askCenterSoon();
     try {
       const copy = await duplicatePipeline(id);
       await loadPipelines();

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { fetchPipelines } from "../pipeline/api/pipelines";
 import { useEditStore } from "../pipeline/store/editStore";
-import { watchCenter } from "../pipeline/store/centerAsk";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { requestInfoTab } from "../pipeline/store/infoRequest";
 import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
 import { findPipeline } from "../shared/extensions/pipelineKnown";
@@ -57,7 +57,7 @@ export function usePipelineLink(
         return;
       }
       const attempt = ++latest;
-      const stillAsked = watchCenter();
+      const stillAsked = askCenterSoon();
       const screen = usePipelineLinkReturn.getState().screen;
       const from = useEditStore.getState().activeTabId;
       // The entry the link was followed from: « Back » shows its screen again there only.

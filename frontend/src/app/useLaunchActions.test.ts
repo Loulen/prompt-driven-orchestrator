@@ -50,6 +50,21 @@ describe("useLaunchActions — Run now (#341, #348)", () => {
     expect(setSelectedTriggerId).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the last of two Triggers fired, whichever answers first (CORE-706)", async () => {
+    const setSelectedTriggerId = vi.fn();
+    const { result } = setup(false, setSelectedTriggerId);
+    const answers = new Map<string, () => void>();
+    fireTrigger.mockImplementation((id: string) => new Promise<void>((resolve) => answers.set(id, resolve)));
+    for (const id of ["trg-1", "trg-2"]) {
+      act(() => void result.current.handleRunNowTrigger({ ...trigger, id }));
+      await waitFor(() => expect(answers.has(id)).toBe(true));
+    }
+    await act(async () => answers.get("trg-1")!());
+    expect(setSelectedTriggerId).not.toHaveBeenCalled();
+    await act(async () => answers.get("trg-2")!());
+    expect(setSelectedTriggerId.mock.calls).toEqual([["trg-2"]]);
+  });
+
   it("asks first while the Triggers are paused, and fires once confirmed", async () => {
     const { result } = setup(true);
     await act(() => result.current.handleRunNowTrigger(trigger));

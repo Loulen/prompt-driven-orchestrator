@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RUN_INTENT, type OpenIntent } from "../run/model/openIntent";
 import type { Trigger } from "../shared/generated/Trigger";
 import { useEditStore } from "../pipeline/store/editStore";
-import { watchCenter } from "../pipeline/store/centerAsk";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { showToast } from "../shared/ui/toast";
 import { errorAlreadyShown } from "../shared/http/operations";
 import { registerNewRunOpener } from "../shared/extensions/newRun";
@@ -83,7 +83,7 @@ export function useLaunchActions({
   // surfaces as an error toast.
   const fireNow = useCallback(
     async (t: Trigger) => {
-      const stillAsked = watchCenter();
+      const stillAsked = askCenterSoon();
       try {
         const { fireTrigger } = await import("../trigger/api/triggers");
         await fireTrigger(t.id);

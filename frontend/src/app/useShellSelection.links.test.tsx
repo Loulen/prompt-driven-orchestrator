@@ -421,3 +421,28 @@ describe("a link whose first request answers after something else was asked for,
     },
   );
 });
+
+describe("a link followed while something else is opening", () => {
+  it("counts from its click: what was opening is given up", async () => {
+    await mountOn("/", null);
+    const wanted = askCenter("still-opening");
+    await follow("#/runs/r-1");
+    expect(wanted()).toBe(false);
+    expect(window.location.hash).toBe("#/runs/r-1");
+  });
+
+  it("followed twice, opens once, without giving its address back in between", async () => {
+    await mountOn("/#/runs/r-1", RUN_TAB);
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    useEditStore.setState({ loadPipelines: () => slow, pipelines: library as never });
+    await follow("#/pipelines/instance/delivery");
+    const entries = window.history.length;
+    act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+    act(() => answer());
+    await settle();
+    expect(useEditStore.getState().activeTabId).toBe("delivery");
+    expect(window.location.hash).toBe("#/pipelines/instance/delivery");
+    expect(window.history.length).toBe(entries);
+  });
+});

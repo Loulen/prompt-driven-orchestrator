@@ -3,7 +3,7 @@ import { dismissTransientOverlays } from "../lib/overlays";
 import type { PipelineScope } from "../pipeline/model/pipeline";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
-import { watchCenter } from "../pipeline/store/centerAsk";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { useMountedPages } from "../platform/store/mountedPages";
 import { usePresences } from "../run/store/presences";
 import { parsePipelineLink, usePages, type PipelineTarget } from "../shared/extensions/deepLink";
@@ -123,13 +123,15 @@ export function useShellSelection({
   // `#/pipelines/<scope>/<id>`: the Pipeline of that scope opens in its tab, as a click in its list would.
   const loadPipelines = useEditStore((s) => s.loadPipelines);
   const openPipeline = useEditStore((s) => s.openPipeline);
+  const lastLink = useRef(0);
   const openPipelineLink = useCallback(
     async ({ scope, id }: PipelineTarget) => {
-      const stillAsked = watchCenter();
+      const attempt = ++lastLink.current;
+      const stillAsked = askCenterSoon();
       await loadPipelines();
       // A link left meanwhile (another opening, « Back ») is not followed: done, nothing to say.
       const still = parsePipelineLink(window.location.hash);
-      if (still?.scope !== scope || still.id !== id) return true;
+      if (still?.scope !== scope || still.id !== id || attempt !== lastLink.current) return true;
       // Something else asked for meanwhile, still opening: the address is given back too.
       if (!stillAsked()) {
         writeAddress(currentAddress(), "replace");

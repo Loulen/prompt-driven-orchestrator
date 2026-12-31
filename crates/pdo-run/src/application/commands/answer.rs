@@ -74,7 +74,7 @@ impl ReEvalSummary {
             Some(ReEvalTerminal::Asked(end)) => end.to_string(),
             None if !self.skipped.is_empty() => self.skipped.join("; "),
             None => match after.awaiting_reason.as_deref() {
-                Some(why) if changed && after.status == AwaitingUser => parked(why),
+                Some(why) if after.status == AwaitingUser => parked(why),
                 _ => "no eligible spawn".to_string(),
             },
         }
@@ -206,6 +206,11 @@ mod tests {
                 parked_on("region_exhausted"),
                 ended(ReEvalTerminal::Interrupted("no exit".into())),
                 "run interrupted (awaiting user): no exit",
+            ),
+            (
+                parked_on("run_stalled"),
+                with(&[], &[]),
+                "run interrupted (awaiting user): run_stalled: why",
             ),
             (
                 run(RunStatus::Completed),

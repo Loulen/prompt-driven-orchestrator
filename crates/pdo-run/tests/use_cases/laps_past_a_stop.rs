@@ -154,7 +154,7 @@ async fn the_laps_given_are_played_and_the_node_stopped_beside_them_stays_so() {
 }
 
 /// The loop is over: the command starts nothing, and the Run says at once what it
-/// waits for, again and again.
+/// waits for, again and again, as does the answer.
 #[tokio::test]
 async fn a_finished_loop_leaves_the_run_waiting_for_the_stopped_node() {
     for gesture in [cap(5), bump(1), cost(), close()] {
@@ -165,6 +165,8 @@ async fn a_finished_loop_leaves_the_run_waiting_for_the_stopped_node() {
             let answer = command(&w, gesture.clone()).await;
 
             assert_eq!(answer["run_status"], "awaiting_user", "{answer}");
+            let reason = answer["reason"].as_str().unwrap_or_default();
+            assert!(reason.contains("blocked behind: docs"), "{answer}");
             assert_held_by(&w, "docs", &gesture.to_string());
             assert_eq!(starts(&w), before, "{gesture}");
         }

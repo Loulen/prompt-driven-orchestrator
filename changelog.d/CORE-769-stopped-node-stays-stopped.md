@@ -10,3 +10,5 @@ level: patch
 - A loop out of laps, or closed by hand, while one of its nodes is stopped names that node in the
   reason of the Run.
 - One of these commands on a cancelled Run starts again at once the nodes the cancel stopped.
+- A command on the routing (`region`, `force-route`, `resume`) that starts nothing in a Run already
+  waiting for its user answers with what the Run waits for, no longer "no eligible spawn".

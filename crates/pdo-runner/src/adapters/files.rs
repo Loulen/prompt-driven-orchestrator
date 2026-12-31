@@ -13,7 +13,7 @@ use tracing::warn;
 mod git;
 pub use git::{
     delete_remote_branch, fetch_branch, follow_branch, git, push_address, push_branch,
-    secondary_address,
+    secondary_address, BranchAddress,
 };
 
 use crate::domain::contract::FileBlob;

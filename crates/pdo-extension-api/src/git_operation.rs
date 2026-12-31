@@ -39,8 +39,9 @@ pub struct GitOperation {
     /// The Projet the operation is in, if any.
     pub project: Option<String>,
     /// The remote's URL, as git is given it: for a fetch or a push of the
-    /// daemon, the one the settings of its machine give
-    /// ([`GitAddress::reached`]); for a clone, the written one, which git then
+    /// daemon, the one the settings of its machine give for that remote (a
+    /// push to a `pushurl` may still go elsewhere: [`GitAddress::reached`]
+    /// says where); for a clone, the written one, which git then
     /// rewrites itself. For a [`GitOperationKind::Guard`], the path of the
     /// target repository.
     pub url: String,

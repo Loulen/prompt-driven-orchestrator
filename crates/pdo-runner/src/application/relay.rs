@@ -44,11 +44,18 @@ impl RunOwner {
 /// The credentials of a network git operation on `address` for the Run of
 /// `owner` (the extensions', else the daemon's): the push and the fetch of
 /// its branch, which the daemon's git makes, or the `clone` of its
-/// repositories, which the Runner makes from the address as written.
+/// repositories, which the Runner makes from the address as written. `url` is
+/// the one git is given when no variable comes with it.
 pub trait NetworkGit: Send + Sync {
     /// Its credentials, with whose they are and the hint its refusal ends
     /// with.
-    fn credentials(&self, address: &GitAddress, owner: &RunOwner, clone: bool) -> GitCredentials;
+    fn credentials(
+        &self,
+        url: &str,
+        address: &GitAddress,
+        owner: &RunOwner,
+        clone: bool,
+    ) -> GitCredentials;
 }
 
 /// No credentials: git's own.
@@ -56,7 +63,7 @@ pub trait NetworkGit: Send + Sync {
 pub struct DaemonCredentials;
 
 impl NetworkGit for DaemonCredentials {
-    fn credentials(&self, _: &GitAddress, _: &RunOwner, _clone: bool) -> GitCredentials {
+    fn credentials(&self, _: &str, _: &GitAddress, _: &RunOwner, _clone: bool) -> GitCredentials {
         GitCredentials::daemon()
     }
 }

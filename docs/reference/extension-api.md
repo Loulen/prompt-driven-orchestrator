@@ -2017,9 +2017,9 @@ both, so an extension can choose which one its variables are for:
 | Field | What it holds |
 | --- | --- |
 | `address.written` | the address as the repository's configuration has it (`remote.<name>.url`, or `pushurl` for a push), or as it was typed, no setting applied |
-| `address.effective` | what the settings of the daemon's machine turn it into; absent when they change nothing |
+| `address.effective` | where the settings of the daemon's machine send the operation, when no variable comes with it; absent when that is the written address |
 | `other_addresses` | the same two fields for each other remote the gesture reaches: the ones fetched beside this one, each with an operation of its own, and the submodules of the repository; absent when there is none |
-| `url` | unchanged since before 1.14: `effective` (else `written`) for the fetch and the push the daemon makes, `written` for a clone |
+| `url` | unchanged since before 1.14, the URL git is given: for a fetch or a push the daemon makes, the one `git remote get-url` (`--push`) says, which is `effective` (else `written`) but for the case below; for a clone, `written` |
 
 ```json
 { "actor": { "kind": "local_operator" }, "project": "p1", "kind": "fetch",
@@ -2034,6 +2034,10 @@ contract reads the fields it knew and ignores these.
 
 - **Without a variable, the machine's settings apply**, as before: an extension that gives none
   changes nothing.
+- **`effective` may differ from `url` for a push.** The daemon pushes the branch of a Run on a
+  provided Runner by its URL, and git applies `pushInsteadOf` to a URL, not to a remote that has a
+  `pushurl`. With both, `url` is the `pushurl` and `effective` is where the push goes; the fetch of
+  the same branch, which `pushInsteadOf` leaves alone, has no `effective`.
 - **To reach the written address**, give a rule that rewrites it into itself, through
   `GIT_CONFIG_COUNT`: `url.<written>.insteadOf` = `<written>`, and `url.<written>.pushInsteadOf` =
   `<written>` for a push. git applies the longest rule that matches, so it wins over a rule on a

@@ -74,7 +74,7 @@ impl ProvidedRunner for RemoteRunner {
             return;
         };
         let branch = format!("pdo/run-{run_id}");
-        let (url, env) = self.daemon_git(run_id, &address);
+        let (url, env) = self.daemon_push(run_id, &address);
         match files::delete_remote_branch(daemon_root, &url, &branch, &env) {
             Ok(()) => info!("run {run_id}: not created; its branch {branch} deleted from {url}"),
             Err(e) => warn!("run {run_id}: not created; its branch {branch} left on {url}: {e:#}"),
@@ -224,8 +224,8 @@ impl ProvidedRunner for RemoteRunner {
         // The mirror was reset to the last pushed commit: the Runner starts
         // from it too, even from a clone it kept.
         let head = self.wiring.local.rev_parse(&worktree, "HEAD");
-        let url = &address.written;
-        let clone = self.git_credentials(run_id, &address, true);
+        let url = &address.fetch.written;
+        let clone = self.clone_credentials(run_id, &address.fetch);
         let value = self
             .request(
                 RunnerRequest::PrepareRun(PrepareRun {
@@ -264,7 +264,7 @@ impl ProvidedRunner for RemoteRunner {
         for (repo, snapshot, sha) in secondaries {
             let address = files::secondary_address(repo, sha);
             let url = &address.written;
-            let clone = self.git_credentials(run_id, &address, true);
+            let clone = self.clone_credentials(run_id, &address);
             self.request(
                 RunnerRequest::CreateSecondarySnapshot {
                     git_env: clone.env.clone().into_iter().collect(),
@@ -382,7 +382,7 @@ impl ProvidedRunner for RemoteRunner {
         let Some(address) = run_origin(daemon_root, run_id) else {
             return Ok(None);
         };
-        let (url, env) = self.daemon_git(run_id, &address);
+        let (url, env) = self.daemon_fetch(run_id, &address);
         let worktree = run_tree_at(daemon_root, run_id);
         let branch = format!("pdo/run-{run_id}");
         files::follow_branch(&worktree, &url, &branch, &env).map(Some)

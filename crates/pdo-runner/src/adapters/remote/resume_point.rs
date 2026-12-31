@@ -116,7 +116,7 @@ impl RemoteRunner {
         let Some(address) = self.run_address(run_id) else {
             return Ok(None);
         };
-        let (url, env) = self.daemon_git(run_id, &address);
+        let (url, env) = self.daemon_fetch(run_id, &address);
         let restored = resume_point::restore(working_dir, &url, refs, &env)?;
         if let Some(commit) = &restored {
             info!(
@@ -193,7 +193,7 @@ impl RemoteRunner {
         else {
             return Ok(0);
         };
-        let (url, env) = self.daemon_git(run_id, &address);
+        let (url, env) = self.daemon_push(run_id, &address);
         resume_point::delete_run(daemon_root, &url, run_id, &env)
     }
 }

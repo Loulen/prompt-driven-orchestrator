@@ -286,14 +286,18 @@ impl Workspace {
         Ok((name, path))
     }
 
-    /// Whether `path` is a repository whose remote is `url`.
+    /// Whether `path` is a repository whose remote (`origin`, else the first)
+    /// is `url`: as it is written there, or as this machine's git settings
+    /// rewrite it.
     fn is_clone_of(&self, path: &Path, url: &str) -> bool {
         let Ok(repo) = self.git.validate_repository(&path.to_string_lossy()) else {
             return false;
         };
-        self.git
-            .remote_url(&repo)
-            .is_some_and(|remote| same_remote(&remote, url))
+        let remotes = self.git.remotes(&repo).unwrap_or_default();
+        let address = remotes.into_iter().next().and_then(|r| r.address);
+        address.is_some_and(|address| {
+            same_remote(&address.written, url) || same_remote(address.reached(), url)
+        })
     }
 }
 
@@ -467,6 +471,32 @@ mod tests {
         assert_eq!((job.state, job.reused), (CloneState::Done, true));
         assert!(f.git.reached().is_empty() && f.git.cloned().is_empty());
         assert_eq!(f.projects.all()[0].members, vec!["/repo".to_string()]);
+    }
+
+    /// The clone holds the address as it was typed; git says the rewritten
+    /// one. Both name it, another repository's does not.
+    #[tokio::test]
+    async fn a_clone_whose_address_the_machine_rewrites_is_reused_by_the_typed_one() {
+        let f = crate::application::testing::without_extension();
+        f.git
+            .rewrite("https://me:token@example.com/", "ssh://git@mirror.test/");
+        let op = Actor::LocalOperator;
+        for (url, cloned) in [
+            ("https://example.com/acme/repo.git", true),
+            ("ssh://git@mirror.test/acme/repo.git", true),
+            ("https://example.com/other/repo.git", false),
+        ] {
+            let target = f.workspace.clone_target(&op, url, None).await.unwrap();
+            assert_eq!(target.path, "/clones/repo");
+            assert_eq!(target.cloned, cloned, "{url}");
+        }
+        let job = f
+            .workspace
+            .clone_repository(&op, request("https://example.com/acme/repo.git"))
+            .await
+            .unwrap();
+        assert_eq!((job.state, job.reused), (CloneState::Done, true));
+        assert!(f.git.cloned().is_empty());
     }
 
     #[tokio::test]

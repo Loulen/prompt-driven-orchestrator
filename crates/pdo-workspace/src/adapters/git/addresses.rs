@@ -50,6 +50,41 @@ pub fn reached_with(
     (!url.is_empty()).then_some(url)
 }
 
+/// Where git goes when it is given a URL itself, no remote's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachedByUrl {
+    /// `git fetch <url>`.
+    pub fetch: String,
+    /// `git push <url>`.
+    pub push: String,
+}
+
+/// Where git goes from `repo` for `url`, given by itself with `env` in its
+/// environment. A push by URL may go elsewhere than a push to the remote that
+/// has this `pushurl`: git spares the latter `pushInsteadOf`, not the former.
+pub fn reached_by_url(
+    repo: &Path,
+    url: &str,
+    env: &BTreeMap<String, String>,
+) -> Option<ReachedByUrl> {
+    // A remote of this command alone, with no `pushurl`: git resolves it as
+    // it does a URL.
+    const PROBE: &str = "pdo-by-url";
+    let setting = format!("remote.{PROBE}.url={url}");
+    let listed = said(repo, &["-c", &setting, "remote", "-v"], env)?;
+    let of = |way: &str| {
+        listed
+            .lines()
+            .filter_map(|line| line.strip_prefix(PROBE)?.strip_prefix('\t'))
+            .find_map(|line| line.strip_suffix(way))
+            .map(str::to_string)
+    };
+    Some(ReachedByUrl {
+        fetch: of(" (fetch)")?,
+        push: of(" (push)")?,
+    })
+}
+
 /// The first `remote.<name>.<key>` of `repo`, the one git uses when there are
 /// several.
 fn written(repo: &Path, name: &str, key: &str) -> Option<String> {

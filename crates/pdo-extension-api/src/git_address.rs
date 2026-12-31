@@ -9,8 +9,8 @@ pub struct GitAddress {
     /// `pushurl` for a push), or as a person typed it: no `url.<base>.insteadOf`
     /// nor `pushInsteadOf` applied.
     pub written: String,
-    /// What those settings rewrite it into, when they change it: another
-    /// host, another protocol. `None`: git reaches it as written.
+    /// Where those settings send the operation, when that is elsewhere:
+    /// another host, another protocol. `None`: git reaches it as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective: Option<String>,
 }

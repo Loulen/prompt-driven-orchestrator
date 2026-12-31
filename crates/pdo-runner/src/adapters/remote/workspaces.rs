@@ -51,8 +51,8 @@ impl Workspaces for RemoteRunner {
                 run.address = Some(address.clone());
             }
             // Cloned as written: this machine's settings are not the Runner's.
-            let url = &address.written;
-            let clone = self.git_credentials(&run_id, &address, true);
+            let url = &address.fetch.written;
+            let clone = self.clone_credentials(&run_id, &address.fetch);
             let value = self
                 .request(
                     RunnerRequest::PrepareRun(PrepareRun {
@@ -216,7 +216,7 @@ impl Workspaces for RemoteRunner {
         let run = run_of_path(dest_dir).unwrap_or_default();
         let address = files::secondary_address(secondary_repo, sha);
         let url = &address.written;
-        let clone = self.git_credentials(&run, &address, true);
+        let clone = self.clone_credentials(&run, &address);
         self.request(
             RunnerRequest::CreateSecondarySnapshot {
                 git_env: clone.env.clone().into_iter().collect(),

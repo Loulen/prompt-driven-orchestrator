@@ -94,13 +94,17 @@ impl AgentApi for LoopbackApi {
 pub(crate) struct ExtensionGit(pub(crate) Arc<dyn ExtensionHost>);
 
 impl NetworkGit for ExtensionGit {
-    fn credentials(&self, address: &GitAddress, owner: &RunOwner, clone: bool) -> GitCredentials {
-        // The Runner's git is given the written address; the settings of the
-        // daemon's machine only apply to what the daemon's git does.
-        let (kind, url) = if clone {
-            (GitOperationKind::Clone, address.written.as_str())
+    fn credentials(
+        &self,
+        url: &str,
+        address: &GitAddress,
+        owner: &RunOwner,
+        clone: bool,
+    ) -> GitCredentials {
+        let kind = if clone {
+            GitOperationKind::Clone
         } else {
-            (GitOperationKind::Fetch, address.reached())
+            GitOperationKind::Fetch
         };
         let actor = owner.actor.clone().unwrap_or(Actor::LocalOperator);
         let mut operation = GitOperation::new(actor, url, kind).at(address.clone());

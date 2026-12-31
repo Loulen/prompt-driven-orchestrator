@@ -28,7 +28,13 @@ pub(crate) const RUN: &str = "20261217-000001-abc0001";
 pub(crate) struct SeenOwners(Mutex<Vec<RunOwner>>);
 
 impl NetworkGit for SeenOwners {
-    fn credentials(&self, _: &GitAddress, owner: &RunOwner, _clone: bool) -> GitCredentials {
+    fn credentials(
+        &self,
+        _: &str,
+        _: &GitAddress,
+        owner: &RunOwner,
+        _clone: bool,
+    ) -> GitCredentials {
         self.0.lock().unwrap().push(owner.clone());
         GitCredentials::daemon()
     }

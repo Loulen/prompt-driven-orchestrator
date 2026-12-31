@@ -128,6 +128,33 @@ async fn a_url_is_cloned_in_full_into_the_clones_folder_joins_the_projet_and_is_
     assert!(marker.exists(), "the clone was not made again");
 }
 
+/// The rewriting is written in the clone's own configuration, never in the
+/// machine's `~/.gitconfig`: git then says another address than the typed one.
+#[tokio::test]
+async fn a_clone_whose_address_git_rewrites_is_still_the_one_of_its_url() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let url = origin(&source.path().join("analytics"));
+    let clones = tempfile::tempdir().unwrap();
+    set_clones_folder(&daemon, &clones.path().display().to_string()).await;
+    let ask = serde_json::json!({ "url": url });
+    let (_, job) = flow::post_json(&daemon, "/repos/clones", ask.clone()).await;
+    let done = settled(&daemon, job["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+    let clone = clones.path().join("analytics");
+    let rule = "url.https://mirror.test/.insteadOf";
+    flow::git(&clone, &["config", rule, "file:///"]);
+    let said = flow::git(&clone, &["remote", "get-url", "origin"]);
+    assert!(said.starts_with("https://mirror.test/"), "{said}");
+
+    let target = daemon
+        .get_json(&format!("/repos/clone-target?url={}", urlencode(&url)))
+        .await;
+    assert_eq!(target["cloned"], true, "{target}");
+    let (_, again) = flow::post_json(&daemon, "/repos/clones", ask).await;
+    assert_eq!(again["reused"], true, "{again}");
+}
+
 #[tokio::test]
 async fn a_failed_or_refused_clone_leaves_nothing_and_says_why() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();

@@ -1,12 +1,13 @@
 //! The git moves of a cloned workspace across the link (CORE-388): push,
 //! fetch, fast-forward, and the `git` call they share.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
 use anyhow::{bail, Context};
-use pdo_kernel::extension_host::GitAddress;
-use pdo_workspace::adapters::git::addresses::remote_address;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
+use pdo_workspace::adapters::git::addresses::{reached_by_url, remote_address};
 use tracing::warn;
 
 /// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr,
@@ -32,9 +33,52 @@ pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Resul
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Where the branch of a Run goes: the `origin` of its repository, as it is
+/// pushed to. The daemon's git is given it by its URL, for a push as for a
+/// fetch, and each goes where this machine's settings send that URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchAddress {
+    /// The URL given to git when no variable comes with it: `origin`'s, this
+    /// machine's settings applied.
+    pub url: String,
+    /// The address, and where a push to [`Self::url`] goes.
+    pub push: GitAddress,
+    /// The address, and where a fetch from [`Self::url`] goes.
+    pub fetch: GitAddress,
+}
+
+impl BranchAddress {
+    /// The address as the repository's configuration has it, the one a Runner
+    /// is given.
+    pub fn written(&self) -> &str {
+        &self.push.written
+    }
+
+    /// The URL the daemon's git is given with `credentials`. With an
+    /// extension's variables, the address as written, so that they may undo
+    /// what the machine's settings make of it; without any, what those
+    /// settings give, as ever.
+    pub fn given_with(&self, credentials: &GitCredentials) -> &str {
+        if credentials.env.is_empty() {
+            &self.url
+        } else {
+            self.written()
+        }
+    }
+}
+
 /// The address `repo` pushes to: its `origin`'s.
-pub fn push_address(repo: &Path) -> Option<GitAddress> {
-    remote_address(repo, "origin", true)
+pub fn push_address(repo: &Path) -> Option<BranchAddress> {
+    let origin = remote_address(repo, "origin", true)?;
+    let url = origin.reached().to_string();
+    let (push, fetch) = match reached_by_url(repo, &url, &BTreeMap::new()) {
+        Some(reached) => (
+            origin.clone().rewritten_to(reached.push),
+            origin.rewritten_to(reached.fetch),
+        ),
+        None => (origin.clone(), origin),
+    };
+    Some(BranchAddress { url, push, fetch })
 }
 
 /// Where a secondary repository is cloned from on the other end: its
@@ -46,7 +90,7 @@ pub fn secondary_address(repo: &Path, sha: &str) -> GitAddress {
             .map(|out| out.lines().any(|l| l.trim().starts_with("origin/")))
             .unwrap_or(false);
         if on_origin {
-            return address;
+            return address.fetch;
         }
     }
     GitAddress::new(repo.to_string_lossy())
@@ -109,4 +153,87 @@ pub fn fetch_branch(
 ) -> anyhow::Result<()> {
     let refspec = format!("+refs/heads/{branch}:refs/heads/{branch}");
     git(repo, &["fetch", "--quiet", url, &refspec], env).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WRITTEN: &str = "https://forge.test/app.git";
+
+    /// A repository whose `origin` is [`WRITTEN`], with these settings.
+    fn repo(settings: &[(&str, &str)]) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        git(tmp.path(), &["init", "--quiet"], &[]).unwrap();
+        git(tmp.path(), &["remote", "add", "origin", WRITTEN], &[]).unwrap();
+        for (key, value) in settings {
+            git(tmp.path(), &["config", key, value], &[]).unwrap();
+        }
+        tmp
+    }
+
+    fn rewritten(to: &str) -> GitAddress {
+        GitAddress::new(WRITTEN).rewritten_to(to)
+    }
+
+    #[test]
+    fn a_rewritten_origin_is_given_rewritten_unless_variables_come_with_it() {
+        let tmp = repo(&[("url.git@forge.test:.insteadOf", "https://forge.test/")]);
+        let address = push_address(tmp.path()).unwrap();
+        let there = rewritten("git@forge.test:app.git");
+        assert_eq!((&address.push, &address.fetch), (&there, &there));
+        let hinted = GitCredentials::daemon().with_hint(Some("Store a token.".into()));
+        assert_eq!(address.given_with(&hinted), "git@forge.test:app.git");
+        let env = [("GIT_CONFIG_COUNT".to_string(), "0".to_string())].into();
+        let provided = GitCredentials::provided(env, "Alice", None);
+        assert_eq!(address.given_with(&provided), WRITTEN);
+    }
+
+    /// A machine that only rewrites pushes: a fetch of the written address
+    /// would go elsewhere than where the Run's branch was pushed.
+    #[test]
+    fn a_branch_is_fetched_from_where_it_is_pushed() {
+        let tmp = repo(&[("url.git@forge.test:.pushInsteadOf", "https://forge.test/")]);
+        let address = push_address(tmp.path()).unwrap();
+        assert_eq!(address.url, "git@forge.test:app.git");
+        assert_eq!(address.fetch, rewritten("git@forge.test:app.git"));
+        assert_eq!(address.push, address.fetch);
+    }
+
+    /// git spares a remote's own `pushurl` its `pushInsteadOf`, but not a URL
+    /// it is given: the push goes there, the fetch does not.
+    #[test]
+    fn a_push_to_a_pushurl_says_where_it_really_goes() {
+        let tmp = repo(&[("remote.origin.pushurl", WRITTEN)]);
+        let mirror = tmp.path().join("mirror/");
+        git(
+            tmp.path(),
+            &["init", "--quiet", "--bare", "mirror/app.git"],
+            &[],
+        )
+        .unwrap();
+        let rule = format!("url.{}.pushInsteadOf", mirror.display());
+        git(tmp.path(), &["config", &rule, "https://forge.test/"], &[]).unwrap();
+
+        let address = push_address(tmp.path()).unwrap();
+        assert_eq!(address.url, WRITTEN);
+        assert_eq!(address.fetch, GitAddress::new(WRITTEN));
+        let there = mirror.join("app.git");
+        assert_eq!(address.push, rewritten(&there.to_string_lossy()));
+
+        let commit = [
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "x",
+        ];
+        git(tmp.path(), &["checkout", "-qb", "b"], &[]).unwrap();
+        git(tmp.path(), &commit, &[]).unwrap();
+        push_branch(tmp.path(), &address.url, "b", &[]).unwrap();
+        git(&there, &["rev-parse", "refs/heads/b"], &[]).unwrap();
+    }
 }

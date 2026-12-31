@@ -360,14 +360,20 @@ mod tests {
     }
 
     #[test]
-    fn an_open_defaults_to_the_home_folder_in_no_projet() {
+    fn an_open_names_no_folder_and_no_projet_by_default() {
         let open = OpenSession::shell("s");
-        assert_eq!(open.folder, HostedFolder::Home);
+        assert_eq!(open.folder, HostedFolder::Unset);
         assert_eq!(open.project, None);
         assert_eq!(open.config, HostedConfig::default());
         let open: OpenSession =
             serde_json::from_value(serde_json::json!({ "key": "a", "kind": "agent" })).unwrap();
         assert_eq!(open, OpenSession::agent("a"));
+        // What an extension built on an earlier contract sends for its default.
+        let open: OpenSession = serde_json::from_value(
+            serde_json::json!({ "key": "a", "kind": "agent", "folder": { "kind": "home" } }),
+        )
+        .unwrap();
+        assert_eq!(open.folder, HostedFolder::Home);
         let open = OpenSession::agent("b")
             .in_project("p1")
             .in_folder(HostedFolder::ProjectRepo)

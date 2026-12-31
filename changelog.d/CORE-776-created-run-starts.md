@@ -17,3 +17,5 @@ api: patch
   unanswered" when its Runner did not answer, instead of "Session died".
 - A node started by hand on a Runner slow to answer no longer holds back the nodes of every other
   Run until its launch ends.
+- A node started by hand just as its Run is paused is refused with the reason, and no session opens.
+  The answer used to be "started" while its agent was stopped at once.

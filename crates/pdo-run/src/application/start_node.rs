@@ -62,6 +62,15 @@ pub(super) fn conflict(reason: impl Into<String>) -> Response {
     (StatusCode::CONFLICT, error).into_response()
 }
 
+/// Why the transition guard refuses `started`, a `NodeStarted`, in `run`.
+pub(super) fn start_refusal(run: &state::RunState, started: &event::Event) -> Option<String> {
+    match transition_guard::validate_transition(Some(run), started) {
+        transition_guard::Verdict::Allow => None,
+        transition_guard::Verdict::NoOp { reason } => Some(reason),
+        transition_guard::Verdict::Reject { reason } => Some(reason.to_string()),
+    }
+}
+
 /// Force-spawn a node now, without waiting for its upstream producers. The single
 /// implementation behind both consumers: the UI **Start** button and the Pipeline
 /// Manager `start_node` `/commands` kind, so the guards live in exactly one place.
@@ -69,11 +78,11 @@ pub(super) fn conflict(reason: impl Into<String>) -> Response {
 /// Guards run **before** any side effect, in order:
 ///  - run must exist (`404`) and the node must not already be `Running` (`409`);
 ///  - the derived `NodeStarted` is pre-validated through [`transition_guard`], which
-///    is what makes the refusal a `409` here instead of an `error!` swallowed by the
-///    append loop of the launch. `RunStatus::is_live()` is deliberately *not* the predicate:
-///    it admits `Paused`, which the append backstop rejects, and that gap would
-///    orphan a session on a paused run. Pre-validating the actual event with the same
-///    guard the backstop uses keeps the two in lockstep.
+///    is what makes the refusal a `409` before anything is prepared. The launch asks
+///    it again right before it writes, for a Pause come meanwhile.
+///    `RunStatus::is_live()` is deliberately *not* the predicate: it admits
+///    `Paused`, which the append backstop rejects. Pre-validating the actual event
+///    with the same guard the backstop uses keeps the two in lockstep.
 ///  - `admission_lock` is held from the cap check to the append of the
 ///    `NodeStarted`, an atomic check-and-reserve, and let go before the launch, as
 ///    `spawn_node` does. Force-spawn fails fast rather than queueing to `waiting`
@@ -136,10 +145,8 @@ pub async fn force_spawn_node(
         iter: Some(iter),
         payload: None,
     };
-    match transition_guard::validate_transition(Some(&run_state), &started_probe) {
-        transition_guard::Verdict::Allow => {}
-        transition_guard::Verdict::NoOp { reason } => return conflict(reason),
-        transition_guard::Verdict::Reject { reason } => return conflict(reason.to_string()),
+    if let Some(reason) = start_refusal(&run_state, &started_probe) {
+        return conflict(reason);
     }
 
     let repo_root = effective_repo_root(state, &run_state);

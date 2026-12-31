@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use tracing::{error, info, warn};
 
 use crate::application::admission_count::count_global_live_sessions;
+use crate::application::append_event::{Appended, TransitionRejected};
 use crate::application::events::{append_event, load_projected};
 use crate::application::node::primitives as node_primitives;
 use crate::application::node::spawn::{
@@ -19,9 +20,10 @@ use crate::application::node::spawn::{
 };
 use crate::application::paths::{effective_repo_root, run_worktree};
 use crate::application::rearm_sandbox::Rearmed;
+use crate::application::reopen::preview_reopen;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::settings::{stored_autocomplete_turn_end, stored_session_cap};
-use crate::application::start_node::conflict;
+use crate::application::start_node::{conflict, start_refusal};
 use crate::domain::{admission, event, state, transition_guard};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline::{NodeDef, PipelineDef};
@@ -101,6 +103,61 @@ pub(super) fn refused(reason: String) -> Response {
 fn failed(reason: String) -> Response {
     let error = Json(serde_json::json!({ "error": reason }));
     (StatusCode::INTERNAL_SERVER_ERROR, error).into_response()
+}
+
+/// Write the start `prepared`: the re-open an ended Run needs, the audit
+/// `issued`, then the `NodeStarted`. `Err`, the answer: the Run no longer takes
+/// this start, and nothing is written, or the log does not hold it.
+///
+/// To call with the admission lock held, which holds back the end of the Run.
+/// Its pause is held back here, from the last read of the log to the write: the
+/// preparation, which may be long, let it through.
+async fn write_start(
+    state: &Runs,
+    run_id: &str,
+    prepared: &node_primitives::StartNodeResult,
+    issued: Option<event::Event>,
+    rearmed: &mut Option<Rearmed>,
+) -> Result<(), Box<Response>> {
+    let _pause_held_back = state.hold_pause().await;
+    let (events, now) = load_projected(state, run_id).await?;
+    let reopened = preview_reopen(&events, now.clone());
+    for start in &prepared.events {
+        if let Some(reason) = start_refusal(&reopened, start) {
+            return Err(Box::new(conflict(reason)));
+        }
+    }
+    if let Some(mut admitted) = rearmed.take() {
+        // Asked of the state as projected: the preview already reads live.
+        admitted.run_state = now;
+        admitted.reopen(state).await.map_err(unwritten)?;
+    }
+    // CORE-506: en lancement from its reservation on.
+    if let Some(spawn) = &prepared.spawn {
+        state
+            .runner()
+            .expect_launch(spawn.key(), &spawn.session_name);
+    }
+    let issued = issued.map(|ev| event::Event {
+        ts: pdo_kernel::clock::now_iso(),
+        ..ev
+    });
+    for ev in issued.iter().chain(&prepared.events) {
+        if let Appended::NoOp { reason } = append_event(state, ev).await.map_err(unwritten)? {
+            return Err(Box::new(conflict(reason)));
+        }
+    }
+    Ok(())
+}
+
+/// The answer to a Start whose events the log did not take: the refusal of the
+/// transition guard (the Run archived meanwhile), or the failure of the write.
+fn unwritten(error: anyhow::Error) -> Box<Response> {
+    error!("a start by hand could not be written: {error:#}");
+    Box::new(match error.downcast_ref::<TransitionRejected>() {
+        Some(rejected) => conflict(rejected.reason.to_string()),
+        None => failed(format!("error: {error:#}")),
+    })
 }
 
 /// `rearmed` is taken once the re-open is written.
@@ -216,28 +273,16 @@ async fn reserve_and_launch(
     }
 
     let result = node_primitives::start_node(&params);
-    let executed = result.outcome == node_primitives::PrimitiveOutcome::Executed;
-    if let Some(mut admitted) = rearmed.take_if(|_| executed) {
-        // Asked of the state as projected: the preview already reads live.
-        admitted.run_state = as_projected;
-        if let Err(e) = admitted.reopen(state).await {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
-        }
-    }
-    let issued = issued.map(|ev| event::Event {
-        ts: pdo_kernel::clock::now_iso(),
-        ..ev
-    });
-
-    // CORE-506: en lancement from its reservation on.
-    if let Some(spawn) = &result.spawn {
-        state
-            .runner()
-            .expect_launch(spawn.key(), &spawn.session_name);
-    }
-    for ev in issued.iter().filter(|_| executed).chain(&result.events) {
-        if let Err(e) = append_event(state, ev).await {
-            error!("failed to append event: {e}");
+    if result.outcome == node_primitives::PrimitiveOutcome::Executed {
+        if let Err(answer) = write_start(state, run_id, &result, issued, rearmed).await {
+            // No session without its `NodeStarted`: what was made for it goes.
+            let made = result.spawn.as_ref().and_then(|s| s.created.as_ref());
+            if let Some((dir, branch)) = made {
+                state
+                    .runner()
+                    .reap_orphan_sub_worktree(&repo_root, dir, branch);
+            }
+            return *answer;
         }
     }
 
@@ -247,9 +292,9 @@ async fn reserve_and_launch(
     drop(admission_guard);
 
     // Reserve, THEN spawn (ADR-0038). Spawning first leaves a live session with no
-    // `NodeStarted` in the log, and the orphan sweep kills exactly that. Appending
-    // first also means a rejected append leaves no orphan session; a spawn that
-    // fails then is recorded and answered as `spawn_node`'s is.
+    // `NodeStarted` in the log, and the orphan sweep kills exactly that. A start
+    // the log does not hold returned above; a spawn that fails from here on is
+    // recorded and answered as `spawn_node`'s is.
     if let Some(spawn) = &result.spawn {
         match spawn.execute(state.runner()) {
             // CORE-61: the session is up, started by the Run's creator. The

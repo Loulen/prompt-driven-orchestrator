@@ -18,6 +18,7 @@ use pdo_workspace::domain::project::{Project, StoredSetting};
 use pretty_assertions::assert_eq;
 use serde_json::{json, Value};
 
+use crate::end_race::send;
 use crate::fakes::*;
 
 /// The harnesses of the user's descriptor file. `sh` is on every machine:
@@ -565,6 +566,76 @@ async fn a_start_by_hand_that_finds_its_session_up_leaves_the_node_running() {
     assert_eq!(kinds(&w, "r1").last(), Some(&EventKind::NodeStarted));
     let run = state(&w, "r1");
     assert_eq!(run.nodes["worker"].status, NodeStatus::Running);
+}
+
+/// A Pause written while the Start prepares its launch: Start says why it is
+/// refused, whichever door asked, and leaves nothing: no event, not even the
+/// audit of the command, no session, no sub-worktree. The Run resumed, the same
+/// Start goes through.
+#[tokio::test]
+async fn a_start_by_hand_overtaken_by_a_pause_is_refused_and_opens_no_session() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        isolated: true,
+        ..Default::default()
+    };
+    for by_command in [false, true] {
+        let Seeded {
+            w,
+            tmux,
+            home: _home,
+        } = seeded(&setup).await;
+        let mut expected = kinds(&w, "r1");
+        expected.push(EventKind::RunPaused);
+        *w.store.overtaken_by.lock().unwrap() = vec![event("r1", EventKind::RunPaused, None)];
+
+        let (status, answer) = if by_command {
+            let start = json!({ "kind": "start_node", "node_id": "worker" });
+            send(&w, start).await.await.unwrap()
+        } else {
+            start_by_hand(&w).await
+        };
+        assert_eq!(status, 409, "{answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.contains("run r1 is Paused"), "{error}");
+        assert_eq!(kinds(&w, "r1"), expected);
+        assert!(tmux.opened.lock().unwrap().is_empty());
+        let branches = git(&w, &["branch", "--format=%(refname:short)"]);
+        assert_eq!(branches, "main\npdo/run-r1");
+
+        let resumed = event("r1", EventKind::RunResumed, None);
+        w.runs.append_event().execute(&resumed).await.unwrap();
+        let again = start_by_hand(&w).await;
+        assert_eq!(again, (200, json!({ "ok": true, "iter": 1 })));
+        assert_eq!(tmux.opened.lock().unwrap().len(), 1);
+    }
+}
+
+/// The start cannot be written to the log: no session opens without it, and
+/// Start says the error.
+#[tokio::test]
+async fn a_start_by_hand_the_log_does_not_hold_opens_no_session() {
+    let setup = Setup {
+        worker: "    agent_choice: { mode: custom, harness: probe }\n",
+        isolated: true,
+        ..Default::default()
+    };
+    let Seeded {
+        w,
+        tmux,
+        home: _home,
+    } = seeded(&setup).await;
+    let before = kinds(&w, "r1");
+    *w.store.failing_summary.lock().unwrap() = true;
+
+    let (status, answer) = start_by_hand(&w).await;
+    assert_eq!(status, 500, "{answer}");
+    let error = answer["error"].as_str().unwrap();
+    assert!(error.contains("failed to write the run summary"), "{error}");
+    assert_eq!(kinds(&w, "r1"), before);
+    assert!(tmux.opened.lock().unwrap().is_empty());
+    let branches = git(&w, &["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main\npdo/run-r1");
 }
 
 /// A launch may take minutes on a Runner that does not answer: meanwhile the

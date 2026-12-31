@@ -29,7 +29,11 @@ impl ReviewRuns for HeldStart {
         self.inner.load(run_id)
     }
     fn append<'a>(&'a self, event: &'a Event) -> BoxFuture<'a, Result<(), String>> {
-        self.inner.append(event)
+        Box::pin(async move {
+            // A write takes a while: a reply woken too early reads before it.
+            tokio::task::yield_now().await;
+            self.inner.append(event).await
+        })
     }
     fn ensure_manager<'a>(
         &'a self,
@@ -158,9 +162,12 @@ async fn a_refused_start_records_nothing_and_refuses_the_reply() {
     runs.up.notified().await;
     let answering = reply(&review, "rc-001");
     tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!answering.is_finished(), "the reply waits");
+    let refused = tokio::time::Instant::now();
     runs.returns.notify_one();
     assert_eq!(sending.await.unwrap().unwrap_err().status(), 409);
     assert_eq!(answering.await.unwrap().unwrap_err().status(), 404);
+    assert_eq!(refused.elapsed(), Duration::ZERO);
     assert_eq!(w.runs.kinds("r1"), before);
 }
 

@@ -8,6 +8,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
 use pdo_run::domain::review_comment::ReviewComment;
 
+use super::announcements::Announcements;
 use super::failure::{Failure, Outcome};
 use super::ports::{ReviewGit, ReviewRuns, ReviewSettings, ReviewedRun};
 use super::sending_turns::SendingTurns;
@@ -27,6 +28,7 @@ pub struct Review {
     pub(crate) git: Arc<dyn ReviewGit>,
     pub(crate) settings: Arc<dyn ReviewSettings>,
     pub(crate) sendings: SendingTurns,
+    pub(crate) announcements: Announcements,
     extensions: Arc<dyn ExtensionHost>,
 }
 
@@ -46,6 +48,7 @@ impl Review {
             git: ports.git,
             settings: ports.settings,
             sendings: SendingTurns::default(),
+            announcements: Announcements::default(),
             extensions: ports.extensions,
         })
     }

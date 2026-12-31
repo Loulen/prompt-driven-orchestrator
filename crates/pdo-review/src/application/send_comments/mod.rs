@@ -41,7 +41,8 @@ impl Review {
     /// 2. every anchor is validated (`400` names the offending index);
     /// 3. the Pipeline Manager is started **on demand** if it is not running
     ///    (its refusals pass through), **one** message for the whole batch at
-    ///    the end of its launch prompt;
+    ///    the end of its launch prompt. The ids are announced first, so that
+    ///    its reply waits for step 4 ([`Announcements`]);
     /// 4. one `review_comment_sent` event per comment lands in the log (ids
     ///    `rc-NNN` continue the Run's sequence; the batch shares a `batch_id`);
     /// 5. the delivery follows the batch, detached ([`delivery`]): into a
@@ -52,6 +53,7 @@ impl Review {
     /// Two sendings of one Run go one after the other ([`SendingTurns`]).
     ///
     /// [`SendingTurns`]: crate::application::sending_turns::SendingTurns
+    /// [`Announcements`]: crate::application::announcements::Announcements
     ///
     /// The answer carries the sent comments so the browser can drop its
     /// drafts without waiting for the WebSocket round-trip (which also
@@ -99,6 +101,9 @@ impl Review {
             &repo_mentions(&run),
         );
 
+        let ids: Vec<String> = prepared.iter().map(|c| c.id.clone()).collect();
+        let announcement = self.announcements.announce(run_id, ids.clone());
+
         // 3. Manager on demand — before any event, so a refusal leaves the
         //    drafts intact. Started by the author of the comments (CORE-61),
         //    with the batch in its launch prompt (CORE-239).
@@ -112,6 +117,7 @@ impl Review {
         for (i, c) in prepared.iter().enumerate() {
             self.record_sent(run_id, &now, c, i).await?;
         }
+        drop(announcement);
 
         // 5. The delivery, off the request: typed into a manager already
         //    running once its screen can take it, watched until answered.
@@ -119,7 +125,7 @@ impl Review {
             self.runs.clone(),
             Handover {
                 run_id: run_id.to_string(),
-                ids: prepared.iter().map(|c| c.id.clone()).collect(),
+                ids,
                 paste: (!created).then_some(message),
             },
         );

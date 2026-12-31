@@ -49,6 +49,10 @@ impl Review {
     ///    take it; a prompt that holds it, or a manager that ends before
     ///    answering, is recorded on the comments (CORE-239).
     ///
+    /// Two sendings of one Run go one after the other ([`SendingTurns`]).
+    ///
+    /// [`SendingTurns`]: crate::application::sending_turns::SendingTurns
+    ///
     /// The answer carries the sent comments so the browser can drop its
     /// drafts without waiting for the WebSocket round-trip (which also
     /// arrives: every append broadcasts).
@@ -59,6 +63,8 @@ impl Review {
         drafts: Vec<DraftComment>,
     ) -> Outcome<Value> {
         self.authorize(actor, &operations::send(run_id)).await?;
+        // Held from the read of the log to its last event (CORE-703).
+        let _turn = self.sendings.turn(run_id).await;
         let run = self.run(run_id).await?;
         if drafts.is_empty() {
             return Err(Failure::error(400, "no comments to send"));

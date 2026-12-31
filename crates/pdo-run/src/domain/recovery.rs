@@ -57,25 +57,24 @@ pub enum Conversation {
     Missing,
     /// PDO reads no transcript for this harness: it cannot tell.
     Unknown,
-    /// The session ran on a Runner its provider declared lost (CORE-388), and
-    /// the daemon's Miroir des transcripts holds no conversation of it (its
+    /// The session ran on a Runner its Run left (declared lost, CORE-388, or
+    /// the Run set aside then resumed elsewhere, CORE-737), and the daemon's Miroir des transcripts holds no conversation of it (its
     /// agent never wrote one, or it never reached the daemon): nothing can
     /// resume it, on any Runner (CORE-528).
     AbsentFromDaemon,
-    /// The session ran on a Runner declared lost, the mirror holds its
-    /// conversation, and it could not be put where the Runner the Run moved
-    /// to reads it (that Runner keeps no Point de reprise, or the transfer
-    /// failed).
+    /// The mirror holds its conversation, and it could not be put where the
+    /// Runner the Run is on now reads it (that Runner keeps no Point de
+    /// reprise, or the transfer failed).
     NotSent,
-    /// The session ran on a Runner declared lost, and PDO reads no
+    /// The session ran on a Runner its Run left, and PDO reads no
     /// conversation of it (a script, a harness without a transcript reader):
     /// there is none it can move, and the node restarts without a sentence of
     /// its own.
     Unmovable,
-    /// The session ran on a Runner declared lost, and the daemon's mirror
-    /// held its conversation: it was put where the Runner the Run moved to
-    /// reads it, a provided Runner or the embedded one, which resumes it
-    /// there (ADR-0133, CORE-528).
+    /// The Run left the Runner the session ran on, or that Runner no longer
+    /// had its conversation, and the daemon's mirror held it: it was put where
+    /// the Runner the Run is on now reads it, a provided Runner or the
+    /// embedded one, which resumes it there (ADR-0133, CORE-528).
     SentFromMirror,
     /// The session ran on a provided Runner still assigned that could not say
     /// where its conversation is (unreachable, or a build that does not know
@@ -89,18 +88,19 @@ pub const NO_CONVERSATION_TO_RESUME: &str =
     "no conversation to resume: the session died before its agent wrote one, so the node \
      starts fresh with its partial artifacts";
 
-/// Why a node whose Runner was lost is restarted rather than re-attached:
-/// the daemon holds none of its conversation (CORE-528).
+/// Why a node whose Run left the Runner it ran on is restarted rather than
+/// re-attached: the daemon holds none of its conversation (CORE-528). True
+/// whatever made it leave, a loss or a Mise de côté, and of a lost Runner the
+/// Run was given again.
 pub const CONVERSATION_ABSENT_FROM_DAEMON: &str =
-    "conversation absent from the daemon: its Runner was lost and the transcript mirror holds \
-     none of its conversation, so the node starts again from its Point de reprise, with its \
-     partial artifacts";
+    "conversation absent from the daemon: the workspace the node ran in is no longer the Run's, \
+     and the transcript mirror holds none of its conversation, so the node starts again from its \
+     Point de reprise, with its partial artifacts";
 
-/// Why a node whose Runner was lost is restarted although the daemon holds
-/// its conversation.
+/// Why a node is restarted although the daemon holds its conversation.
 pub const CONVERSATION_NOT_SENT: &str =
-    "the conversation could not be put on the Runner the Run moved to: the node starts again \
-     from its Point de reprise, with its partial artifacts";
+    "the conversation the daemon holds could not be put on the Runner the Run is on: the node \
+     starts again with its partial artifacts";
 
 /// Why a node whose Runner could not say where its conversation is is
 /// restarted rather than re-attached.
@@ -133,6 +133,50 @@ pub fn resumed_after_lost_runner(
     now_on: Option<&str>,
     restored: RestoredFrom,
 ) -> String {
+    let resumes_on = if now_on == Some(runner) {
+        "that Runner again"
+    } else {
+        "another Runner"
+    };
+    let why = format!(
+        "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
+         on {resumes_on}, in a new clone of the Run."
+    );
+    carries_on(&why, restored, OUTPUTS_AS_LAST_RELAYED)
+}
+
+/// What a node interrupted on the Runner `runner` reads first when its Run
+/// was set aside since and resumed on another one, `now_on` (CORE-737): its
+/// machine was not lost, the Run left it.
+pub fn resumed_after_set_aside(
+    runner: &str,
+    now_on: Option<&str>,
+    restored: RestoredFrom,
+) -> String {
+    let resumes_on = match now_on {
+        Some(name) => format!("Runner `{name}`"),
+        None => "another Runner".to_string(),
+    };
+    let why = format!(
+        "This session ended on Runner `{runner}`, then its Run was set aside and left that \
+         Runner. The session resumes on {resumes_on}, in a new clone of the Run."
+    );
+    carries_on(&why, restored, OUTPUTS_RESTORED)
+}
+
+/// What an isolated node reads first when the Runner `runner` it ran on, and
+/// resumes on, no longer had its sub-worktree (CORE-737).
+pub fn resumed_in_a_new_sub_worktree(runner: &str, restored: RestoredFrom) -> String {
+    let why = format!(
+        "The working directory of this session no longer existed on Runner `{runner}`: the \
+         session resumes there, in a new one."
+    );
+    carries_on(&why, restored, OUTPUTS_RESTORED)
+}
+
+/// `why` the session resumes, then what it finds: its conversation, its files
+/// `restored`, its `outputs`.
+fn carries_on(why: &str, restored: RestoredFrom, outputs: &str) -> String {
     let restored = match restored {
         RestoredFrom::ResumePoint(commit) => format!(
             "Your files tracked by git were restored as they stood at your last turn end (Point \
@@ -149,27 +193,24 @@ pub fn resumed_after_lost_runner(
                                           longer exist."
             .to_string(),
     };
-    let resumes_on = if now_on == Some(runner) {
-        "that Runner again"
-    } else {
-        "another Runner"
-    };
     format!(
-        "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
-         on {resumes_on}, in a new clone of the Run. Your conversation is intact. {restored} \
-         {OUTPUTS_AS_LAST_RELAYED} Your last command may have been cut before it finished. \
-         Check the working directory, \
-         then carry on where you were."
+        "{why} Your conversation is intact. {restored} {outputs} Your last command may have been \
+         cut before it finished. Check the working directory, then carry on where you were."
     )
 }
 
-/// What a node resumed elsewhere is told of its outputs, whatever its files
-/// were restored from: the daemon's mirror held them as the lost Runner last
-/// relayed them (CORE-505).
+/// What a node resumed after the loss of its Runner is told of its outputs,
+/// whatever its files were restored from: the daemon's mirror held them as
+/// the lost Runner last relayed them (CORE-505).
 pub const OUTPUTS_AS_LAST_RELAYED: &str =
     "Your outputs (every output folder of your iteration, under `.pdo/artifacts/`) were restored \
      as last relayed by your Runner (a few seconds before it was lost): check them before \
      rewriting them.";
+
+/// The same, when no Runner was lost.
+pub const OUTPUTS_RESTORED: &str =
+    "Your outputs (every output folder of your iteration, under `.pdo/artifacts/`) were restored \
+     as last relayed by the Runner you ran on: check them before rewriting them.";
 
 fn short(commit: &str) -> &str {
     commit.get(..12).unwrap_or(commit)
@@ -285,6 +326,27 @@ mod tests {
     }
 
     #[test]
+    fn a_node_resumed_after_a_mise_de_cote_is_never_told_a_machine_was_lost() {
+        let point = RestoredFrom::ResumePoint("0123456789abcdef0123");
+        for message in [
+            resumed_after_set_aside("A", Some("B"), point),
+            resumed_after_set_aside("A", None, RestoredFrom::LastPush),
+            resumed_after_set_aside("A", Some("B"), RestoredFrom::EarlierRelaunch),
+            resumed_in_a_new_sub_worktree("A", point),
+        ] {
+            assert!(!message.contains("was lost"), "{message}");
+            assert!(message.contains("Runner `A`"), "{message}");
+            assert!(message.contains("conversation is intact"), "{message}");
+            assert!(message.contains("files tracked by git"), "{message}");
+            assert!(message.contains(OUTPUTS_RESTORED), "{message}");
+        }
+        let moved = resumed_after_set_aside("A", Some("B"), point);
+        assert!(moved.contains("was set aside"), "{moved}");
+        assert!(moved.contains("resumes on Runner `B`"), "{moved}");
+        assert!(moved.contains("Point de reprise 0123456789ab)"), "{moved}");
+    }
+
+    #[test]
     fn a_node_whose_conversation_the_daemon_never_got_restarts_and_says_so() {
         assert_eq!(
             choose_recovery(true, Conversation::AbsentFromDaemon),
@@ -296,6 +358,8 @@ mod tests {
             "{reason}"
         );
         assert_ne!(reason, NO_CONVERSATION_TO_RESUME);
+        assert!(reason.contains("transcript mirror"), "{reason}");
+        assert!(!reason.contains("lost"), "{reason}");
         assert_eq!(fallback_reason(false, Conversation::AbsentFromDaemon), None);
     }
 

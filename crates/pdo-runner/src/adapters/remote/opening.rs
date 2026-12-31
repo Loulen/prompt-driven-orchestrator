@@ -11,7 +11,9 @@ use tracing::info;
 use super::inbound::Inbound;
 use super::RemoteRunner;
 use crate::application::RunnerUnreachable;
-use crate::domain::contract::{Hello, RunnerRequest, Welcome, OLDEST_PROTOCOL};
+use crate::domain::contract::{
+    Hello, RunnerRequest, Welcome, OLDEST_PROTOCOL, SESSIONS_DECLARED_REVISION,
+};
 
 impl RemoteRunner {
     /// The open link, opened (and handshaken) when there is none.
@@ -34,6 +36,7 @@ impl RemoteRunner {
         let generation = {
             let mut state = self.state();
             state.generation += 1;
+            state.probes.opening();
             // The opening speaks the oldest version: any spoken peer reads it.
             state.protocol = OLDEST_PROTOCOL;
             state.revision = 0;
@@ -98,7 +101,12 @@ impl RemoteRunner {
             state.protocol = welcome.protocol;
             state.revision = welcome.revision;
             state.instance = welcome.instance.clone();
-            state.probes.beat(Instant::now());
+            // With the link, before any sweep reads it: what the Runner
+            // declares live is not dead for want of a report (CORE-737).
+            let declared = welcome.sessions.iter().map(|s| s.session.as_str());
+            let declares = welcome.revision >= SESSIONS_DECLARED_REVISION;
+            let declared = declared.filter(|_| declares);
+            state.probes.opened(Instant::now(), declared);
             // A new link declares them anew; an event of this opening came
             // after the Welcome was built, and is newer.
             if state.harnesses_heard != generation {
@@ -111,7 +119,7 @@ impl RemoteRunner {
         // Only from a peer that negotiated it (revision 5). From revision 6,
         // even empty: the decision side then tells it the Runs it entrusts
         // (ADR-0136).
-        if welcome.revision >= crate::domain::contract::SESSIONS_DECLARED_REVISION {
+        if welcome.revision >= SESSIONS_DECLARED_REVISION {
             let always = welcome.revision >= crate::domain::contract::ENTRUSTED_RUNS_REVISION;
             self.hand_declared(welcome.sessions, always);
         }

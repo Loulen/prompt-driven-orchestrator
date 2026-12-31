@@ -8,6 +8,10 @@ use pdo_extension_api::{
 
 use crate::domain::state::{NodeStatus, RunState, RunStatus};
 
+/// Why no node of a Run set aside is launched: only a person resumes it.
+pub const HOLDS_ITS_NODES: &str =
+    "the Run is set aside: answer one of its nodes or resume it first";
+
 /// What the caller knows of a node that holds a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveNode {

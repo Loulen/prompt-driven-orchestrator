@@ -265,11 +265,25 @@ impl SourceTree for RecordingSourceTree {
     }
 }
 
-pub struct NoFiles;
+/// A disk where every folder exists, but those a test declares missing, and
+/// that lists nothing.
+#[derive(Default)]
+pub struct FakeFiles {
+    missing: Mutex<Vec<String>>,
+}
 
-impl FileBrowser for NoFiles {
+impl FakeFiles {
+    pub fn missing(&self, path: &str) {
+        self.missing.lock().unwrap().push(path.to_string());
+    }
+}
+
+impl FileBrowser for FakeFiles {
     fn browse(&self, _: Option<&str>, _: bool, _: bool) -> Result<Listing, BrowseRootError> {
         Err(BrowseRootError::NoDefault)
+    }
+    fn is_folder(&self, path: &str) -> bool {
+        !self.missing.lock().unwrap().iter().any(|p| p == path)
     }
 }
 

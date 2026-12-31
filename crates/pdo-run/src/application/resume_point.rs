@@ -226,9 +226,51 @@ pub(crate) async fn restore_isolated_node(
     state: &Runs,
     events: &[Event],
     run_state: &RunState,
-    (node_id, iter): (&str, i64),
+    node: (&str, i64),
     last: Option<&RunnerId>,
 ) -> Result<Option<String>, String> {
+    let made = make_sub_worktree(state, events, run_state, node, last, Restore::Always).await?;
+    Ok(made.and_then(|made| made.restored))
+}
+
+/// The sub-worktree of an isolated node made again on the Runner its Run is
+/// still on, when it is no longer there, and its Point de reprise restored in
+/// it; one still there is left as it stands. `None` when nothing was made.
+pub(crate) async fn remake_missing_sub_worktree(
+    state: &Runs,
+    events: &[Event],
+    run_state: &RunState,
+    node: (&str, i64),
+) -> Result<Option<SubWorktreeMade>, String> {
+    let made = make_sub_worktree(state, events, run_state, node, None, Restore::WhenNew).await?;
+    Ok(made.filter(|made| made.new))
+}
+
+/// When a sub-worktree takes the node's Point de reprise back, which resets
+/// what it holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Restore {
+    Always,
+    WhenNew,
+}
+
+/// The sub-worktree of an isolated node, there for its session.
+pub(crate) struct SubWorktreeMade {
+    /// It was not there before.
+    new: bool,
+    /// The Point de reprise restored in it.
+    pub restored: Option<String>,
+}
+
+/// `None` for a node that is not isolated.
+async fn make_sub_worktree(
+    state: &Runs,
+    events: &[Event],
+    run_state: &RunState,
+    (node_id, iter): (&str, i64),
+    last: Option<&RunnerId>,
+    restore: Restore,
+) -> Result<Option<SubWorktreeMade>, String> {
     if !node_run_isolation(events, run_state, node_id, iter) {
         return Ok(None);
     }
@@ -244,8 +286,8 @@ pub(crate) async fn restore_isolated_node(
     let runners = state.runners().clone();
     let (run, node) = (run_id.clone(), node_id.to_string());
     let last = last.cloned();
-    tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
-        let made = (|| -> anyhow::Result<()> {
+    tokio::task::spawn_blocking(move || -> Result<Option<SubWorktreeMade>, String> {
+        let made = (|| -> anyhow::Result<bool> {
             let ensured = runners.ensure_sub_worktree(
                 &repo,
                 &dir,
@@ -256,17 +298,26 @@ pub(crate) async fn restore_isolated_node(
             if ensured.created {
                 runners.provision_node_worktree(&repo, &dir, &inherited, &rules, &base_branch)?;
             }
-            Ok(())
+            Ok(ensured.created)
         })();
-        made.map_err(|e| format!("the node's sub-worktree could not be made again: {e:#}"))?;
+        let new =
+            made.map_err(|e| format!("the node's sub-worktree could not be made again: {e:#}"))?;
+        let mut made = SubWorktreeMade {
+            new,
+            restored: None,
+        };
+        if !new && restore == Restore::WhenNew {
+            return Ok(Some(made));
+        }
         // Its Point de reprise out of reach: it starts from its last commit
         // delivered, like a node of the Run's worktree.
-        Ok(runners
+        made.restored = runners
             .restore_resume_point(&run, &dir, &refs, last.as_ref())
             .unwrap_or_else(|e| {
                 warn!("run {run}: {node}'s Point de reprise not restored: {e:#}");
                 None
-            }))
+            });
+        Ok(Some(made))
     })
     .await
     .map_err(|e| e.to_string())?

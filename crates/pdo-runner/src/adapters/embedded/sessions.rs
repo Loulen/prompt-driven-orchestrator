@@ -16,6 +16,11 @@ impl Sessions for EmbeddedRunner {
         self.session_in_launch(session) || self.tmux.session_exists(session)
     }
 
+    /// tmux is asked each time: a session is never unknown here.
+    fn session_dead(&self, session: &str) -> bool {
+        !self.session_alive(session)
+    }
+
     fn session_in_launch(&self, session: &str) -> bool {
         self.in_launch().in_launch(session, Instant::now())
     }

@@ -8,7 +8,7 @@
 //! detects each divergence and reconciles it fail-fast through the transition
 //! guard (via `append_event`), never silently auto-repairing:
 //!   - a terminal run still projecting a session-holding node (#215) →
-//!     `Interrupted`, an archived one in the background ([`reconcile_archived_runs`]);
+//!     `Interrupted` (an archived one projects none: its archive stops them);
 //!   - an orphaned live node whose tmux session is gone → `Failed`;
 //!   - a sub-worktree branch merged into the pipeline branch with no
 //!     `NodeCompleted` (#213 AC3) → surfaced (logged), never fabricated complete;
@@ -62,8 +62,8 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
     // pass never calls itself).
     let mut held_by_children: Vec<(String, String, i64)> = Vec::new();
 
-    // Most of an old instance's Runs are archived: the start does not wait for
-    // them, [`reconcile_archived_runs`] visits them once the daemon serves.
+    // Most of an old instance's Runs are archived, and nothing of theirs is at
+    // work: the start does not read them.
     let archived = archived_run_ids(state).await;
     for run_id in run_ids.iter().filter(|id| !archived.contains(*id)) {
         let events = match load_events(state, run_id).await {
@@ -248,20 +248,6 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
     // and completes its node once they have all settled.
     for (run_id, node_id, iter) in held_by_children {
         spawn_children_settled_watcher(std::sync::Arc::clone(state), run_id, node_id, iter);
-    }
-}
-
-/// The archived Runs' share of the recovery: a Run archived while one of its
-/// nodes was live keeps that node session-holding in its log, and nothing but
-/// its display reads it. Run in the background, once the daemon serves.
-pub async fn reconcile_archived_runs(state: &std::sync::Arc<Runs>) {
-    for run_id in archived_run_ids(state).await {
-        let Ok(events) = load_events(state, &run_id).await else {
-            continue;
-        };
-        if let Some(run_state) = projection::project(&events) {
-            interrupt_dangling_nodes(state, &run_state).await;
-        }
     }
 }
 

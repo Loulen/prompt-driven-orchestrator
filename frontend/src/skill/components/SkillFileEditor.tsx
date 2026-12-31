@@ -53,9 +53,34 @@ export default function FileEditor({
         <span className="truncate font-mono text-text">{editor.path}</span>
         {dirty && <span className="text-text-3">· unsaved</span>}
         <span className="flex-1" />
-        {leave ? (
-          <span className="flex items-center gap-1.5" data-testid="skill-file-leave-prompt">
-            <span className="text-text-2">Unsaved changes.</span>
+        {!leave && (
+          <span className="text-text-3 text-xs">
+            plain text · ⌘S saves
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (dirty) return;
+            files.closeEditor();
+          }}
+          disabled={dirty}
+          aria-label="Close editor"
+          title={dirty ? "Save or revert first" : "Close"}
+          className="grid h-5 w-5 place-items-center rounded text-text-3 hover:bg-hover hover:text-text disabled:opacity-30"
+        >
+          ✕
+        </button>
+      </div>
+
+      {leave && (
+        // Its own line, under the file's name: the editor is too narrow to hold both.
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-3 py-2 text-xs"
+          data-testid="skill-file-leave-prompt"
+        >
+          <span className="text-text-2">Unsaved changes.</span>
+          <span className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -92,25 +117,8 @@ export default function FileEditor({
               Stay
             </button>
           </span>
-        ) : (
-          <span className="text-text-3 text-xs">
-            plain text · ⌘S saves
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            if (dirty) return;
-            files.closeEditor();
-          }}
-          disabled={dirty}
-          aria-label="Close editor"
-          title={dirty ? "Save or revert first" : "Close"}
-          className="grid h-5 w-5 place-items-center rounded text-text-3 hover:bg-hover hover:text-text disabled:opacity-30"
-        >
-          ✕
-        </button>
-      </div>
+        </div>
+      )}
 
       {editor.loading ? (
         <div className="p-3 text-text-3 text-xs">

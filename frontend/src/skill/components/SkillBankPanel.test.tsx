@@ -800,6 +800,8 @@ describe("SkillBankPanel Files tab (#671)", () => {
     fireEvent.click(screen.getByTestId("tree-skill-s-cr"));
     const prompt = screen.getByTestId("skill-file-leave-prompt");
     expect(prompt).toHaveTextContent("Unsaved changes.");
+    // On its own line: in the header's row, the narrow editor hid Stay.
+    expect(screen.getByTestId("skill-file-editor-dot").parentElement).not.toContainElement(prompt);
     // Still on grilling.
     expect(screen.getByTestId("skill-detail-name")).toHaveTextContent("grilling");
     fireEvent.click(screen.getByTestId("skill-file-leave-stay"));

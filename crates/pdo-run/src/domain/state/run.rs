@@ -242,15 +242,15 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_branch: Option<String>,
-    /// Why the **pre-cut fetch** of the Trigger fire that created this Run failed
-    /// (#804, ADR-0070 §1), frozen from the `RunStarted` payload.
-    ///
-    /// Set ONLY on a fired Run whose fetch did not happen: a manual Run's form
-    /// fetched before, a CLI-created child never does (ADR-0070 §3). **Not** a
-    /// failure signal: it drives a sentence, never `status` nor liveness.
+    /// Why the **pre-cut fetch** failed (#804, ADR-0070 §1), frozen from the
+    /// `RunStarted` payload. It drives a sentence, never `status` nor liveness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_fetch_error: Option<SourceFetchError>,
+    /// The remotes the cut did not need, that could not be read. Frozen too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<UnreadRemote>>", optional)]
+    pub unread_remotes: Vec<UnreadRemote>,
     /// The commit `pdo/run-<id>` was cut from at Run start — the run's fork point,
     /// FROZEN here from the `RunStarted` payload (#417), same immutability posture as
     /// `source_branch`/`harness`/`RepoPin.sha`. The stable 3-dot base for the LOC stat

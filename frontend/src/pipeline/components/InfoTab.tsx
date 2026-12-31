@@ -29,6 +29,7 @@ import { BudgetReachedBanner } from "./BudgetReachedBanner";
 import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner";
 import PreparationBanner from "../../run/components/PreparationBanner";
 import RunFailureBanner from "../../run/components/RunFailureBanner";
+import UnreadRemotesBanner from "../../run/components/UnreadRemotesBanner";
 import ArchiveIncompleteBanner from "../../run/components/ArchiveIncompleteBanner";
 import { budgetReachedRegion } from "./loopRegionCost";
 import "./inspect.css";
@@ -288,6 +289,7 @@ export function InfoTab({
           </div>
         </div>
       )}
+      <UnreadRemotesBanner unread={run?.unread_remotes} />
       {/* Sandbox preparation (#410): the image is pulled or built at first use,
           only while `sandbox_prep === "pending"`. */}
       {run?.sandbox_prep === "pending" && (

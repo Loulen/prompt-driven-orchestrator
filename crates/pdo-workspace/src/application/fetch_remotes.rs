@@ -1,23 +1,26 @@
-//! Fetch every remote of a repository, then answer its refreshed branch list
-//! (#802). The ONE place the daemon talks to a remote, and only on a human
-//! intention (form opened, repo changed, sync clicked).
+//! Fetch the remotes of a repository, each with the credentials of its own
+//! host, then answer its refreshed branch list (#802) or whether a Run may be
+//! cut from it. The ONE place the daemon talks to a remote, and only on a human
+//! intention (form opened, repo changed, sync clicked, Run created).
 
 use std::path::Path;
 
 use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, GitOperation, GitOperationKind};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
-use crate::domain::branches::{BranchList, FetchError};
+use crate::domain::branches::{BranchList, FetchError, FetchErrorKind};
 use crate::domain::default_source::DefaultSource;
+use crate::domain::remote_reads::{remote_of, CutOutcome, Remote, RemoteReads};
 
 use super::error::{WorkspaceError, WorkspaceResult};
-use super::ports::Git;
+use super::ports::{Git, RemoteFetch};
 use super::workspace::Workspace;
 
-/// Fetch every remote of `repo` (`kind`: a gesture's fetch, a Trigger's) for
-/// `actor` in `project`: with the credentials the extensions provide for its
-/// remote's URL, else the daemon's. `None` on success; a refusal names whose
-/// credentials were refused.
+/// Fetch each remote of `repo` (`kind`: a gesture's fetch, a Trigger's) for
+/// `actor` in `project`, side by side: each with the credentials the
+/// extensions provide for **its** URL, else the daemon's. One that fails never
+/// keeps another from being read; a refusal names whose credentials its host
+/// refused.
 pub async fn fetch_for(
     git: &dyn Git,
     host: &dyn ExtensionHost,
@@ -25,23 +28,58 @@ pub async fn fetch_for(
     actor: &Actor,
     kind: GitOperationKind,
     project: Option<&str>,
-) -> Option<FetchError> {
-    let url = git.remote_url(repo);
-    let credentials = match &url {
-        Some(url) => {
-            let mut operation = GitOperation::new(actor.clone(), url, kind);
-            if let Some(project) = project {
-                operation = operation.in_project(project);
-            }
-            host.git_credentials(&operation)
+) -> RemoteReads {
+    let remotes = match git.remotes(repo) {
+        // A repo with no remote is a legitimate case, not a failure to report as one:
+        // named so the popover can say "no remote" instead of quoting git at the user.
+        Ok(remotes) if remotes.is_empty() => {
+            return RemoteReads::nothing(FetchError {
+                kind: FetchErrorKind::NoRemote,
+                message: "this repository has no remote".into(),
+            });
         }
-        None => GitCredentials::daemon(),
+        Ok(remotes) => remotes.into_iter().filter(|r| !r.skipped),
+        Err(message) => {
+            return RemoteReads::nothing(FetchError {
+                kind: FetchErrorKind::Failed,
+                message,
+            });
+        }
     };
-    let error = git.fetch(repo, &credentials).await?;
-    Some(match &url {
-        Some(url) => error.naming_credentials(url, &credentials),
-        None => error,
-    })
+    let credentials_for = |url: &str| {
+        let mut operation = GitOperation::new(actor.clone(), url, kind);
+        if let Some(project) = project {
+            operation = operation.in_project(project);
+        }
+        host.git_credentials(&operation)
+    };
+    let (remotes, fetches): (Vec<Remote>, Vec<RemoteFetch>) = remotes
+        .map(|remote| {
+            let credentials = match &remote.url {
+                Some(url) => credentials_for(url),
+                None => GitCredentials::daemon(),
+            };
+            let name = remote.name.clone();
+            (remote, RemoteFetch { name, credentials })
+        })
+        .unzip();
+    let outcomes = git.fetch(repo, &fetches).await;
+    let mut reads = RemoteReads::default();
+    for ((remote, fetch), error) in remotes.iter().zip(&fetches).zip(outcomes) {
+        reads.push(remote, &fetch.credentials, error);
+    }
+    reads
+}
+
+/// Whether a Run may be cut from `branch` of `repo` after `reads`: a local
+/// branch, or the local HEAD (`None`), needs no remote.
+pub fn cut_after(
+    git: &dyn Git,
+    repo: &Path,
+    branch: Option<&str>,
+    reads: &RemoteReads,
+) -> CutOutcome {
+    reads.before_cut(branch.filter(|branch| !git.is_local_branch(repo, branch)))
 }
 
 impl Workspace {
@@ -69,7 +107,7 @@ impl Workspace {
                 .on(path)
                 .in_projects(projects),
         )?;
-        let fetch_error = fetch_for(
+        let reads = fetch_for(
             &*self.git,
             self.host(),
             &repo,
@@ -79,24 +117,25 @@ impl Workspace {
         )
         .await;
         let mut list = self.git.branches(&repo).map_err(WorkspaceError::Git)?;
-        list.fetch_error = fetch_error;
+        list.fetch_error = reads.error();
+        list.unread_remotes = reads.unread();
         Ok(list)
     }
 
     /// The default branche source of the repository at `path` (`fixed` being
     /// the branch it fixes in the Projet), read **after a fetch** for `actor`
-    /// in `project`, and the fetch's failure (ADR-0117). `None` when `path`
-    /// is not a repository. No authorization here: the Run's creation that
-    /// asks is the gesture, already authorized.
+    /// in `project`, and whether a Run may be cut from it (ADR-0117). `None`
+    /// when `path` is not a repository. No authorization here: the Run's
+    /// creation that asks is the gesture, already authorized.
     pub async fn default_source_after_fetch(
         &self,
         actor: &Actor,
         path: &str,
         fixed: Option<&str>,
         project: Option<&str>,
-    ) -> Option<(DefaultSource, Option<FetchError>)> {
+    ) -> Option<(DefaultSource, CutOutcome)> {
         let repo = self.git.validate_repository(path).ok()?;
-        let error = fetch_for(
+        let reads = fetch_for(
             &*self.git,
             self.host(),
             &repo,
@@ -105,7 +144,40 @@ impl Workspace {
             project,
         )
         .await;
-        Some((self.git.default_source(&repo, fixed), error))
+        let source = self.git.default_source(&repo, fixed);
+        let cut = cut_after(&*self.git, &repo, Some(&source.name), &reads);
+        Some((source, cut))
+    }
+
+    /// Whether a Run may be cut from `branch`, which the gesture of `actor` in
+    /// `project` names in the repository at `path`. Read for a tracking ref of
+    /// a repository with several remotes only: its remote may be on a host
+    /// that refuses `actor`. `None` otherwise: the branch is cut as it is,
+    /// without a fetch (ADR-0070 §3). No authorization here, as above.
+    pub async fn named_source_after_fetch(
+        &self,
+        actor: &Actor,
+        path: &str,
+        branch: &str,
+        project: Option<&str>,
+    ) -> Option<CutOutcome> {
+        let repo = self.git.validate_repository(path).ok()?;
+        if self.git.is_local_branch(&repo, branch) {
+            return None;
+        }
+        let mut remotes = self.git.remotes(&repo).ok()?;
+        remotes.retain(|remote| !remote.skipped);
+        remote_of(branch, remotes.iter().map(|r| r.name.as_str())).filter(|_| remotes.len() > 1)?;
+        let reads = fetch_for(
+            &*self.git,
+            self.host(),
+            &repo,
+            actor,
+            GitOperationKind::Fetch,
+            project,
+        )
+        .await;
+        Some(cut_after(&*self.git, &repo, Some(branch), &reads))
     }
 }
 
@@ -164,6 +236,114 @@ mod tests {
             .message
             .starts_with("The daemon's git credentials were refused for example.com: "));
         assert_eq!(f.git.credentials()[1], GitCredentials::daemon());
+    }
+
+    /// `/two`: `origin` on example.com, `second` on forge-b.
+    #[tokio::test]
+    async fn each_remote_is_read_with_the_credentials_asked_for_its_own_address() {
+        let f = fixture();
+        f.workspace.fetch_remotes(&alice(), "/two").await.unwrap();
+        let asked: Vec<_> = f.host.git_asked().into_iter().map(|op| op.url).collect();
+        assert_eq!(
+            asked,
+            [
+                "https://example.com/acme/two.git",
+                "https://forge-b/acme/two.git"
+            ]
+        );
+        assert_eq!(f.git.credentials().len(), 2);
+        assert_eq!(f.git.fetched(), vec!["/two".to_string()], "one fetch");
+    }
+
+    #[tokio::test]
+    async fn a_secondary_remote_that_fails_is_named_beside_a_fresh_list() {
+        let f = fixture();
+        f.git.fail_remote("second", refused());
+        let list = f.workspace.fetch_remotes(&alice(), "/two").await.unwrap();
+        assert_eq!(list.fetch_error, None);
+        let [second] = list.unread_remotes.as_slice() else {
+            panic!("{:?}", list.unread_remotes);
+        };
+        assert_eq!(
+            (second.remote.as_str(), second.host.as_str()),
+            ("second", "forge-b")
+        );
+        assert!(
+            second
+                .message
+                .starts_with("The credentials provided for Alice were refused for forge-b: "),
+            "{}",
+            second.message
+        );
+    }
+
+    #[tokio::test]
+    async fn a_named_branch_is_refused_when_its_own_remote_was_not_read() {
+        let f = fixture();
+        f.git.fail_remote("second", refused());
+        let cut = |branch: &'static str| {
+            let workspace = &f.workspace;
+            async move {
+                workspace
+                    .named_source_after_fetch(&alice(), "/two", branch, None)
+                    .await
+            }
+        };
+        let refusal = cut("second/feature").await.unwrap().unwrap_err();
+        assert!(
+            refusal
+                .reason
+                .contains("`second` (https://forge-b/acme/two.git)"),
+            "{}",
+            refusal.reason
+        );
+        let started = cut("origin/main").await.unwrap().unwrap();
+        assert_eq!(started.unread[0].remote, "second");
+    }
+
+    #[tokio::test]
+    async fn a_named_branch_is_cut_without_a_fetch_when_one_remote_or_none_can_matter() {
+        let f = fixture();
+        for (repo, branch) in [
+            ("/two", "feature"),
+            ("/two", "origin"),
+            ("/repo", "origin/main"),
+            ("relative", "origin/main"),
+        ] {
+            let cut = f
+                .workspace
+                .named_source_after_fetch(&alice(), repo, branch, None)
+                .await;
+            assert_eq!(cut, None, "{repo} {branch}");
+        }
+        assert!(f.git.fetched().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_default_source_needs_the_remote_it_comes_from() {
+        let f = fixture();
+        f.git.fail_remote("second", refused());
+        let default = |fixed: Option<&'static str>| {
+            let workspace = &f.workspace;
+            async move {
+                workspace
+                    .default_source_after_fetch(&alice(), "/two", fixed, None)
+                    .await
+                    .unwrap()
+            }
+        };
+        let (source, cut) = default(None).await;
+        assert_eq!(source.name, "origin/main");
+        assert_eq!(cut.unwrap().unread.len(), 1);
+        f.git.fail_remote("origin", refused());
+        assert!(default(None).await.1.is_err());
+    }
+
+    fn refused() -> FetchError {
+        FetchError {
+            kind: FetchErrorKind::Auth,
+            message: "fatal: Authentication failed".into(),
+        }
     }
 
     #[tokio::test]

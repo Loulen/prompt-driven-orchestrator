@@ -87,6 +87,7 @@ export default function SecondaryRepoRow({
     loading: branchesLoading,
     lastFetchAt,
     fetchError,
+    unreadRemotes,
     fetching,
     load,
     refetch: refetchRemotes,
@@ -229,6 +230,7 @@ export default function SecondaryRepoRow({
             fetching={fetching}
             lastFetchAt={lastFetchAt}
             fetchError={fetchError}
+            unreadRemotes={unreadRemotes}
             onFetch={refetchRemotes}
             onReread={rereadBranches}
             onFastForward={fastForward}
@@ -279,6 +281,7 @@ export default function SecondaryRepoRow({
           fetching={fetching}
           lastFetchAt={lastFetchAt}
           fetchError={fetchError}
+          unreadRemotes={unreadRemotes}
           onFetch={refetchRemotes}
           onReread={rereadBranches}
           onFastForward={fastForward}

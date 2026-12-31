@@ -172,6 +172,7 @@ pub async fn retry_all_run_with(state: &Arc<Runs>, run_id: &str, force: bool) ->
         // a retry is a manual gesture — it fetches no more than any other
         // `POST /runs` does.
         source_fetch_error: None,
+        unread_remotes: Vec::new(),
         // The twin answers to whoever created the original (API 0.8): the
         // command carries no Actor of its own.
         created_by: run_state.created_by.clone(),

@@ -73,6 +73,7 @@ impl RunState {
             secrets: Default::default(),
             source_branch: None,
             source_fetch_error: None,
+            unread_remotes: Vec::new(),
             fork_sha: None,
             harness: None,
             agent_choice: None,

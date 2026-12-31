@@ -196,6 +196,23 @@ pub(super) fn resolve(
     })
 }
 
+/// The fork point of the Run `run_id`, frozen NOW from the same local
+/// `source_ref` `create_worktree` will cut the run branch from, or a later HEAD
+/// move in the shared checkout displaces the LOC/diff base and sweeps in phantom
+/// line counts. A resolve failure is non-fatal: it degrades to the
+/// `source_branch`/`HEAD` fallback ladder at read time and must never block run
+/// creation.
+pub(super) fn fork_sha(state: &Runs, target: &Target, run_id: &str) -> Option<String> {
+    state
+        .runner()
+        .rev_parse_verified(&target.run_repo_root, &target.source_ref)
+        .inspect_err(|e| {
+            let from = &target.source_ref;
+            warn!("could not resolve fork_sha for run {run_id} from {from}: {e}");
+        })
+        .ok()
+}
+
 /// `target_repos[0]` is the primary: beside a `target_repo`, it must name the
 /// same repository. A list of secondaries alone would lose its first entry
 /// without a word, the Run going on with one secondary fewer.

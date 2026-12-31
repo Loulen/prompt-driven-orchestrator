@@ -100,7 +100,7 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
     let RunFromTrigger {
         trigger,
         input,
-        source_fetch_error,
+        reads,
     } = fire;
     CreateRunRequest {
         pipeline: trigger.pipeline_id.clone(),
@@ -148,7 +148,8 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
         env: Vec::new(),
         // A Trigger carries no extension data.
         extensions: Default::default(),
-        source_fetch_error,
+        source_fetch_error: reads.error,
+        unread_remotes: reads.unread,
         // API 0.8: a fired Run is created by its Trigger, and carries the
         // Trigger's last editor, who answers for it.
         created_by: Some(Actor::Trigger {

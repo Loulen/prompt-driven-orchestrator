@@ -238,7 +238,11 @@ async fn a_node_relaunched_after_a_restart_keeps_the_project() {
     // too, declared lost.
     let deadline = Instant::now() + Duration::from_secs(60);
     while !f.control.runners.running(RUNNER) {
-        assert!(Instant::now() < deadline, "the Runner was never reached");
+        assert!(
+            Instant::now() < deadline,
+            "the Runner was never reached: {:#?}",
+            events(&f.daemon, &run_id).await
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     f.control.runners.kill(RUNNER);

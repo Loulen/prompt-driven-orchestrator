@@ -10,11 +10,13 @@ pub enum GitOperationKind {
     /// Add a repository by its URL: its full clone, or the check that a clone
     /// already on disk answers to the Actor before it is reused.
     Clone,
-    /// Fetch every remote of a repository (New Run, its synchronisation).
+    /// Fetch one remote of a repository (New Run, its synchronisation, the
+    /// creation of a Run): asked for each of them.
     Fetch,
     /// The shallow clone of a Source de skills, to scan or import it.
     Skills,
-    /// The fetch before a Trigger fires, for its last editor.
+    /// The fetch of one remote before a Trigger fires, for its last editor:
+    /// asked for each of them.
     TriggerFetch,
     /// The guard of a Trigger, the shell command run before it fires (and its
     /// dry-run): `url` is the path of its target repository (the

@@ -84,6 +84,22 @@ fn list_branches_keeps_both_remotes_for_same_name() {
 }
 
 #[test]
+fn list_branches_keeps_the_main_of_a_second_remote_beside_a_local_main() {
+    let (_origin, work) = init_repo_with_remote();
+    let _upstream = add_upstream_with_same_branch(work.path());
+    let branches = list_branches(work.path()).unwrap();
+    // The local `main` tracks `origin/main`: it says nothing of `upstream/main`.
+    assert_eq!(
+        branch_named(&branches, "upstream/main").kind,
+        BranchKind::Remote
+    );
+    assert!(
+        !branches.iter().any(|b| b.name == "origin/main"),
+        "the tracked twin must be dropped: {branches:?}"
+    );
+}
+
+#[test]
 fn list_branches_orders_locals_before_remotes() {
     let (_origin, work) = init_repo_with_remote();
     let branches = list_branches(work.path()).unwrap();

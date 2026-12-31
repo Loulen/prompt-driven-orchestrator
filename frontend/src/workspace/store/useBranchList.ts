@@ -4,6 +4,7 @@ import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchList } from "../../shared/generated/BranchList";
 import type { BranchRef } from "../../shared/generated/BranchRef";
 import type { DefaultSource } from "../../shared/generated/DefaultSource";
+import type { UnreadRemote } from "../../shared/generated/UnreadRemote";
 import type { FastForwardOutcome } from "../model/branches";
 
 /**
@@ -42,6 +43,8 @@ export function useBranchList() {
   const [loading, setLoading] = useState(false);
   const [lastFetchAt, setLastFetchAt] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<BranchFetchError | null>(null);
+  /** The remotes the last fetch could not read, when the repo has several. */
+  const [unreadRemotes, setUnreadRemotes] = useState<UnreadRemote[]>([]);
   const [fetching, setFetching] = useState(false);
   // The default branche source the daemon reads beside the list (ADR-0117): the remote's default,
   // the branch the Projet fixes, or the local HEAD without a remote.
@@ -66,6 +69,7 @@ export function useBranchList() {
     setBranches([]);
     setLastFetchAt(null);
     setFetchError(null);
+    setUnreadRemotes([]);
     setFetching(false);
     setLoading(false);
     setDefaultSource(null);
@@ -101,6 +105,7 @@ export function useBranchList() {
     if (from === "fetch") {
       fetchLanded.current = true;
       setFetchError(list.fetch_error);
+      setUnreadRemotes(list.unread_remotes ?? []);
     }
     return true;
   }, []);
@@ -124,6 +129,7 @@ export function useBranchList() {
             kind: "failed",
             message: e instanceof Error ? e.message : String(e),
           });
+          setUnreadRemotes([]);
         }
         return null;
       } finally {
@@ -153,6 +159,7 @@ export function useBranchList() {
       fetchLanded.current = false;
       setLoading(true);
       setFetchError(null);
+      setUnreadRemotes([]);
       // Fired, not awaited: the list is what the user needs now; the refreshed
       // numbers land a beat later, in place.
       const fetched = sync(repoPath);
@@ -253,6 +260,7 @@ export function useBranchList() {
     loading,
     lastFetchAt,
     fetchError,
+    unreadRemotes,
     fetching,
     load,
     refetch,

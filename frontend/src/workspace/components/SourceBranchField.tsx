@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
 import type { DefaultSource } from "../../shared/generated/DefaultSource";
+import type { UnreadRemote } from "../../shared/generated/UnreadRemote";
 import type { FastForwardOutcome } from "../model/branches";
 import {
   canFastForward,
@@ -11,11 +12,13 @@ import {
   upstreamSwitchTarget,
 } from "../model/branchSelect";
 import { defaultSourceTitle, isDefaultSource } from "../model/defaultSource";
+import { fetchErrorOf, neededUnreadRemote } from "../model/unreadRemotes";
 import { useBranchRows } from "../store/useBranchRows";
 import { useFastForwardCard } from "../store/useFastForwardCard";
 import { DefaultSourceChip, DefaultSourceIcon } from "./DefaultSourceMarks";
 import { BranchPicker, KindIcon } from "./BranchPicker";
 import { SyncButton } from "./SyncButton";
+import { UnreadRemotes } from "./UnreadRemotes";
 import { relativeShort } from "../../shared/ui/kit/relativeDateFormat";
 import { TextTooltip } from "../../shared/ui/kit";
 
@@ -34,6 +37,8 @@ import { TextTooltip } from "../../shared/ui/kit";
  * the field and a chip on the button would be two renderings of one number, free
  * to disagree the moment a refetch lands between renders.
  */
+
+const NONE_UNREAD: UnreadRemote[] = [];
 
 interface Props {
   /**
@@ -62,6 +67,8 @@ interface Props {
   lastFetchAt: string | null;
   /** The last fetch's named failure, or `null`. Never blocks a launch. */
   fetchError: BranchFetchError | null;
+  /** With several remotes, those the fetch could not read, each named under the field. */
+  unreadRemotes?: UnreadRemote[];
   /** Refetch all remotes. Called only from the sync popover's explicit button. */
   onFetch: () => void;
   /**
@@ -107,7 +114,8 @@ export default function SourceBranchField({
   loading,
   fetching,
   lastFetchAt,
-  fetchError,
+  fetchError: repoFetchError,
+  unreadRemotes = NONE_UNREAD,
   onFetch,
   onReread,
   onFastForward,
@@ -133,10 +141,10 @@ export default function SourceBranchField({
     useBranchRows(branches, value, defaultSource, query);
   const isDefault = isDefaultSource(value, defaultSource);
 
-  const sync = useMemo(
-    () => syncState({ branch: selected, fetching, fetchError, lastFetchAt }),
-    [selected, fetching, fetchError, lastFetchAt],
-  );
+  // With several remotes, only the one the branch comes from speaks for it.
+  const fetchError = fetchErrorOf(value, selected, repoFetchError, unreadRemotes);
+  const needed = neededUnreadRemote(value, selected, unreadRemotes);
+  const sync = syncState({ branch: selected, fetching, fetchError, lastFetchAt, needed });
 
   const closePicker = useCallback(() => {
     setPickerOpen(false);
@@ -292,7 +300,7 @@ export default function SourceBranchField({
               value={value}
               onPick={pick}
               lastFetchAt={lastFetchAt}
-              fetchError={fetchError}
+              fetchError={repoFetchError}
               fetching={fetching}
               testIdPrefix={testIdPrefix}
             />
@@ -362,6 +370,7 @@ export default function SourceBranchField({
           </span>
         )}
       </div>
+      {!fetching && <UnreadRemotes unread={unreadRemotes} needed={needed} testIdPrefix={testIdPrefix} />}
     </div>
   );
 }

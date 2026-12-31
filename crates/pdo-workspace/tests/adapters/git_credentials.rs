@@ -6,10 +6,11 @@
 use std::time::Duration;
 
 use pdo_workspace::adapters::git::clone::{clone_full, clone_shallow, ls_remote, CloneError};
-use pdo_workspace::adapters::git::fetch::fetch_all_remotes;
+use pdo_workspace::adapters::git::fetch::fetch_remotes;
 use pdo_workspace::domain::branches::FetchErrorKind;
 use pdo_workspace::domain::clone::{is_credential_refusal, CloneFailure};
 
+use crate::common::{fetch_all_remotes, remote_fetch, run_git};
 use crate::git_http::{bare_env, helper_log, provided_env, write_helper, AuthGitServer};
 
 #[tokio::test]
@@ -121,4 +122,39 @@ async fn a_fetch_authenticates_with_the_provided_helper_and_names_a_refusal() {
         .await
         .expect("no credentials, no fetch");
     assert_eq!(refused.kind, FetchErrorKind::Auth, "{refused:?}");
+}
+
+#[tokio::test]
+async fn two_remotes_on_two_hosts_are_each_read_with_their_own_credentials() {
+    let (first, second) = (AuthGitServer::start().await, AuthGitServer::start().await);
+    let tmp = tempfile::tempdir().unwrap();
+    let (helper, log) = write_helper(tmp.path());
+    let for_first = provided_env(&helper, &log, &first.secret);
+    let for_second = provided_env(&helper, &log, &second.secret);
+    let (_tx, rx) = tokio::sync::oneshot::channel();
+    let work = tmp.path().join("work");
+    clone_full(&first.url, &work, &for_first, &|_: &str| {}, rx)
+        .await
+        .unwrap();
+    run_git(&work, &["remote", "add", "second", &second.url]);
+
+    let own = [
+        remote_fetch("origin", &for_first),
+        remote_fetch("second", &for_second),
+    ];
+    assert_eq!(fetch_remotes(&work, &own).await, [None, None]);
+
+    // The first's credentials open nothing on the second's host.
+    let shared = [
+        remote_fetch("origin", &for_first),
+        remote_fetch("second", &for_first),
+    ];
+    let outcomes = fetch_remotes(&work, &shared).await;
+    assert_eq!(outcomes[0], None, "origin is read whatever second answers");
+    assert_eq!(
+        outcomes[1].as_ref().map(|e| e.kind),
+        Some(FetchErrorKind::Auth),
+        "{outcomes:?}"
+    );
+    assert!(!helper_log(&log).contains("leaked"));
 }

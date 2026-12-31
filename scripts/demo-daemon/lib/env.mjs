@@ -43,6 +43,8 @@ export function demoPaths(port, tmpRoot = "/tmp") {
     bin: path.join(root, "bin"),
     pidfile: path.join(root, "daemon.pid"),
     log: path.join(root, "daemon.log"),
+    // Held while a start wipes `root`: beside it, not inside.
+    lock: `${root}.lock`,
   };
 }
 

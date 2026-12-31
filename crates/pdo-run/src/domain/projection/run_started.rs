@@ -109,6 +109,13 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
                 });
             }
         }
+        // Entry by entry, so one this binary cannot read hides no other.
+        if let Some(unread) = payload.get("unread_remotes").and_then(|v| v.as_array()) {
+            state.unread_remotes = unread
+                .iter()
+                .filter_map(|remote| serde_json::from_value(remote.clone()).ok())
+                .collect();
+        }
         // #417: the FROZEN fork point, projected the same way as `source_branch`.
         // The create chokepoint writes this key for every new Run (a resolvable
         // `source_ref`); an absent key (every pre-#417 Run) leaves `None`, and the

@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime};
 use pdo_harness::probes::{DialogMoment, HarnessDialog};
 use pdo_runner::AttemptKey;
 
-use crate::domain::declared_wait::{restored_payload, waits_since_before_its_start};
+use crate::domain::declared_wait::{declares, wait_before_its_start, waits_since_before_its_start};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{NodeStatus, RunState, AWAITING_CAUSE_HARNESS_DIALOG};
 
@@ -70,8 +70,8 @@ pub fn exited_on_dialog(
         Open(String),
         Lifted(String, Option<SystemTime>),
     }
-    let restored = restored_payload(events, node_id, iter);
-    let restores = |e: &Event| restored.is_some() && e.payload == restored;
+    let restored = wait_before_its_start(events, node_id, iter);
+    let restores = |e: &Event| restored.as_ref().is_some_and(|wait| declares(e, wait));
     let wait = events
         .iter()
         .filter(|e| e.node_id.as_deref() == Some(node_id) && e.iter.unwrap_or(1) == iter)
@@ -524,8 +524,10 @@ mod tests {
             event(EventKind::NodeAwaitingUser, Some(question))
         };
         let died = event(EventKind::NodeInterrupted, None);
-        // Its session died while it waited, then was resumed.
-        let mut events = log(vec![asked(), died, started(1), asked()]);
+        // Its session died while it waited, then a person had it resumed.
+        let mut again = asked();
+        again.payload.as_mut().unwrap()["actor"] = serde_json::json!({ "kind": "local_operator" });
+        let mut events = log(vec![asked(), died, started(1), again]);
         assert_eq!(facts(&events, 1), DialogFacts::Running);
         events.push(declared());
         let awaiting = DialogFacts::AwaitingDialog(DialogMoment::Start);

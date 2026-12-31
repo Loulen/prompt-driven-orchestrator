@@ -79,24 +79,32 @@ pub fn wait_of(event: &Event) -> AwaitingInfo {
     }
 }
 
-/// The `NodeAwaitingUser` payload a resume of lap `(node_id, iter)` declares
-/// again: that of its wait before its last start. `None` when it waited for
-/// nobody then, a first start included.
-pub fn restored_payload(events: &[Event], node_id: &str, iter: i64) -> Option<Value> {
+/// The wait of lap `(node_id, iter)` before its last start: what a resume of
+/// its session declares again. `None` when it waited for nobody then, a first
+/// start included.
+pub fn wait_before_its_start(events: &[Event], node_id: &str, iter: i64) -> Option<AwaitingInfo> {
     let start = events.iter().rposition(|e| {
         e.kind == EventKind::NodeStarted
             && e.node_id.as_deref() == Some(node_id)
             && e.iter.unwrap_or(1) == iter
     })?;
-    wait_to_restore(&events[..start], node_id, iter).map(|wait| declared_again(&wait))
+    wait_to_restore(&events[..start], node_id, iter)
+}
+
+/// Whether the `NodeAwaitingUser` `event` declares `wait` again: all it asks,
+/// not its date nor who had the session resumed (the `actor` of its payload).
+pub fn declares(event: &Event, wait: &AwaitingInfo) -> bool {
+    declared_again(&wait_of(event)) == declared_again(wait)
 }
 
 /// Whether lap `(node_id, iter)`, which waits, does so since before its last
 /// start: a resume of its session declared its wait again.
 pub fn waits_since_before_its_start(events: &[Event], node_id: &str, iter: i64) -> bool {
-    let restored = restored_payload(events, node_id, iter);
-    let last = lap_marker(events, node_id, iter).and_then(|at| events[at].payload.as_ref());
-    restored.is_some() && restored.as_ref() == last
+    let restored = wait_before_its_start(events, node_id, iter);
+    let last = lap_marker(events, node_id, iter);
+    restored
+        .zip(last)
+        .is_some_and(|(wait, at)| declares(&events[at], &wait))
 }
 
 /// The wait for a person that lap `(node_id, iter)` was on when its session
@@ -441,7 +449,10 @@ mod tests {
         events.push(typed);
         let under = wait_under_dialog(&events, "a", 1).unwrap();
         assert_eq!(declared_again(&under), asks());
-        events.push(question());
+        // A person had it resumed: the journal says who.
+        let mut asked = asks();
+        asked["actor"] = json!({ "kind": "local_operator" });
+        events.push(event(EventKind::NodeAwaitingUser, asked));
         assert!(waits_since_before_its_start(&events, "a", 1));
         assert_eq!(wait_under_dialog(&events, "a", 1), None);
     }

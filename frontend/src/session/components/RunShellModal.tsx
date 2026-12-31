@@ -61,6 +61,9 @@ export default function RunShellModal({ session, runName, onClose }: Props) {
       <div
         className="flex h-[calc(80vh/var(--app-zoom,1))] w-[860px] max-w-[calc(92vw/var(--app-zoom,1))] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-1"
         style={{ boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Run shell"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-line px-4 py-3">

@@ -38,6 +38,13 @@ describe("RunShellModal", () => {
     expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-title", "Shell");
   });
 
+  it("is exposed as a modal dialog named « Run shell », around the terminal", () => {
+    render(<RunShellModal session="pdo-shell-x" runName="US 5" onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: "Run shell" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toContainElement(screen.getByTestId("tmux-terminal"));
+  });
+
   it("closes on Escape when focus is outside the terminal", () => {
     const onClose = vi.fn();
     render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);

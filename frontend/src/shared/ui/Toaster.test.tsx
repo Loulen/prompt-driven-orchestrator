@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Toaster from "./Toaster";
@@ -39,5 +41,19 @@ describe("Toaster", () => {
     const text = screen.getByTestId("toast-info").querySelector(".d-toast__text");
     expect(text?.textContent).toBe("Not resumed: cause");
     expect(text?.getAttribute("title")).toBe("Not resumed: cause: and why, at length");
+  });
+
+  it("stays on one line, unless the toast asks to wrap", () => {
+    render(<Toaster />);
+    act(() => toast("One line"));
+    act(() => showToast({ kind: "error", message: "A reason to read whole", wrap: true }));
+    expect(screen.getByTestId("toast-info")).not.toHaveAttribute("data-wrap");
+    expect(screen.getByTestId("toast-error")).toHaveAttribute("data-wrap", "true");
+
+    const css = readFileSync(join(import.meta.dirname, "kit", "kit.css"), "utf8");
+    const rule = (selector: string) => css.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
+    expect(rule(".d-toast__text")).toMatch(/white-space:\s*nowrap/);
+    expect(rule(".d-toast[data-wrap] .d-toast__text")).toMatch(/white-space:\s*normal/);
+    expect(rule(".d-toast[data-wrap] .d-toast__text")).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });

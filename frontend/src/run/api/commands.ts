@@ -8,6 +8,7 @@
 import type { CreateRunResponse } from "./createRun";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import { request } from "../../shared/http/client";
+import { alreadyRanOf } from "../model/lateRoute";
 import { lossesOf, workNotRetainedOf, type RunLoss } from "../model/retainedWork";
 
 export function killNode(
@@ -140,13 +141,18 @@ export function bumpRegion(runId: string, regionId: string, laps: number): Promi
 
 /**
  * Send the Run from `from` (a node or a loop) to `target`, whatever its edges
- * say (`force_route`); `End` ends the Run.
+ * say (`force_route`); `End` ends the Run. The refusal of a route that comes too
+ * late (`409 next_node_already_ran`) is the caller's to say, never toasted.
  */
 export function forceRoute(runId: string, from: string, target: string): Promise<CommandAnswer> {
   return request<CommandAnswer>(
     "POST",
     `/runs/${encodeURIComponent(runId)}/commands`,
-    { body: { kind: "force_route", from, target }, label: "Continuing the run" },
+    {
+      body: { kind: "force_route", from, target },
+      label: "Continuing the run",
+      quietIf: (error) => alreadyRanOf(error) !== null,
+    },
   );
 }
 

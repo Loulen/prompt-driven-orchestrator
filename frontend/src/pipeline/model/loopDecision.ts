@@ -148,6 +148,14 @@ export function routeOutcome(answer: CommandAnswer, exit: Pick<LoopExit, "name">
   return outcome(answer, named, exit.name);
 }
 
+/**
+ * Why the route to `exit` is refused once the nodes `ran` after it already ran,
+ * the reason first, and the gesture left.
+ */
+export function routeTooLate(ran: string[], exit: Pick<LoopExit, "name">, named: Named): string {
+  return `${listed(ran.map(named))} already ran: the run cannot continue to ${exit.name}. To run ${exit.name}, use its\u00a0▶.`;
+}
+
 /** « 1 lap », « 3 laps ». */
 export function addedLaps(laps: number): string {
   return `${laps} ${laps === 1 ? "lap" : "laps"} more`;

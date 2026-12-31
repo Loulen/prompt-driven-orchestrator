@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandAnswer } from "../../run/api/commands";
 import type { RunState } from "../../shared/generated/RunState";
 import { closed, loopPipeline, onLap2, outOfLaps } from "./loopDecision.fixture";
-import { lapReached, lapsOutcome, lapsTyped, loopAwaitingDecision, loopDecision, nodeNamed, routeOutcome, takesLaps } from "./loopDecision";
+import { lapReached, lapsOutcome, lapsTyped, loopAwaitingDecision, loopDecision, nodeNamed, routeOutcome, routeTooLate, takesLaps } from "./loopDecision";
 
 const decide = (run: RunState, pipeline = loopPipeline()) => loopDecision(pipeline, run, "review-loop")!;
 const named = (id: string) => nodeNamed(id, loopPipeline());
@@ -103,6 +103,12 @@ describe("what a decision did", () => {
       text: "Nothing started: no node is ready to start", kind: "warning",
     });
     expect(lapsOutcome(answer({ noop: true, reason: "the loop is closed" }), waiting, 1, named).text).toBe("Nothing started: the loop is closed");
+  });
+
+  it("names every node that already ran without the exit", () => {
+    expect(routeTooLate(["docs", "ask"], ship, named)).toBe(
+      "Docs and Ask a person already ran: the run cannot continue to Ship. To run Ship, use its\u00a0▶.",
+    );
   });
 
   it("says how far a loop at work may now go", () => {

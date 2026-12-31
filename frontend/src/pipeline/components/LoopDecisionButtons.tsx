@@ -9,12 +9,13 @@ import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import CancelRunDialog from "../../run/components/CancelRunDialog";
 import { forceRoute } from "../../run/api/commands";
+import { alreadyRanOf } from "../../run/model/lateRoute";
 import { progressOf } from "../../run/model/cancelRun";
 import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 import type { RunState } from "../../shared/generated/RunState";
 import { Button, Menu, usePending } from "../../shared/ui/kit";
-import { toast } from "../../shared/ui/toast";
-import { CLOSED_LOOP, nodeNamed, routeOutcome, type LoopDecision, type LoopExit } from "../model/loopDecision";
+import { showToast, toast } from "../../shared/ui/toast";
+import { CLOSED_LOOP, nodeNamed, routeOutcome, routeTooLate, type LoopDecision, type LoopExit } from "../model/loopDecision";
 import AddLapsDialog from "./AddLapsDialog";
 import "./inspect.css";
 
@@ -74,8 +75,11 @@ function ContinueButton({ run, loop }: Props) {
         const { text, kind } = routeOutcome(await forceRoute(run.run_id, loop.regionId, exit.target), exit, namesOf(run));
         toast(text, kind);
       })
-      // The request names its own failure (« Continuing the run »).
-      .catch(() => {});
+      // The request names any other failure (« Continuing the run failed »).
+      .catch((error: unknown) => {
+        const ran = alreadyRanOf(error);
+        if (ran) showToast({ kind: "error", message: routeTooLate(ran, exit, namesOf(run)), wrap: true });
+      });
   const button = {
     size: "sm",
     disabledReason: refused,

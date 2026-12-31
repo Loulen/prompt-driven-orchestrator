@@ -1,10 +1,11 @@
 /**
- * Transient messages at the bottom right of the window, one line each: the
- * kind's icon in its status colour, the text, an action, the close. Each goes
- * away after a few seconds (counted again once the pointer leaves it, so a
- * text cut short can be read in its tooltip), or on its ✕. A toast may carry a title and one
- * action button (« Take control »). The extensions post theirs through
- * `toast()` of `@pdo/extension-ui`, into the same stack.
+ * Transient messages at the bottom right of the window, one line each unless
+ * the toast asks to wrap: the kind's icon in its status colour, the text, an
+ * action, the close. Each goes away after a few seconds (counted again once the
+ * pointer leaves it, so a text cut short can be read in its tooltip), or on its
+ * ✕. A toast may carry a title and one action button (« Take control »). The
+ * extensions post theirs through `toast()` of `@pdo/extension-ui`, into the
+ * same stack.
  */
 
 import type { ReactNode } from "react";
@@ -25,6 +26,8 @@ export interface Toast {
   title?: string;
   /** The full text, in its tooltip, when `message` is its summary. */
   detail?: string;
+  /** On as many lines as the text needs, for a reason to read whole; one line otherwise. */
+  wrap?: boolean;
   action?: ToastAction;
 }
 

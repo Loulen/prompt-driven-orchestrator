@@ -40,6 +40,7 @@ export default function Toaster() {
             role={t.kind === "error" || t.kind === "warning" ? "alert" : "status"}
             data-testid={`toast-${t.kind}`}
             data-st={STATUS[t.kind]}
+            data-wrap={t.wrap || undefined}
             className="d-toast"
             onPointerEnter={() => hold(t.id)}
             onPointerLeave={() => release(t.id)}

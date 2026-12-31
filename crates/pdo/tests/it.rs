@@ -60,6 +60,9 @@ mod actor_appearance;
 #[path = "actor_agent_default.rs"]
 mod actor_agent_default;
 
+#[path = "cli_hook.rs"]
+mod cli_hook;
+
 #[path = "cli_operator.rs"]
 mod cli_operator;
 
@@ -351,7 +354,7 @@ mod provided_runner_leftovers;
 #[path = "provided_runner_port_mount.rs"]
 mod provided_runner_port_mount;
 
-// A harness blocked on a dialog at start awaits the user, on every Runner
+// A harness blocked on a dialog awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]
 mod harness_dialog;
@@ -366,6 +369,8 @@ mod extension_trigger_fire;
 // The fire history filtered on its outcomes (CORE-415).
 #[path = "trigger_fires_filter.rs"]
 mod trigger_fires_filter;
+#[path = "trigger_write_guard.rs"]
+mod trigger_write_guard;
 
 // The launch of a Node (API 0.8, CORE-4): the Run's creator, the extensions'
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.

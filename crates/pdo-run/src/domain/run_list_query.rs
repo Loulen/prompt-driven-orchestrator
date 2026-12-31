@@ -266,6 +266,7 @@ mod tests {
             target_repo: None,
             no_repo: false,
             run_dir: None,
+            sandboxed: false,
             pipeline_id: None,
             pipeline_version: None,
             project_id: None,

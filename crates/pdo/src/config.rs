@@ -175,6 +175,14 @@ impl Config {
         self
     }
 
+    /// Not covered by semver: the `pdo` the sandbox containers get, for a daemon
+    /// whose own binary is not one. The demo daemon of the test extension uses it.
+    #[doc(hidden)]
+    pub fn with_sandbox_pdo_bin(mut self, pdo: impl Into<PathBuf>) -> Self {
+        self.daemon.sandbox_pdo_bin = Some(pdo.into());
+        self
+    }
+
     /// Not covered by semver: wrap the router *inside* `identify`, so the
     /// wrapper sees every request after the actor is set. The test suite uses it
     /// to observe the actor of each request.

@@ -20,7 +20,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// Non-exhaustive, like its fields' enums: build one with [`Operation::new`].
 ///
 /// It reads back from its wire form (`{"resource", "verb", "target",
-/// "projects"}`, the last two optional): the form the question of
+/// "projects", "place"}`, the last three optional): the form the question of
 /// authorization (`POST /authorize`) receives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -43,6 +43,26 @@ pub struct Operation {
     /// Projets).
     #[serde(default)]
     pub projects: Vec<String>,
+    /// Where the terminal it opens runs, when the core says it: the
+    /// Operations on the shell of a Run (`session` × `create` when it opens,
+    /// then `attach`, `take_control` and `read` on it). Absent for every other
+    /// Operation, on the wire too: refuse on a value that is there, never on
+    /// its absence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
+/// Where a terminal runs ([`Operation::place`]).
+///
+/// Non-exhaustive: adding a place is a minor evolution of the API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Place {
+    /// In the container of its Run, which is sandboxed.
+    Container,
+    /// On the machine itself, as the user the daemon runs as.
+    Machine,
 }
 
 impl Operation {
@@ -53,6 +73,7 @@ impl Operation {
             verb,
             target: None,
             projects: Vec::new(),
+            place: None,
         }
     }
 
@@ -76,6 +97,12 @@ impl Operation {
                 self.projects.push(project);
             }
         }
+        self
+    }
+
+    /// The same Operation, saying where the terminal it opens runs.
+    pub fn in_place(mut self, place: Place) -> Self {
+        self.place = Some(place);
         self
     }
 
@@ -300,6 +327,19 @@ mod tests {
             serde_json::json!(["p1", "p2"])
         );
         assert!(op.in_projects(Vec::<String>::new()).is_outside_projects());
+    }
+
+    #[test]
+    fn an_operation_says_where_the_terminal_it_opens_runs_only_when_known() {
+        let open = Operation::new(ResourceKind::Session, Verb::Create);
+        let bare = serde_json::to_value(&open).unwrap();
+        assert!(bare.get("place").is_none(), "{bare}");
+        for (place, name) in [(Place::Container, "container"), (Place::Machine, "machine")] {
+            let placed = open.clone().in_place(place);
+            let wire = serde_json::to_value(&placed).unwrap();
+            assert_eq!(wire["place"], name);
+            assert_eq!(serde_json::from_value::<Operation>(wire).unwrap(), placed);
+        }
     }
 
     #[test]

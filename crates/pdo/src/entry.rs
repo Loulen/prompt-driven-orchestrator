@@ -31,7 +31,9 @@ use pdo_stats::adapters::cli::run_stats;
 use pdo_trigger::adapters::cli::run_trigger;
 use pdo_workspace::adapters::cli::run_project;
 
-use crate::cli::{exec_with_secret, run_docs, run_ext, run_migrate, run_whoami, Cli, Commands};
+use crate::cli::{
+    exec_with_secret, run_docs, run_ext, run_hook, run_migrate, run_whoami, Cli, Commands,
+};
 
 /// The whole `pdo` binary: parse the command line, run the subcommand, return
 /// its exit code.
@@ -161,6 +163,8 @@ where
             multi,
             ..
         } => run_wait_user(message, option, multi),
+        // CORE-553: the harness's hook as it is about to ask for a permission.
+        Commands::Hook { action } => run_hook(action),
         // A Session hébergée is never completed, failed nor skipped
         // (ADR-0092): refused with the `3` of that contract.
         Commands::Fail { reason } => {

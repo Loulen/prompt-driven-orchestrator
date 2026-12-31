@@ -9,6 +9,7 @@ use pdo_session::domain::launch::ContainerExec;
 use pdo_session::domain::pane::{PaneTarget, ReattachOutcome};
 use pdo_session::domain::set_aside::SetAsideResume;
 
+use pdo_kernel::Place;
 use pdo_run::application::gesture;
 use pdo_run::application::paths::effective_repo_root;
 use pdo_run::application::set_aside::resume::ResumeCause;
@@ -27,6 +28,17 @@ impl RunProjects for RunSide {
                 Ok(runs) => runs.projects_of_run(run_id).await,
                 Err(_) => Vec::new(),
             }
+        })
+    }
+
+    fn shell_place_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Option<Place>> {
+        Box::pin(async move {
+            let (_, _, run_state) = self.projected(run_id).await.ok()?;
+            Some(if run_state.sandbox.is_off() {
+                Place::Machine
+            } else {
+                Place::Container
+            })
         })
     }
 }

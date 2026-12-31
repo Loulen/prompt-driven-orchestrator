@@ -184,6 +184,9 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         question_tool_framed: crate::application::node::prompt::question_tool_framed(
             agent.map(NodeAgent::harness),
         ),
+        removals_guarded: crate::application::node::prompt::removals_guarded(
+            agent.map(NodeAgent::harness),
+        ),
         // CORE-616: the same value the session receives.
         source_branch: crate::application::node::extension_launch::source_branch(&params.extension),
     };

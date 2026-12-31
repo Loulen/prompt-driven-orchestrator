@@ -637,6 +637,14 @@ impl pdo_session::application::ports::RunProjects for InP1 {
             }
         })
     }
+
+    /// [`RUN_IN_P1`] is sandboxed, every other Run unknown.
+    fn shell_place_of_run<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Option<pdo_kernel::Place>> {
+        Box::pin(async move { (run_id == RUN_IN_P1).then_some(pdo_kernel::Place::Container) })
+    }
 }
 
 /// The records of the Sessions hébergées in memory, their state folders in a

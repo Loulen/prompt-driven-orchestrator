@@ -1,6 +1,9 @@
 import { useEffect } from "react";
-import { X } from "lucide-react";
+import { Box, Laptop, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { terminalTitle } from "../model/terminalIdentity";
+import type { ShellResponse } from "../../shared/generated/ShellResponse";
+import { Chip } from "../../shared/ui/kit";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 import { lazyView } from "../../shared/lib/lazyView";
@@ -12,6 +15,8 @@ interface Props {
   session: string;
   /** The Run's name, so the shell says whose worktree it is in; `null`: none. */
   runName?: string | null;
+  /** Where the shell runs (ACD-717): said in the title. */
+  place: ShellResponse["place"];
   onClose: () => void;
 }
 
@@ -25,7 +30,8 @@ interface Props {
  * this modal detaches (tmux keeps it alive), so a re-open re-attaches the same
  * scrollback.
  */
-export default function RunShellModal({ session, runName, onClose }: Props) {
+export default function RunShellModal({ session, runName, place, onClose }: Props) {
+  const { t } = useTranslation("session");
   // A modal made by hand: it hides what is under it from the Agrandir shortcut.
   useModalScreen();
   // Escape-to-close, but not at the terminal's expense. Unlike a plain
@@ -73,6 +79,9 @@ export default function RunShellModal({ session, runName, onClose }: Props) {
                 {runName.trim()}
               </span>
             )}
+            <span className="flex shrink-0" data-testid="run-shell-place">
+              <Chip icon={place === "container" ? Box : Laptop}>{t(`runShell.place.${place}`)}</Chip>
+            </span>
           </div>
           <button
             onClick={onClose}

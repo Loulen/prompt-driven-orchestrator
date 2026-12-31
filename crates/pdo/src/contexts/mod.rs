@@ -86,6 +86,7 @@ pub struct ContextResources {
     pub self_writes: SelfWrites,
     pub docker_cmd_override: Option<String>,
     pub sandbox_home_override: Option<PathBuf>,
+    pub sandbox_pdo_bin: Option<PathBuf>,
     /// Debug-only fault injection: the first stale sweep panics.
     pub panic_on_stale_sweep: bool,
     /// Debug-only fault injection: the first spawn panics.
@@ -333,6 +334,7 @@ pub(crate) mod testing {
                 self_writes: pdo_pipeline::adapters::self_writes::SelfWrites::new(),
                 docker_cmd_override: None,
                 sandbox_home_override: None,
+                sandbox_pdo_bin: None,
                 panic_on_stale_sweep: false,
                 panic_on_spawn: false,
                 panic_on_trigger_name: None,

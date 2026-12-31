@@ -3,6 +3,7 @@ import type { Trigger } from "../../../shared/generated/Trigger";
 import { Button, Section } from "../../../shared/ui/kit";
 import { useGuardDryRun } from "../../store/useGuardDryRun";
 import GuardTestResult from "../GuardTestResult";
+import LockedGuard from "../lockedGuard/LockedGuard";
 
 /**
  * The saved guard of a Trigger and its dry-run (#351): run the saved guard with
@@ -14,12 +15,15 @@ export default function GuardSection({
   guardCommand,
   promptRequired,
   testRefused,
+  writeRefused,
 }: {
   trigger: Trigger;
   guardCommand: string;
   promptRequired?: boolean;
   /** CORE-205: why the caller may not dry-run a guard; Test stays, greyed. */
   testRefused?: string;
+  /** ACD-717: why the caller may not write a guard; it shows locked, with another way. */
+  writeRefused?: string;
 }) {
   const dryRun = useGuardDryRun(
     trigger.guard_command,
@@ -27,6 +31,13 @@ export default function GuardSection({
     trigger.project_id ?? undefined,
   );
   const result = dryRun.result;
+  if (writeRefused) {
+    return (
+      <Section title="Guard">
+        <LockedGuard command={guardCommand} refusal={writeRefused} small />
+      </Section>
+    );
+  }
 
   return (
     <Section title="Guard">

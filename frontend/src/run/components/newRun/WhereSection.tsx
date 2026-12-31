@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
 import { Briefcase, FolderPlus, Globe, Info, Link2, Plus, SquareDashed } from "lucide-react";
+import LockedRepo from "../../../trigger/components/lockedGuard/LockedRepo";
 import RepoCombobox from "../../../workspace/components/RepoCombobox";
 import SecondaryRepoRow from "../SecondaryRepoRow";
 import SourceBranchField from "../../../workspace/components/SourceBranchField";
@@ -70,7 +71,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
     offeredProjects, allowNoProject, launchProject, projectNote, chooseProject, projectRepos,
     toggleProjectSecondary, outsideProjectReason, projectId, remoteUrl, projects, loadPipelines,
     searchOnly, pickRepo, projectFromRepo, ambiguousReason, prefillMarked, prefillOrigin,
-    noRepo, setNoRepo, noRepoReason,
+    noRepo, setNoRepo, noRepoReason, repoRefusal,
   } = form;
   // CORE-383: « No repository » is offered to a Run only; chosen, the rows of a repository go.
   const noRepoOffered = mode === "run";
@@ -191,56 +192,60 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
       {/* Target repository (primary — target_repos[0], #465) */}
       <FormRow label="Repo" htmlFor="target-repo" title="Target repository">
         <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined}>
-          <RepoCombobox
-            ariaLabel="Target repository"
-            value={targetRepo}
-            onChange={(path) => {
-              setNoRepo(false);
-              handleRepoChange(path);
-            }}
-            recentRepos={recentRepos}
-            repoValid={repoValid}
-            repoValidating={repoValidating}
-            repoError={repoError}
-            explorerStartPath={repoExplorerStartPath}
-            browseRefused={rights.browseRefused}
-            groups={groups}
-            groupsNote={!launchProject && restricted && !searchOnly ? hiddenProjectsNote(rights) : null}
-            searchOnly={searchOnly}
-            onPick={
-              searchOnly
-                ? (path, group) => {
-                    setNoRepo(false);
-                    pickRepo(path, group);
-                  }
-                : undefined
-            }
-            noRepo={noRepoOffered ? { chosen: noRepo, onChoose: () => setNoRepo(true) } : undefined}
-            home={home}
-            // CORE-97: a URL is cloned first, then launched on.
-            leading={remoteUrl && !withoutRepo ? <Globe size={13} strokeWidth={1.5} className="ln-field__lead ln-field__lead--url" aria-hidden /> : undefined}
-            hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} /> : undefined}
-            badge={isProjectDefault && !withoutRepo ? <DefaultPill of={launchProject.name} testId="project-default-badge" /> : undefined}
-            rowBadge={(path, group) => (
-              <>
-                {launchProject?.primary_repo === path && group.projectId === launchProject.id && (
-                  <DefaultPill of={launchProject.name} />
-                )}
-                {group.projectId && alsoMark(alsoIn(path, group.projectId))}
-              </>
-            )}
-            refusal={
-              outsideProjectReason && !remoteUrl ? (
-                <span className="ln-err" data-testid="primary-outside-project">
-                  {outsideProjectReason}
-                </span>
-              ) : ambiguity && !remoteUrl ? (
-                <span className="ln-err" data-testid="primary-ambiguous">
-                  {ambiguity}
-                </span>
-              ) : undefined
-            }
-          />
+          {repoRefusal ? (
+            <LockedRepo path={targetRepo} home={home} refusal={repoRefusal} error={repoError ?? outsideProjectReason} />
+          ) : (
+            <RepoCombobox
+              ariaLabel="Target repository"
+              value={targetRepo}
+              onChange={(path) => {
+                setNoRepo(false);
+                handleRepoChange(path);
+              }}
+              recentRepos={recentRepos}
+              repoValid={repoValid}
+              repoValidating={repoValidating}
+              repoError={repoError}
+              explorerStartPath={repoExplorerStartPath}
+              browseRefused={rights.browseRefused}
+              groups={groups}
+              groupsNote={!launchProject && restricted && !searchOnly ? hiddenProjectsNote(rights) : null}
+              searchOnly={searchOnly}
+              onPick={
+                searchOnly
+                  ? (path, group) => {
+                      setNoRepo(false);
+                      pickRepo(path, group);
+                    }
+                  : undefined
+              }
+              noRepo={noRepoOffered ? { chosen: noRepo, onChoose: () => setNoRepo(true) } : undefined}
+              home={home}
+              // CORE-97: a URL is cloned first, then launched on.
+              leading={remoteUrl && !withoutRepo ? <Globe size={13} strokeWidth={1.5} className="ln-field__lead ln-field__lead--url" aria-hidden /> : undefined}
+              hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} /> : undefined}
+              badge={isProjectDefault && !withoutRepo ? <DefaultPill of={launchProject.name} testId="project-default-badge" /> : undefined}
+              rowBadge={(path, group) => (
+                <>
+                  {launchProject?.primary_repo === path && group.projectId === launchProject.id && (
+                    <DefaultPill of={launchProject.name} />
+                  )}
+                  {group.projectId && alsoMark(alsoIn(path, group.projectId))}
+                </>
+              )}
+              refusal={
+                outsideProjectReason && !remoteUrl ? (
+                  <span className="ln-err" data-testid="primary-outside-project">
+                    {outsideProjectReason}
+                  </span>
+                ) : ambiguity && !remoteUrl ? (
+                  <span className="ln-err" data-testid="primary-ambiguous">
+                    {ambiguity}
+                  </span>
+                ) : undefined
+              }
+            />
+          )}
           {withoutRepo && <NoRepoNote projectName={launchProject?.name ?? null} reason={noRepoReason} />}
         </div>
       </FormRow>

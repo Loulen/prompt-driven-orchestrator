@@ -31,6 +31,7 @@ export interface RunRowRefusals {
   pause?: string;
   resume?: string;
   retryAll?: string;
+  openShell?: string;
 }
 
 /**
@@ -66,12 +67,14 @@ export default function RunRowMenu({
     pane;
   const isArchived = run.status === "archived";
   const label = run.name || run.run_id;
+  const canOpenShell = isTerminalRun(run.status) && !isArchived;
   const extra = useMemo(() => ({ entity: runEntity(run) }), [run]);
   const reasons = reasonsOf(
     !isRenaming && refused.rename,
     canPause && refused.pause,
     canResume && refused.resume,
     canRetryAll && refused.retryAll,
+    canOpenShell && refused.openShell,
     canCleanup && refused.cleanup,
     canForget && refused.forget,
   );
@@ -101,8 +104,12 @@ export default function RunRowMenu({
           <RotateCcw /> Retry all
         </RowMenuItem>
       )}
-      {isTerminalRun(run.status) && !isArchived && (
-        <RowMenuItem data-testid="run-menu-open-shell" onClick={() => void runShell.open(run.run_id, run.name)}>
+      {canOpenShell && (
+        <RowMenuItem
+          data-testid="run-menu-open-shell"
+          disabledReason={refused.openShell}
+          onClick={() => void runShell.open(run.run_id, run.name)}
+        >
           <SquareTerminal /> Open shell
         </RowMenuItem>
       )}

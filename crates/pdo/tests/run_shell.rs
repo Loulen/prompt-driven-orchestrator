@@ -307,6 +307,7 @@ async fn open_shell_creates_session_on_failed_run() {
         "first open creates"
     );
     assert_eq!(body["ok"], serde_json::json!(true));
+    assert_eq!(body["place"], "machine", "this Run is not sandboxed");
 
     let socket = daemon.tmux_socket();
     assert!(

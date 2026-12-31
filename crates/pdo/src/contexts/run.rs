@@ -71,6 +71,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             tmux_cmd_override: r.tmux_cmd_override.clone(),
             docker_cmd_override: r.docker_cmd_override.clone(),
             sandbox_home_override: r.sandbox_home_override.clone(),
+            pdo_bin_override: r.sandbox_pdo_bin.clone(),
             private_dirs: None,
         },
     );

@@ -31,8 +31,11 @@ import type { NewRunState } from "./useNewRunState";
  * repository: the form opens on the Projet last chosen, else on none; a
  * repository picked under a Projet sets it (« set from the repo »), and
  * choosing a Projet keeps the repository only if it is one of its own.
+ *
+ * `repoLocked` (the caller may not change the repository): choosing a Projet
+ * always keeps it, and the form says when the Projet does not hold it.
  */
-export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRunState) {
+export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRunState, repoLocked = false) {
   const rights = useRunCreationRightsStore((st) => st.rights);
   const rightsProjects = useRunCreationRightsStore((st) => st.projects);
   const {
@@ -87,15 +90,15 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
       setProjectChosen(true);
       writeLastProject(next);
       if (!searchOnly) {
-        apply(next);
+        apply(next, repoLocked);
         return;
       }
       // Search-only: the repository stays if it is the Projet's, else is emptied.
       const chosen = next ? (offered.find((p) => p.id === next) ?? null) : null;
       apply(next, true);
-      if (!chosen || !launchesInProject(chosen, targetRepo)) handleRepoChange("");
+      if (!repoLocked && (!chosen || !launchesInProject(chosen, targetRepo))) handleRepoChange("");
     },
-    [apply, setProjectChosen, searchOnly, offered, targetRepo, handleRepoChange],
+    [apply, setProjectChosen, searchOnly, offered, targetRepo, handleRepoChange, repoLocked],
   );
 
   // A repository picked under a Projet's group is picked in that Projet.

@@ -192,8 +192,16 @@ fn core_entry(
         ),
         ResourceKind::Trigger => (
             "Triggers",
-            "Create, edit, fire and pause Triggers",
-            &[CREATE, UPDATE, DELETE, "fire", "pause", "test_guard"],
+            "Create, edit, fire and pause Triggers; write, try and remove their guard",
+            &[
+                CREATE,
+                UPDATE,
+                DELETE,
+                "fire",
+                "pause",
+                "test_guard",
+                "write_guard",
+            ],
         ),
         ResourceKind::AgentProfile => (
             "Agent profiles",

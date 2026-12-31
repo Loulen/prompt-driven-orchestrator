@@ -209,6 +209,20 @@ pub(super) fn push_source_edits(preamble: &mut String, ctx: &AugmentContext<'_>)
     }
 }
 
+/// How to delete files under a harness that stops a removal it cannot read
+/// (CORE-553).
+pub(super) fn push_deleting_files(preamble: &mut String, ctx: &AugmentContext<'_>) {
+    if !ctx.removals_guarded {
+        return;
+    }
+    preamble.push_str(
+        "## Deleting files\n\n\
+         Give `rm` a literal absolute path, or create a folder with `mktemp -d` and delete that \
+         whole folder. Never give it a wildcard behind a variable (`$DIR/*`), nor a relative path \
+         with a wildcard after a `cd`: your harness stops such a command, and PDO refuses it.\n\n",
+    );
+}
+
 /// The address humans open PDO at (the machine's address unless the instance
 /// sets one): every link the agent hands a human starts there, never at the
 /// address the agent itself reaches the daemon by.

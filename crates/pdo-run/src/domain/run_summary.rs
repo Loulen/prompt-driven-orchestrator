@@ -97,6 +97,9 @@ pub struct RunSummary {
     /// repository's `.pdo/runs/<id>/`.
     #[serde(default)]
     pub run_dir: Option<String>,
+    /// It runs in a container: so does its shell.
+    #[serde(default)]
+    pub sandboxed: bool,
     /// The registry pipeline it was created from, and the number of the
     /// version it launched (ADR-0088): the history counts its Runs.
     #[serde(default)]
@@ -195,6 +198,7 @@ impl RunSummary {
             target_repo: run.target_repo.clone(),
             no_repo: run.place.no_repo,
             run_dir: run.place.run_dir.clone(),
+            sandboxed: !run.sandbox.is_off(),
             pipeline_id: run.pipeline_id.clone(),
             pipeline_version: run.pipeline_version.as_ref().map(|v| v.number),
             project_id: run.project_id.clone(),
@@ -326,6 +330,19 @@ mod tests {
         assert_eq!(summary.target_repo.as_deref(), Some("/repo"));
         assert_eq!(summary.project_id, None);
         assert!(!summary.stalled);
+    }
+
+    #[test]
+    fn a_summary_says_whether_the_run_is_sandboxed() {
+        for (sandbox, sandboxed) in [("off", false), ("minimal", true)] {
+            let mut start = started("r1", None);
+            start.payload.as_mut().unwrap()["sandbox"] = sandbox.into();
+            assert_eq!(
+                summarize(&[start]).unwrap().sandboxed,
+                sandboxed,
+                "{sandbox}"
+            );
+        }
     }
 
     #[test]

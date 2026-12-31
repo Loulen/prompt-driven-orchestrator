@@ -136,6 +136,9 @@ export default defineConfig({
     env: {
       [DAEMON_ENV_VAR]: JSON.stringify({
         ...e2eDaemonEnv(process.env, e2eHome(PORT)),
+        // A script node ends by calling `pdo complete`, found in the PATH: the
+        // binary under test, not the host's (the CI's runner has none).
+        PATH: [path.dirname(PDO_BIN), process.env.PATH].filter(Boolean).join(path.delimiter),
         // The global session cap counts the live NodeRun sessions across every
         // run in the daemon's DB (admission::count_live_node_sessions). The suite
         // creates many runs whose stub nodes stay "running" (the `sleep` branch

@@ -3,6 +3,7 @@ import { dismissTransientOverlays } from "../lib/overlays";
 import type { PipelineScope } from "../pipeline/model/pipeline";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { useMountedPages } from "../platform/store/mountedPages";
 import { usePresences } from "../run/store/presences";
 import { parsePipelineLink, usePages, type PipelineTarget } from "../shared/extensions/deepLink";
@@ -10,6 +11,7 @@ import { setSignInReturnLink } from "../shared/http/signIn";
 import { addressOf, isBareAddress, selectedRunOf, selectionOf, type Selection } from "./selection";
 import type { OpenRunOptions } from "./useRunNavigation";
 import { useLinkedNodeSelection, useRunLink, useSelectLeavingSurfaces } from "./useRunLink";
+import { usePageLink } from "./usePageLink";
 import { usePendingScreen, usePipelineLink } from "./usePipelineLink";
 import { useStatsTabLink } from "./useStatsTabLink";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
@@ -38,7 +40,7 @@ export interface ShellSelectionSources {
  * Sélection »): derived from the active tab of the canvas, it names the one row
  * highlighted, the Run the Presence is on and the address, which follows it.
  * The links (`#/runs/…`, `#/pipelines/<scope>/<id>`, `#/pipelines/<name>`, the bare address) open
- * their Sélection; the mark of the Marque and Home lead to the home.
+ * their Sélection, `#/pages/<name>` its page; the mark of the Marque and Home lead to the home.
  */
 export function useShellSelection({
   editTab,
@@ -122,12 +124,20 @@ export function useShellSelection({
   // `#/pipelines/<scope>/<id>`: the Pipeline of that scope opens in its tab, as a click in its list would.
   const loadPipelines = useEditStore((s) => s.loadPipelines);
   const openPipeline = useEditStore((s) => s.openPipeline);
+  const lastLink = useRef(0);
   const openPipelineLink = useCallback(
     async ({ scope, id }: PipelineTarget) => {
+      const attempt = ++lastLink.current;
+      const stillAsked = askCenterSoon();
       await loadPipelines();
       // A link left meanwhile (another opening, « Back ») is not followed: done, nothing to say.
       const still = parsePipelineLink(window.location.hash);
-      if (still?.scope !== scope || still.id !== id) return true;
+      if (still?.scope !== scope || still.id !== id || attempt !== lastLink.current) return true;
+      // Something else asked for meanwhile, still opening: the address is given back too.
+      if (!stillAsked()) {
+        writeAddress(currentAddress(), "replace");
+        return true;
+      }
       const listed = useEditStore.getState().pipelines.some((p) => p.id === id && p.scope === scope);
       if (!listed) return false;
       usePages.setState({ open: null, requested: null });
@@ -137,13 +147,15 @@ export function useShellSelection({
       await openPipeline(id, scope as PipelineScope);
       return true;
     },
-    [loadPipelines, openPipeline, setSelectedTriggerId],
+    [currentAddress, loadPipelines, openPipeline, setSelectedTriggerId],
   );
   useSelectionLinks({ openPipeline: openPipelineLink, goHome, address });
   // `#/pipelines/<name>` (an extension's `pipelineLink`): every surface gives
   // way to the template of that Pipeline of the library, whose Sélection
   // address takes the link's place; unknown, the Sélection's stays.
   usePipelineLink(closeSurfaces, currentAddress);
+  // `#/pages/<name>`: the mounted page opens in its tab.
+  usePageLink(currentAddress);
   // `#/ext/<extension>/stats/tab/<path>`: Stats on the extension's tab, with
   // the path, over the Sélection, whose address takes the link's place.
   useStatsTabLink(openStats, currentAddress);

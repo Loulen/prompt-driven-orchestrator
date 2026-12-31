@@ -10,6 +10,7 @@ import { fetchRunPipelineOverwritePreview } from "../../run/api/runPipeline";
 import type { RunEdit } from "../components/RunEditControl";
 import { hasUnsavedWork, isRunTabLocked, isTabLocked, type OpenPipeline } from "./editState";
 import { useEditStore } from "./editStore";
+import { askCenterSoon } from "./centerAsk";
 
 /** The three ways out of the confirmation, `null` while it is closed. */
 export interface FinishEditingConfirm {
@@ -77,7 +78,10 @@ export function useRunEditing(tab: OpenPipeline | undefined, activeRunState: Run
       ? {
           editing: !isRunTabLocked(tab),
           onEditForRun: () => startRunEditing(tab.id, activeRunState),
-          onEditSource: () => void sourcePipelineId(activeRunState).then((id) => openPipeline(id)),
+          onEditSource: () => {
+            const stillAsked = askCenterSoon();
+            void sourcePipelineId(activeRunState).then((id) => (stillAsked() ? openPipeline(id) : undefined));
+          },
           onFinishEditing: handleFinishEditing,
         }
       : undefined;

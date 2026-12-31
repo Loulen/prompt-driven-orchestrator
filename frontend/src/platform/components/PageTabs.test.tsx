@@ -12,7 +12,14 @@ const { fetchSettingsMock, copyMock } = vi.hoisted(() => ({
 vi.mock("../../settings/api/settings", () => ({ fetchSettings: fetchSettingsMock }));
 vi.mock("../../shared/lib/clipboard", () => ({ copyToClipboard: copyMock }));
 
-import { PageTabActions } from "./PageTabs";
+vi.mock("../api/pages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/pages")>()),
+  fetchPageMounts: vi.fn(),
+}));
+
+import { fetchPageMounts, type ListedPageMount } from "../api/pages";
+import { useMountedPages } from "../store/mountedPages";
+import { PageTabActions, PageTabButtons } from "./PageTabs";
 
 function settingsWith(effective: string): InstanceSettings {
   return {
@@ -46,5 +53,21 @@ describe("PageTabActions", () => {
       ),
     );
     expect(copyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("PageTabButtons", () => {
+  it("reads the mount again once shown, which does not ask for the page a second time (CORE-706)", async () => {
+    const page = { name: "design", directory: "/srv/design", guide: null } as unknown as ListedPageMount;
+    vi.mocked(fetchPageMounts).mockResolvedValue([{ ...page, directory: "/srv/moved" } as ListedPageMount]);
+    useMountedPages.getState().openPage(page);
+    useMountedPages.getState().showPage(null);
+    const { asked } = useMountedPages.getState();
+    render(<PageTabButtons />);
+    fireEvent.click(screen.getByTestId("page-tab-label-design"));
+    await waitFor(() => expect(useMountedPages.getState().tabs[0]).toMatchObject({ directory: "/srv/moved" }));
+    expect(useMountedPages.getState().active).toBe("design");
+    expect(useMountedPages.getState().asked).toBe(asked + 1);
+    useMountedPages.getState().reset();
   });
 });

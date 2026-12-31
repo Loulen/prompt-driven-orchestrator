@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { askCenterSoon } from "../pipeline/store/centerAsk";
 import { fetchPageMounts } from "../platform/api/pages";
 import { parsePageLink } from "../platform/model/mountedPage";
 import { useActivePage, useMountedPages } from "../platform/store/mountedPages";
@@ -6,11 +7,12 @@ import { openMountedPage } from "../platform/store/openMountedPage";
 import type { PageMount } from "../shared/generated/PageMount";
 import { toast } from "../shared/ui/toast";
 import { listenToAddress } from "./addressListener";
+import { giveAddressBack } from "./useSelectionAddress";
 
 /**
  * The mounted page in the app shell: the page tab shown in the center (another
- * pipeline or Run tab, or a Trigger, takes the center back), whether its guide shows in the right
- * pane, and its deep link followed.
+ * pipeline or Run tab, or a Trigger, takes the center back), and whether its guide shows in the
+ * right pane.
  */
 export function useMountedPageShell(
   editActiveTabId: string | null,
@@ -27,7 +29,6 @@ export function useMountedPageShell(
   useEffect(() => {
     if (selectedTriggerId) showPage(null);
   }, [selectedTriggerId, showPage]);
-  usePageLink();
   return { activePage, guideShown: guideOpen && (activePage?.guide?.length ?? 0) > 0 };
 }
 
@@ -35,16 +36,23 @@ export function useMountedPageShell(
  * Follow the deep links toward a mounted page (`#/pages/<name>`, what `pdo page mount`
  * prints for a page with a guide): the page opens in its tab of the center panel, its
  * guide in the right pane, over any open extension page. A name no mount has says so in
- * an error toast, and the link leaves the address bar. An opened page's link stays there:
- * the address names the page shown (`addressOf`), so a reload opens it again.
+ * an error toast, and the link gives the address back to what is on screen
+ * (`currentAddress`), as does a link given up for something else asked for before its
+ * page was known. An opened page's link stays there: the address names the page shown
+ * (`addressOf`), so a reload opens it again.
  */
-export function usePageLink(): void {
+export function usePageLink(currentAddress: () => string = () => ""): void {
+  const addressRef = useRef(currentAddress);
+  useEffect(() => {
+    addressRef.current = currentAddress;
+  }, [currentAddress]);
   useEffect(() => {
     let latest = 0;
     const follow = async () => {
       const name = parsePageLink(window.location.hash);
       if (!name) return;
       const attempt = ++latest;
+      const stillAsked = askCenterSoon();
       let failure: string | null = null;
       let mount = null;
       try {
@@ -54,13 +62,14 @@ export function usePageLink(): void {
         failure = `Page “${name}” can't be opened: ${cause instanceof Error ? cause.message : String(cause)}`;
       }
       if (attempt !== latest || parsePageLink(window.location.hash) !== name) return;
+      // Something else asked for meanwhile, still opening: the link is given up.
+      if (!stillAsked()) return giveAddressBack(addressRef.current());
       if (mount) {
         openMountedPage(mount);
         return;
       }
       if (failure) toast(failure, "error");
-      const { pathname, search } = window.location;
-      window.history.replaceState(window.history.state, "", `${pathname}${search}`);
+      giveAddressBack(addressRef.current());
     };
     void follow();
     const stop = listenToAddress(follow);

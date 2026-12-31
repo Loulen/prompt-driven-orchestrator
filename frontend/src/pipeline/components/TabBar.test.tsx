@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import TabBar from "./TabBar";
@@ -9,6 +9,13 @@ vi.mock("../../run/api/runPipeline", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../run/api/runPipeline")>()),
   fetchRunPipelineOverwritePreview: vi.fn(),
 }));
+vi.mock("../../run/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../run/api/runs")>()),
+  fetchArchivedRuns: vi.fn().mockResolvedValue({ runs: [], total: 0 }),
+}));
+import { fetchArchivedRuns } from "../../run/api/runs";
+import { resetArchivedRunRows } from "../../run/store/runsList/archivedRunRows";
+import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import { useEditStore } from "../store/editStore";
 import type { OpenPipeline } from "../store/editState";
 
@@ -474,6 +481,74 @@ describe("TabBar — editor tabs (Workbench)", () => {
     expect(target).toHaveAttribute("data-drop", "after");
     fireEvent.dragEnd(tabButton("a"));
     expect(target).not.toHaveAttribute("data-drop");
+  });
+});
+
+// The list leaves an archived Run out (CORE-377): `runs` never holds one here.
+describe("TabBar, the tab of an archived Run", () => {
+  const listed = { run_id: "r1", name: "Nicer greeting", status: "completed", stalled: false } as RunListEntry;
+  const archived = { ...listed, status: "archived", archived_from: "completed" } as RunListEntry;
+  const answer = (...runs: RunListEntry[]) =>
+    vi.mocked(fetchArchivedRuns).mockResolvedValue({ runs, total: runs.length });
+  const title = () => screen.getByTestId("tab-title-__run__r1");
+
+  beforeEach(() => {
+    resetArchivedRunRows();
+    vi.mocked(fetchArchivedRuns).mockClear();
+    answer();
+    seed([tab("__run__r1", { runId: "r1", scope: "run", pipeline: { ...tab("greeter").pipeline } })], "__run__r1");
+  });
+
+  it("keeps its name and says the status it ended on", async () => {
+    answer(archived);
+    const { rerender } = render(<TabBar runs={[listed]} />);
+    expect(fetchArchivedRuns).not.toHaveBeenCalled();
+    rerender(<TabBar runs={[]} />);
+    expect(await screen.findByRole("img", { name: "Completed, archived" })).toBeInTheDocument();
+    expect(title()).toHaveTextContent("Nicer greeting");
+  });
+
+  it("keeps its last name and status until its archived row is read, or when the read fails", async () => {
+    let fail = () => {};
+    vi.mocked(fetchArchivedRuns).mockReturnValue(
+      new Promise((_, reject) => (fail = () => reject(new Error("unreachable")))),
+    );
+    const { rerender } = render(<TabBar runs={[listed]} />);
+    const unchanged = () => {
+      expect(title()).toHaveTextContent("Nicer greeting");
+      expect(screen.getByRole("img", { name: "Completed" })).toBeInTheDocument();
+    };
+    rerender(<TabBar runs={[]} />);
+    unchanged();
+    await act(async () => fail());
+    unchanged();
+  });
+
+  it("is named after its Run when the list never had it (a reload, a reopening)", async () => {
+    answer({ ...archived, name: "Failed errand", archived_from: "failed" });
+    render(<TabBar runs={[]} />);
+    expect(await screen.findByRole("img", { name: "Failed, archived" })).toBeInTheDocument();
+    expect(title()).toHaveTextContent("Failed errand");
+  });
+
+  it("says « Archived » alone for a Run archived live", async () => {
+    answer({ ...archived, archived_from: undefined });
+    render(<TabBar runs={[]} />);
+    expect(await screen.findByRole("img", { name: "Archived" })).toBeInTheDocument();
+  });
+
+  it("has the Run's name in its tooltip, its close label and the menu « Open tabs »", async () => {
+    // jsdom lays nothing out: the strip overflows because it says so.
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const width = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(500);
+    answer(archived);
+    render(<TabBar runs={[]} />);
+    expect(await screen.findByRole("button", { name: "Close Nicer greeting" })).toBeInTheDocument();
+    expect(title().closest("button")).toHaveAttribute("title", "Nicer greeting");
+    fireEvent.click(screen.getByTestId("tab-overflow"));
+    expect(within(await screen.findByRole("menu")).getByText("Nicer greeting")).toBeInTheDocument();
+    width.mockRestore();
+    vi.unstubAllGlobals();
   });
 });
 

@@ -7,6 +7,7 @@ import type { StoreApi } from "zustand";
 import { fetchPipelineVersion } from "../api/versions";
 import type { EditState } from "./editState";
 import { noteDraftGesture } from "./draftGesture";
+import { askCenterSoon } from "./centerAsk";
 
 type Set = StoreApi<EditState>["setState"];
 type Get = StoreApi<EditState>["getState"];
@@ -53,8 +54,14 @@ export function versionsSlice(set: Set, get: Get): Partial<EditState> {
     closeSaveVersion: () => set({ saveVersionFor: null }),
 
     restoreVersion: async (pipelineId: string, number: number) => {
+      // What the user opens meanwhile keeps the center: the restore goes on behind it (CORE-706).
+      const stillAsked = askCenterSoon();
       const version = await fetchPipelineVersion(pipelineId, number);
-      await get().openPipeline(pipelineId);
+      await get().openPipeline(pipelineId, undefined, stillAsked);
+      const { openTabs, pendingSingleTab } = get();
+      if (!pendingSingleTab && !openTabs.some((t) => t.id === pipelineId)) {
+        throw new Error("The draft did not open: nothing was restored.");
+      }
       const synced = await draftSynced(get, pipelineId);
       if (!synced) throw new Error("The draft is not open for writing: nothing was restored.");
       set((s) => {
@@ -67,7 +74,8 @@ export function versionsSlice(set: Set, get: Get): Partial<EditState> {
         const tabs = [...s.openTabs];
         const pipeline = { ...version.pipeline, name: tabs[idx].pipeline.name };
         tabs[idx] = { ...tabs[idx], pipeline, prompts: version.prompts };
-        return { openTabs: tabs, activeTabId: pipelineId, selection: { kind: "none" as const, id: null } };
+        if (s.activeTabId !== pipelineId) return { openTabs: tabs };
+        return { openTabs: tabs, selection: { kind: "none" as const, id: null } };
       });
     },
   };

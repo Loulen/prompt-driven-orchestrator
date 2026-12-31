@@ -142,14 +142,27 @@ impl DeclaredWaitLedger {
             | EventKind::NodeFailed
             | EventKind::NodeStopped
             | EventKind::NodeInterrupted
-            | EventKind::NodeStale => {
-                if let Some(opened_at) = self.open.remove(&key) {
-                    if let Some(millis) = wait_millis(&opened_at, &event.ts) {
-                        *self.waited.entry(key).or_insert(0.0) += millis.max(0.0);
-                    }
-                }
-            }
+            | EventKind::NodeStale => self.close(key, &event.ts),
             _ => {}
+        }
+    }
+
+    /// The archive of the Run, at `at`, ends every wait still open. Not a rule
+    /// of [`declared_waits`]: a Run that ended long before its archive did not
+    /// wait until then.
+    pub fn close_all(&mut self, at: &str) {
+        for key in self.open.keys().cloned().collect::<Vec<_>>() {
+            self.close(key, at);
+        }
+    }
+
+    /// The wait open on `key`, if any, ends at `at`.
+    fn close(&mut self, key: (String, i64), at: &str) {
+        let Some(opened_at) = self.open.remove(&key) else {
+            return;
+        };
+        if let Some(millis) = wait_millis(&opened_at, at) {
+            *self.waited.entry(key).or_insert(0.0) += millis.max(0.0);
         }
     }
 

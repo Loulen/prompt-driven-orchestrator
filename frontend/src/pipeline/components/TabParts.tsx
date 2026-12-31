@@ -4,12 +4,14 @@ import type { OpenPipeline } from "../store/editState";
 import { useMountedPages } from "../../platform/store/mountedPages";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import { IconButton, Menu, StatusIcon } from "../../shared/ui/kit";
+import { rowStatus } from "../../run/model/runStatusWord";
 import { tabTitle } from "./tabTitle";
 
-/** A Run's status, or the file icon of a pipeline. */
+/** A Run's status, drawn as its row draws it, or the file icon of a pipeline. */
 export function TabKind({ tab, run }: { tab: OpenPipeline; run: RunListEntry | undefined }) {
   if (tab.runId != null && run) {
-    return <StatusIcon kind="run" status={run.stalled && run.status === "running" ? "stalled" : run.status} size={13} />;
+    const { status, word } = rowStatus(run);
+    return <StatusIcon kind="run" status={status} title={word} size={13} />;
   }
   return <FileCode2 size={13} strokeWidth={1.5} className="sh-tab__kind" aria-hidden />;
 }
@@ -34,7 +36,7 @@ export function TabLabel({ tab, run }: { tab: OpenPipeline; run: RunListEntry | 
 }
 
 /** When the tabs overflow: a chevron whose menu lists them all, the active one ticked. */
-export function OpenTabsMenu({ tabs, runsById }: { tabs: OpenPipeline[]; runsById: Map<string, RunListEntry> }) {
+export function OpenTabsMenu({ tabs, runsById }: { tabs: OpenPipeline[]; runsById: ReadonlyMap<string, RunListEntry> }) {
   const activeTabId = useEditStore((s) => s.activeTabId);
   const setActiveTab = useEditStore((s) => s.setActiveTab);
   const pages = useMountedPages((s) => s.tabs);

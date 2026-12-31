@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use crate::domain::event::{EdgeInfo, NodeDefInfo};
-use crate::domain::state::IterationInfo;
+use crate::domain::event::{EdgeInfo, Event, NodeDefInfo};
+use crate::domain::state::{IterationInfo, NodeStatus};
 
 pub(super) fn entry_node_ids(edges: &[EdgeInfo], node_defs: &[NodeDefInfo]) -> Vec<String> {
     let start_id = node_defs
@@ -45,5 +45,19 @@ pub(super) fn upsert_iteration(iterations: &mut Vec<IterationInfo>, new: Iterati
         }
     } else {
         iterations.push(new);
+    }
+}
+
+/// The row of an iteration settled by `event` without having started.
+pub(super) fn settled_row(iter: i64, status: NodeStatus, event: &Event) -> IterationInfo {
+    IterationInfo {
+        iter,
+        status,
+        started_at: None,
+        completed_at: Some(event.ts.clone()),
+        interactive: false,
+        completion_released: false,
+        waited_ms: 0,
+        open_wait_since: None,
     }
 }

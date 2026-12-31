@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isLeaving, requestLeave } from "../../../shared/extensions/closeGuard";
+import { useIsBehind } from "../../../shared/lib/behindLayer";
 import { SEARCH_HIT } from "./search";
 
 /** What a search counts: the setting rows, and the other rows it finds (a tour). */
@@ -39,14 +40,18 @@ export function useFound(pagesRef: RefObject<HTMLDivElement | null>, active: boo
   return found;
 }
 
-/** Ctrl+S (Cmd+S) runs `save` while the surface is open; `null`: the shortcut does nothing. */
+/**
+ * Ctrl+S (Cmd+S) runs `save` while the surface is open and in front (not behind New Run);
+ * `null`: the shortcut does nothing.
+ */
 export function useSaveShortcut(open: boolean, save: (() => Promise<boolean>) | null) {
+  const behind = useIsBehind();
   const saveNow = useRef(save);
   useLayoutEffect(() => {
     saveNow.current = save;
   });
   useEffect(() => {
-    if (!open) return;
+    if (!open || behind) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "s" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
       if (!saveNow.current) return;
@@ -55,7 +60,7 @@ export function useSaveShortcut(open: boolean, save: (() => Promise<boolean>) | 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, behind]);
 }
 
 /**

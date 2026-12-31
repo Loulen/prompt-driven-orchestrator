@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isLeaving, requestLeave } from "../shared/extensions/closeGuard";
 import { closePage, leaveSettingsPage, usePages, type OpenPage } from "../shared/extensions/deepLink";
 import { registerSettingsOpener } from "../shared/extensions/settingsOpener";
+import type { Front } from "./frontLayer";
 import type { SettingsPosition, StatsOpenIntent } from "../settings/components/SettingsSurface";
 
 /** Whether `page` is a page of the top bar (`topbar/start`, `topbar/end`): a surface of its own. */
@@ -55,6 +56,10 @@ export function useSurfaces() {
     key: number;
     selection?: { source: string; id: string };
   }>({ key: 0 });
+  // New Run and a surface can be open together: the last one opened is in front.
+  const [front, setFront] = useState<Front>("surface");
+  const raiseNewRun = useCallback(() => setFront("newRun"), []);
+  const topbarPageOpen = usePages((s) => isTopbarPage(s.open));
   const [statsEntry, setStatsEntry] = useState<{ key: number; intent?: StatsOpenIntent }>({
     key: 0,
   });
@@ -68,6 +73,8 @@ export function useSurfaces() {
       then();
       return;
     }
+    // It may ask a question: never from behind New Run.
+    setFront("surface");
     // The close guard of the Settings' extension page waits for an answer (IIP-11): this
     // gesture is ignored, and what it already did is undone.
     if (isLeaving("settings")) {
@@ -95,6 +102,7 @@ export function useSurfaces() {
       // From a page of the top bar, through its guard: Settings opens once the page is gone.
       leaveTopbarPage(() => {
         const show = () => {
+          setFront("surface");
           setStatsOpen(false);
           setMarketplaceOpen(false);
           setSettingsOpen(true);
@@ -135,6 +143,7 @@ export function useSurfaces() {
         leaveTopbarPage(() => {
           setStatsEntry((entry) => ({ key: entry.key + 1, intent }));
           setMarketplaceOpen(false);
+          setFront("surface");
           setStatsOpen(true);
         });
       });
@@ -148,6 +157,7 @@ export function useSurfaces() {
         leaveTopbarPage(() => {
           setStatsOpen(false);
           setMarketplaceEntry((entry) => ({ key: entry.key + 1, selection }));
+          setFront("surface");
           setMarketplaceOpen(true);
         });
       });
@@ -188,7 +198,9 @@ export function useSurfaces() {
   // A page of the top bar replaces Settings (through its guard: kept, the page closes)
   // and Stats.
   useEffect(() => {
-    const show = (page: OpenPage | null) => {
+    const show = (page: OpenPage | null, previous: OpenPage | null) => {
+      // A page that only changes its path was not opened: it stays where it is.
+      if (page && (page.key !== previous?.key || page.location !== previous.location)) setFront("surface");
       if (isTopbarPage(page)) {
         setStatsOpen(false);
         setMarketplaceOpen(false);
@@ -205,9 +217,9 @@ export function useSurfaces() {
       setMarketplaceOpen(false);
       setSettingsOpen(true);
     };
-    show(usePages.getState().open);
+    show(usePages.getState().open, null);
     return usePages.subscribe((state, previous) => {
-      if (state.open !== previous.open) show(state.open);
+      if (state.open !== previous.open) show(state.open, previous.open);
     });
   }, [leaveSettings, setSettingsOpen]);
   // The top bar's Settings and Stats icons: toggles, selected while their surface is open.
@@ -221,6 +233,9 @@ export function useSurfaces() {
   };
   return {
     topBar,
+    front,
+    surfaceOpen: settingsOpen || statsOpen || marketplaceOpen || topbarPageOpen,
+    raiseNewRun,
     settingsOpen,
     setSettingsOpen,
     settingsEntry,

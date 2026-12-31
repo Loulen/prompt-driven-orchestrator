@@ -15,6 +15,55 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.146.12
+
+- New Run opened from Settings, Stats or the Marketplace now shows in front of them instead of hidden behind, and Escape closes only the one in front. Cancelled, the screen under it is as you left it. Once the Run is launched, that screen closes (Settings asks first when it holds unsaved changes) and the Run shows. After "Manage staging profiles", closing Settings gives New Run back with what you typed.
+- In New Run, choosing again the project already selected while its repository is being checked no longer leaves the form stuck on "Choose a repository first".
+
+## 2.146.11
+
+- The session cap counts every item of a collection: a node that runs once per item of a list takes
+  one slot per item at work, no longer one for them all. A list longer than the free slots now runs
+  in turns, and PDO never starts more agents than the cap.
+- An item that finds no free slot waits for its own, then starts, in the order of the list. The items
+  at work beside it complete as usual: `pdo complete` is no longer refused to them, and the Run no
+  longer stops short. The node's iterations menu shows which items wait, and an item that waits shows
+  "Waiting for a free session slot" in place of a terminal.
+- The death of an item is told at once, even while other items wait for a slot.
+
+## 2.146.10
+
+- In a terminal, "Copy selection" can be pressed again when you select the same text a second time, after a copy or after typing.
+
+## 2.146.9
+
+- On the Review page, a comment being typed is no longer lost when the text of the file arrives or
+  when you click "Reload": the box stays open with its whole text, the caret and the keyboard, and
+  so does a draft being edited. When its line is no longer in the diff, the box moves to the top of
+  the file and stays in view; when its file or the whole comparison is gone, the text is kept as a
+  draft, the page says so, and the rest of the sentence triggers none of its shortcuts.
+- A comment unfolded by hand stays unfolded when the diff is reloaded.
+- During "Reload" the diff stays on screen instead of "Loading diff...", and a reload that fails
+  leaves it there.
+- While the text of a file loads, every line of its diff shows its own text: from the second hunk
+  on, each number showed the text of a later line.
+
+## 2.146.8
+
+- On the Review page, "Send now" and "Send all to manager" send the text on screen when a draft is
+  being edited, and a draft saved, changed or deleted while comments are being sent keeps its new
+  state.
+- Review comments sent at the same moment, from one page or from two tabs, are all recorded and all
+  reach the manager. Before, one of them could be lost.
+- Review comments sent while the manager is being started, by "Start manager" or with a new run,
+  reach the manager once. Before, they could be recorded without ever reaching it.
+
+## 2.146.7
+
+- New Run keeps the repository you click after a change of Project. For a person who cannot browse the folders, the first click could put the most recently used repository in the field instead.
+- New Run and New Trigger keep the Project you choose after you close the form and open it again. For a person who cannot browse the folders, the form could go back to the previous Project and repository by itself.
+- New Run and New Trigger keep the repository you choose while the form is still loading. It could be replaced by the main repository of the last Project once the Projects arrived.
+
 ## 2.146.6
 
 - A node stays "Running" while the subagent, command or monitor its agent launched in the background

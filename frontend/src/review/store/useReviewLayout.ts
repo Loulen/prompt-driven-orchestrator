@@ -74,6 +74,14 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
     else next.add(path);
     setCollapsed(next);
   };
+  /** Unfolds `paths` where only the default folding hides them (CORE-725); a file folded by hand stays so. */
+  const unfoldDefault = useCallback(
+    (paths: string[]) => {
+      if (collapsed !== null || !paths.some((p) => collapsedSet.has(p))) return;
+      setCollapsed(new Set([...collapsedSet].filter((p) => !paths.includes(p))));
+    },
+    [collapsed, collapsedSet],
+  );
   const collapseAll = () => {
     const anyOpen = files.some((f) => !collapsedSet.has(filePath(f)));
     setCollapsed(anyOpen ? new Set(files.map(filePath)) : new Set());
@@ -155,12 +163,33 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
   );
 
   /**
-   * Land on a file (a Review link) and keep it at the top while the diff
-   * settles: the cards above it grow as their body renders, so the page
-   * re-aligns on every resize until the reader scrolls, clicks or types, or a
-   * few seconds pass.
+   * Keep the page aligned while the diff settles: the cards grow as their body
+   * renders, so `align` runs again on every resize until the reader scrolls,
+   * clicks or types (`isReaderMove`), or a few seconds pass.
    */
   const stopPinning = useRef<(() => void) | null>(null);
+  const pin = useCallback((align: () => void, isReaderMove: (e: Event) => boolean = () => true) => {
+    stopPinning.current?.();
+    align();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(align);
+    cardEls.current.forEach((el) => ro.observe(el));
+    pinObserver.current = ro;
+    const stop = () => {
+      ro.disconnect();
+      pinObserver.current = null;
+      window.clearTimeout(timer);
+      for (const ev of READER_MOVES) window.removeEventListener(ev, onMove, true);
+      stopPinning.current = null;
+    };
+    const onMove = (e: Event) => {
+      if (isReaderMove(e)) stop();
+    };
+    const timer = window.setTimeout(stop, 5000);
+    for (const ev of READER_MOVES) window.addEventListener(ev, onMove, { capture: true, passive: true });
+    stopPinning.current = stop;
+  }, []);
+  /** Land on a file (a Review link) and keep it at the top while the diff settles. */
   const landOnFile = useCallback(
     (index: number) => {
       stopPinning.current?.();
@@ -171,23 +200,21 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
         const card = cardEls.current.get(path);
         if (card) main.scrollTop = Math.max(0, card.offsetTop - 8);
       };
-      align();
-      if (typeof ResizeObserver === "undefined") return;
-      const ro = new ResizeObserver(align);
-      cardEls.current.forEach((el) => ro.observe(el));
-      pinObserver.current = ro;
-      const stop = () => {
-        ro.disconnect();
-        pinObserver.current = null;
-        window.clearTimeout(timer);
-        for (const ev of READER_MOVES) window.removeEventListener(ev, stop, true);
-        stopPinning.current = null;
-      };
-      const timer = window.setTimeout(stop, 5000);
-      for (const ev of READER_MOVES) window.addEventListener(ev, stop, { capture: true, passive: true });
-      stopPinning.current = stop;
+      pin(align);
     },
-    [select],
+    [select, pin],
+  );
+  /**
+   * Keep an open box in view while a new diff settles (CORE-725): `find` gives
+   * its editor, mounted again meanwhile. Typing in the box goes on.
+   */
+  const keepInView = useCallback(
+    (find: () => HTMLElement | undefined) =>
+      pin(
+        () => find()?.scrollIntoView?.({ block: "nearest" }),
+        (e) => !(e.type === "keydown" && find()?.contains(e.target as Node)),
+      ),
+    [pin],
   );
   useEffect(() => () => stopPinning.current?.(), []);
 
@@ -253,6 +280,7 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
     collapsedSet,
     toggleFile,
     collapseAll,
+    unfoldDefault,
     resetForPair,
     scrollTop,
     currentIdx,
@@ -260,6 +288,7 @@ export function useReviewLayout(files: DiffFile[], viewed?: ReadonlySet<string>)
     onScroll,
     goFile,
     landOnFile,
+    keepInView,
     stepFile,
     goHunk,
     jumpTo,

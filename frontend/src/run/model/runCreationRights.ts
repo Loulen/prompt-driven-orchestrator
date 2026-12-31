@@ -161,6 +161,19 @@ export function prefillRepo(
   return recentRepos.find((repo) => offered.includes(repo) && unambiguous(repo)) ?? null;
 }
 
+/**
+ * Whether the rights refuse `repo`, a repository the form opened on: it would no
+ * longer open on it, were it the only recent one ({@link prefillRepo}).
+ */
+export function refusesPrefill(
+  rights: RunCreationRights,
+  repo: string,
+  projects: Project[],
+  lastProject: string | null = null,
+): boolean {
+  return prefillRepo(rights, [repo], projects, lastProject) !== repo;
+}
+
 /** « N Project(s) hidden… », or `null` when none is. */
 export function hiddenProjectsNote(rights: RunCreationRights): string | null {
   const n = rights.hiddenProjects.length;

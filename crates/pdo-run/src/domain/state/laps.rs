@@ -1,9 +1,10 @@
 //! The laps of a Run that hold a session: what every reader of liveness
 //! probes, and what the guards of a session read. A collection runs several
 //! laps of one node at once, which the node's own status and `iter` never
-//! tell.
+//! tell. And the laps that wait for a session slot: each item of a collection
+//! waits for its own.
 
-use super::{NodeState, NodeStatus, RunState};
+use super::{IterationInfo, NodeState, NodeStatus, RunState};
 
 /// A lap of a node that holds a session: `Running` or `AwaitingUser`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,13 +25,21 @@ impl RunState {
         laps.sort_by(|a, b| (&a.node_id, a.iter).cmp(&(&b.node_id, b.iter)));
         laps
     }
+
+    /// Is `(node_id, iter)` an item of a collection whose barrier has not
+    /// fired? The items of one node run, and wait for a slot, side by side.
+    pub fn is_open_item(&self, node_id: &str, iter: i64) -> bool {
+        self.collection_states
+            .values()
+            .any(|c| !c.done && (1..=c.total_items).contains(&iter) && c.governs(node_id))
+    }
 }
 
 impl NodeState {
     /// The laps of this node that hold a session, by lap: each says so in its
     /// own row. The node's status speaks only for a lap that has no row. The
     /// lap a `waiting` node waits to start holds none, though a throttled
-    /// Restart leaves its row `running` (CORE-527).
+    /// Restart leaves its row `running` outside a collection (CORE-527).
     pub fn laps_at_work(&self) -> Vec<LapAtWork> {
         let waits_to_start = |iter: i64| self.status == NodeStatus::Waiting && iter == self.iter;
         let rows = self
@@ -56,6 +65,91 @@ impl NodeState {
     /// Whether lap `iter` of this node holds a session.
     pub fn lap_is_at_work(&self, iter: i64) -> bool {
         self.laps_at_work().iter().any(|lap| lap.iter == iter)
+    }
+
+    /// The laps of this node that wait for a session slot, by lap. An item of a
+    /// collection says so in its own row; any other node waits for one lap at a
+    /// time, the one its status speaks for.
+    pub fn waiting_laps(&self) -> Vec<i64> {
+        let own = (self.status == NodeStatus::Waiting).then_some(self.iter);
+        let mut laps: Vec<i64> = self.waiting_rows().map(|row| row.iter).collect();
+        laps.extend(own);
+        laps.sort_unstable();
+        laps.dedup();
+        laps
+    }
+
+    /// Whether lap `iter` of this node waits for a session slot.
+    pub fn lap_waits(&self, iter: i64) -> bool {
+        self.waiting_laps().contains(&iter)
+    }
+
+    /// Whether lap `iter` waits for a session slot and never held one: a
+    /// Restart throttled at the cap did.
+    pub fn waits_for_its_first_start(&self, iter: i64) -> bool {
+        let mut rows = self.iterations.iter();
+        self.lap_waits(iter) && !rows.any(|row| row.iter == iter && row.started_at.is_some())
+    }
+
+    fn waiting_rows(&self) -> impl Iterator<Item = &IterationInfo> {
+        let rows = self.iterations.iter();
+        rows.filter(|row| row.status == NodeStatus::Waiting)
+    }
+
+    /// Item `iter` of a collection waits for a session slot: its own row says
+    /// so, opened if it never started.
+    pub fn item_waits(&mut self, iter: i64) {
+        if let Some(row) = self.iterations.iter_mut().find(|row| row.iter == iter) {
+            row.status = NodeStatus::Waiting;
+            row.completed_at = None;
+            return;
+        }
+        self.iterations.push(IterationInfo {
+            iter,
+            status: NodeStatus::Waiting,
+            started_at: None,
+            completed_at: None,
+            interactive: false,
+            completion_released: false,
+            waited_ms: 0,
+            open_wait_since: None,
+        });
+    }
+
+    /// What the node reads while some of its items wait for a slot, its rows
+    /// sorted: it goes on speaking for the items that started. It reads
+    /// `waiting`, at the next item to start, only when none is at work nor ended
+    /// without its result.
+    pub fn speak_beside_waiting_items(&mut self) {
+        use NodeStatus::{Failed, Interrupted, Stale, Stopped, Waiting};
+        let Some(next) = self.waiting_rows().next().map(|row| row.iter) else {
+            return;
+        };
+        let last = |of: fn(&NodeStatus) -> bool| {
+            let mut rows = self.iterations.iter().rev();
+            rows.find(|row| of(&row.status))
+        };
+        let at_work = last(NodeStatus::holds_session);
+        match self.status {
+            // At the item that died, told until a person starts it again.
+            Interrupted => {}
+            // The last event is the wait of an item, another one works on.
+            Waiting if at_work.is_some() => {
+                let lap = at_work.map(|row| (row.iter, row.status.clone()));
+                (self.iter, self.status) = lap.unwrap_or((next, Waiting));
+            }
+            Failed | Stopped | Stale => {
+                self.iter = last(|s| *s != Waiting).map_or(next, |r| r.iter)
+            }
+            _ if at_work.is_some() => {
+                self.iter = last(|s| *s != Waiting).map_or(next, |r| r.iter);
+            }
+            _ => {
+                self.status = Waiting;
+                self.iter = next;
+                self.skip_reason = None;
+            }
+        }
     }
 
     /// The status of lap `iter`: its own row's, else the node's when it is at
@@ -166,6 +260,33 @@ mod tests {
         ];
         for (name, events, expected) in cases {
             assert_eq!(at_work(&events), expected, "{name}");
+        }
+    }
+
+    /// Outside a collection a node waits for one lap, its own; the lap a
+    /// throttled Restart waits for started once.
+    #[test]
+    fn a_plain_node_waits_for_the_lap_its_status_speaks_for() {
+        use EventKind::{NodeCompleted as Done, NodeStarted as Start, NodeWaiting as Waits};
+        type Case = (Vec<(EventKind, i64)>, i64, bool);
+        let cases: Vec<Case> = vec![
+            (vec![(Waits, 1)], 1, true),
+            (vec![(Start, 1), (Done, 1), (Waits, 2)], 2, true),
+            (vec![(Start, 1), (Waits, 1)], 1, false),
+        ];
+        for (laps, waits, first_start) in cases {
+            let mut log = vec![ev(
+                EventKind::RunStarted,
+                None,
+                json!({ "pipeline_name": "p" }),
+            )];
+            log.extend(laps.into_iter().map(|(k, i)| ev(k, Some(i), json!({}))));
+            let run = project(&log).unwrap();
+            let node = &run.nodes["item"];
+            assert_eq!(node.waiting_laps(), [waits]);
+            assert_eq!(node.waits_for_its_first_start(waits), first_start);
+            let mut rows = node.iterations.iter();
+            assert!(rows.all(|row| row.status != NodeStatus::Waiting));
         }
     }
 

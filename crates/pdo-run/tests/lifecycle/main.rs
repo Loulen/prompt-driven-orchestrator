@@ -9,6 +9,7 @@ mod commands;
 mod completion;
 mod harness;
 mod helpers;
+mod manager_start;
 mod reads;
 mod rearm_sandbox;
 mod recover_ended;

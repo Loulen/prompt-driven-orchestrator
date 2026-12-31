@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Check, ChevronDown, ChevronRight, CornerDownRight, History, Lock, MessageSquare, Undo2 } from "lucide-react";
 import { useActorDisplay } from "../../shared/actors/store";
 import type { CommentState } from "../model/commentStatus";
@@ -32,6 +32,8 @@ export default function SentCard({
   label,
   body,
   pairLabel,
+  folded,
+  onToggle,
   unread,
   flash,
   deciding,
@@ -48,6 +50,9 @@ export default function SentCard({
   label: string;
   body: (text: string) => React.ReactNode;
   pairLabel: string;
+  /** Folded to its header; the page keeps the choice (`isFolded`), this card may be mounted again at any time. */
+  folded: boolean;
+  onToggle?: () => void;
   unread: number;
   flash: boolean;
   deciding: boolean;
@@ -65,27 +70,13 @@ export default function SentCard({
   const state = commentState(c);
   const replies = c.replies ?? [];
   const footer = footerStatus(c, delivery?.managerRunning);
-  // A boxed thread folds (`overlays.commentThread`): resolved ⇒ collapsed
-  // (GitHub-like), open ⇒ unfolded, until the header is clicked. The click is
-  // keyed on the resolution it was made for, so a comment resolved later
-  // folds again without an effect. #752: an outdated card collapses the same
-  // way (keyed on "outdated" while it stays so).
-  const [toggledFor, setToggledFor] = useState<string | null>(null);
-  const foldedByDefault = state === "resolved" || !!outdated;
-  const resolutionKey = outdated
-    ? `outdated:${c.resolved_at ?? ""}`
-    : state === "resolved"
-      ? (c.resolved_at ?? "resolved")
-      : "open";
-  const collapsed = foldedByDefault !== (toggledFor === resolutionKey);
-  const toggle = () => setToggledFor((prev) => (prev === resolutionKey ? null : resolutionKey));
   const originalHunk = outdated ? parseExcerpt(c.excerpt) : [];
 
   // Seen: hover, or in view for a moment. Only while something is unread.
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     // A folded card shows no reply: nothing is seen until it unfolds.
-    if (unread === 0 || !onSeen || collapsed) return;
+    if (unread === 0 || !onSeen || folded) return;
     const el = rootRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
     let timer: number | undefined;
@@ -99,7 +90,7 @@ export default function SentCard({
       window.clearTimeout(timer);
       io.disconnect();
     };
-  }, [unread, onSeen, collapsed]);
+  }, [unread, onSeen, folded]);
 
   const firstUnread = replies.length - unread;
   const resolver = c.resolved_by ?? "user";
@@ -116,12 +107,12 @@ export default function SentCard({
   return (
     <div
       ref={rootRef}
-      onMouseEnter={unread > 0 && !collapsed ? onSeen : undefined}
+      onMouseEnter={unread > 0 && !folded ? onSeen : undefined}
       className={`group rv-ct ${flash ? "pdo-review-flash" : ""}`}
       data-testid="review-comment"
       data-state={c.status}
       data-review-state={state}
-      data-collapsed={collapsed ? "true" : undefined}
+      data-collapsed={folded ? "true" : undefined}
       data-unread={unread > 0 ? unread : undefined}
       data-anchor={label}
       data-comment-id={c.id}
@@ -131,13 +122,13 @@ export default function SentCard({
       <div
         role="button"
         tabIndex={0}
-        aria-expanded={!collapsed}
-        onClick={toggle}
+        aria-expanded={!folded}
+        onClick={onToggle}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            toggle();
+            onToggle?.();
           }
         }}
         data-testid="review-comment-header"
@@ -145,7 +136,7 @@ export default function SentCard({
         style={{ boxShadow: `inset 2px 0 0 ${outdated ? "var(--color-st-skipped)" : STATE_COLOR[state]}` }}
       >
         <span className="rv-ct__toggle" aria-hidden>
-          {collapsed ? <ChevronRight size={12} strokeWidth={1.5} /> : <ChevronDown size={12} strokeWidth={1.5} />}
+          {folded ? <ChevronRight size={12} strokeWidth={1.5} /> : <ChevronDown size={12} strokeWidth={1.5} />}
         </span>
         {outdated && (
           <span className="inline-flex items-center text-st-skipped" title="Outdated — the line changed since this comment was written" data-testid="review-comment-outdated">
@@ -184,7 +175,7 @@ export default function SentCard({
           </span>
         )}
         <span className="text-text-3">· <RelativeDate at={c.sent_at} form="long" /></span>
-        {collapsed && (
+        {folded && (
           <span className="rv-ct__peek flex min-w-0 items-center gap-1.5" data-testid="review-comment-summary">
             <span className="truncate">“{firstWords(c.text)}”</span>
             {replies.length > 0 && (
@@ -212,7 +203,7 @@ export default function SentCard({
         </span>
       </div>
 
-      {!collapsed && (
+      {!folded && (
         <>
           {outdated && (
             <div className="border-b border-line bg-surface-0" data-testid="review-comment-original-hunk">

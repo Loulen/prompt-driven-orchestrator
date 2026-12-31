@@ -6,6 +6,7 @@ import {
   hiddenProjectsNote,
   isRestricted,
   prefillRepo,
+  refusesPrefill,
   repoGroups,
   runCreationQuestions,
   runCreationRights,
@@ -128,6 +129,17 @@ describe("the rights to create a Run (CORE-5)", () => {
     it("is none when the form offers nothing", () => {
       const nowhere = runCreationRights([SECRET], [DENY, DENY, DENY]);
       expect(prefillRepo(nowhere, ["/home/bob/code/secret"], [SECRET])).toBeNull();
+    });
+
+    it("is refused in a Projet where a Run may not be created, or held by several unless the last one chosen holds it", () => {
+      const BOTH = project("p4", "Both", ["/home/bob/code/PDO-v2"]);
+      const all = [PDO, EXT, SECRET, BOTH];
+      const searching = runCreationRights(all, [DENY, DENY, ALLOW, ALLOW, DENY, ALLOW]);
+      expect(refusesPrefill(UNKNOWN_RIGHTS, "/home/bob/code/secret", all)).toBe(false);
+      expect(refusesPrefill(searching, "/home/bob/code/pdo-widgets", all)).toBe(false);
+      expect(refusesPrefill(searching, "/home/bob/code/secret", all)).toBe(true);
+      expect(refusesPrefill(searching, "/home/bob/code/PDO-v2", all)).toBe(true);
+      expect(refusesPrefill(searching, "/home/bob/code/PDO-v2", all, "p4")).toBe(false);
     });
   });
 });

@@ -56,7 +56,9 @@ vi.mock("../../run/store/useDaemonSocket", () => ({
 
 // The body mock exposes the two seams #750 plugs into: a `+` per side/line that
 // opens `renderWidgetLine`, and one extend slot per `extendData` entry rendered
-// through `renderExtendLine`.
+// through `renderExtendLine`. Like the library (0.1.7), a new `data` mounts the
+// whole view again, whose rows come in a second render of the same task:
+// whatever lives inside is gone (CORE-725).
 vi.mock("@git-diff-view/react", async () => {
   const React = await import("react");
   const SplitSide = { old: 1, new: 2 } as const;
@@ -68,7 +70,15 @@ vi.mock("@git-diff-view/react", async () => {
     renderWidgetLine?: (a: { side: number; lineNumber: number; diffFile: unknown; onClose: () => void }) => React.ReactNode;
     renderExtendLine?: (a: { side: number; lineNumber: number; data: unknown; diffFile: unknown; onUpdate: () => void }) => React.ReactNode;
   };
+  let mounts = 0;
   const DiffView = (props: Props) => {
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new `data` is a new view
+    const key = React.useMemo(() => (mounts += 1), [props.data]);
+    return <View key={key} {...props} />;
+  };
+  const View = (props: Props) => {
+    const [built, setBuilt] = React.useState(false);
+    React.useLayoutEffect(() => setBuilt(true), []);
     const [widget, setWidget] = React.useState<{ side: number; line: number } | null>(null);
     const slots: React.ReactNode[] = [];
     for (const [sideName, side] of [["old", SplitSide.old], ["new", SplitSide.new]] as const) {
@@ -89,13 +99,15 @@ vi.mock("@git-diff-view/react", async () => {
         data-has-content={Boolean(props.data.oldFile.content || props.data.newFile.content)}
       >
         <button type="button" data-testid="mock-add-new-2" onClick={() => setWidget({ side: SplitSide.new, line: 2 })} />
+        {/* A line of context unfolded by hand: on screen, in no hunk. */}
+        <button type="button" data-testid="mock-add-new-60" onClick={() => setWidget({ side: SplitSide.new, line: 60 })} />
         <button type="button" data-testid="mock-add-old-2" onClick={() => setWidget({ side: SplitSide.old, line: 2 })} />
         {widget && (
           <div data-testid="mock-widget">
             {props.renderWidgetLine?.({ side: widget.side, lineNumber: widget.line, diffFile: null, onClose: () => setWidget(null) })}
           </div>
         )}
-        {slots}
+        {built && slots}
       </div>
     );
   };
@@ -585,6 +597,23 @@ function sentComment(overrides: Partial<ReviewComment> = {}): ReviewComment {
   };
 }
 
+/**
+ * Waits for the text of the unfolded files: until it is in, each arrival mounts
+ * the diff views again, and an element held by the test is no longer the one on
+ * screen.
+ */
+async function textIsIn() {
+  await waitFor(() => {
+    const cards = screen.getAllByTestId("review-file").filter((c) => c.dataset.collapsed === "false");
+    for (const c of cards) expect(c).toHaveAttribute("data-content", "ready");
+  });
+}
+async function openPage() {
+  const view = render(<ReviewPage runId={RUN_ID} />);
+  await textIsIn();
+  return view;
+}
+
 async function openEditorAndSave(text: string, testId = "mock-add-new-2") {
   fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId(testId));
   const editor = await screen.findByTestId("review-comment-editor");
@@ -729,7 +758,7 @@ describe("ReviewPage — file tree (CORE-84)", () => {
 
 describe("ReviewPage — review comments (#750)", () => {
   it("opens the inline editor from +, saves a draft that renders markdown under the line and persists across a reload", async () => {
-    const { unmount } = render(<ReviewPage runId={RUN_ID} />);
+    const { unmount } = await openPage();
     await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
     fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-new-2"));
     const editor = await screen.findByTestId("review-comment-editor");
@@ -762,13 +791,12 @@ describe("ReviewPage — review comments (#750)", () => {
 
     // Reload: the draft is still there.
     unmount();
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(screen.getByTestId("review-comment")).toHaveAttribute("data-state", "draft"));
   });
 
   it("edits and deletes a draft; + on a drafted line re-opens that draft (one comment per line)", async () => {
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     await openEditorAndSave("first");
     // + again on the same line: edit, not a second comment.
     fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-new-2"));
@@ -793,8 +821,7 @@ describe("ReviewPage — review comments (#750)", () => {
   });
 
   it("Send all posts every draft of the pair as one batch, drops them and shows the sent cards from the projected state", async () => {
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     await openEditorAndSave("one");
     await openEditorAndSave("two", "mock-add-old-2");
     expect(screen.getAllByTestId("review-comment")).toHaveLength(2);
@@ -842,7 +869,7 @@ describe("ReviewPage — review comments (#750)", () => {
       delivery: { state: "blocked", reason: "The manager's agent asks whether to trust this folder.", at: "2026-09-09T00:31:00Z" },
     });
     mockedRun.mockResolvedValue(makeRun({ has_manager: true, review_comments: [held] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     const notice = within(card).getByTestId("review-comment-delivery");
     expect(notice).toHaveAttribute("data-kind", "blocked");
@@ -861,7 +888,7 @@ describe("ReviewPage — review comments (#750)", () => {
     ];
     // No manager runs: rc-002 too was left unanswered (a daemon restart no longer follows it).
     mockedRun.mockResolvedValue(makeRun({ has_manager: false, review_comments: lost }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(screen.getAllByTestId("review-comment-delivery")).toHaveLength(2));
     const first = screen.getAllByTestId("review-comment").find((c) => c.dataset.commentId === "rc-001")!;
     expect(within(first).getByTestId("review-comment-delivery-reason")).toHaveTextContent("The manager exited before answering.");
@@ -880,8 +907,7 @@ describe("ReviewPage — review comments (#750)", () => {
   });
 
   it("keeps the drafts when the send fails and says so", async () => {
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     await openEditorAndSave("one");
     mockedSend.mockRejectedValue(new Error("the manager tmux session did not come up"));
     fireEvent.click(screen.getByTestId("review-comment-send"));
@@ -892,8 +918,7 @@ describe("ReviewPage — review comments (#750)", () => {
   });
 
   it("Send now from the editor saves and sends that one comment", async () => {
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     const sent = [sentComment({ id: "rc-001", line: 2, text: "quick" })];
     mockedSend.mockResolvedValue({ sent, batch_id: "b1", manager_started: false });
     mockedRun.mockResolvedValue(makeRun({ has_manager: true, review_comments: sent }));
@@ -912,7 +937,7 @@ describe("ReviewPage — review comments (#750)", () => {
         review_comments: [sentComment(), sentComment({ id: "rc-002", from_ref: "node:impl:1:before", to_ref: "node:impl:1:after", line: 1 })],
       }),
     );
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(screen.getAllByTestId("review-comment")).toHaveLength(1));
     expect(screen.getAllByTestId("review-file")[0]).toHaveAttribute("data-sent", "1");
     const rows = screen.getAllByTestId("review-comment-row");
@@ -924,8 +949,7 @@ describe("ReviewPage — review comments (#750)", () => {
 
   it("disables every send gesture with the reason when the Run branch is gone", async () => {
     mockedRefs.mockResolvedValue({ ...REFS, refs: REFS.refs.map((r) => (r.id === "tip" ? { ...r, sha: null } : r)) });
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     await waitFor(() => expect(screen.getByTestId("review-branch-gone")).toHaveTextContent(`pdo/run-${RUN_ID} no longer exists`));
     fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-new-2"));
     const editor = await screen.findByTestId("review-comment-editor");
@@ -938,6 +962,256 @@ describe("ReviewPage — review comments (#750)", () => {
     expect(screen.getByTestId("review-send-all")).toBeDisabled();
     expect(screen.getByTestId("review-send-bar-note")).toHaveTextContent("no longer exists");
     expect(mockedSend).not.toHaveBeenCalled();
+  });
+});
+
+// --- CORE-703: what is on screen is what is sent ------------------------------
+
+describe("ReviewPage — a sending takes the text on screen and keeps what changes meanwhile (CORE-703)", () => {
+  type Answer = Awaited<ReturnType<typeof sendReviewComments>>;
+  const DRAFTS_KEY = `pdo.review.drafts.${RUN_ID}`;
+  const stored = (): string[] => JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? "[]").map((d: { text: string }) => d.text);
+  const posted = () => mockedSend.mock.calls.map(([, inputs]) => inputs.map((i) => i.text));
+  const at = (testId: string, anchor: string) => screen.queryAllByTestId(testId).find((el) => el.dataset.anchor === anchor);
+  const card = (anchor: string) => at("review-comment", anchor)!;
+  const editorAt = (anchor: string) => at("review-comment-editor", anchor)!;
+  const plus = (file: number, testId = "mock-add-new-2") =>
+    fireEvent.click(within(screen.getAllByTestId("review-file")[file]).getByTestId(testId));
+
+  /** Every sending waits for the test to answer it, in the order they left. */
+  function holdSends() {
+    const answers: { ok: () => Promise<void>; fail: () => Promise<void> }[] = [];
+    mockedSend.mockImplementation(
+      () =>
+        new Promise<Answer>((resolve, reject) => {
+          answers.push({
+            ok: () => act(async () => resolve({ sent: [], batch_id: "b", manager_started: false })),
+            fail: () => act(async () => reject(new Error("no manager"))),
+          });
+        }),
+    );
+    return answers;
+  }
+  async function open() {
+    return openPage();
+  }
+  /** Types in the editor open at `anchor`. */
+  async function type(anchor: string, text: string) {
+    await waitFor(() => expect(editorAt(anchor)).toBeDefined());
+    fireEvent.change(within(editorAt(anchor)).getByTestId("review-editor-text"), { target: { value: text } });
+  }
+  const press = (anchor: string, button: "save" | "send") =>
+    fireEvent.click(within(editorAt(anchor)).getByTestId(`review-editor-${button}`));
+  async function save(anchor: string, text: string) {
+    await type(anchor, text);
+    press(anchor, "save");
+    await waitFor(() => expect(card(anchor)).toBeDefined());
+  }
+  const edit = (anchor: string) => fireEvent.click(within(card(anchor)).getByTestId("review-comment-edit"));
+  const sendCard = (anchor: string) => fireEvent.click(within(card(anchor)).getByTestId("review-comment-send"));
+  const MAIN_NEW = "main.tsx:R2";
+  const MAIN_OLD = "main.tsx:L2";
+  const ADR_NEW = "0068.md:R2";
+
+  it("Send now on a draft being edited sends the text on screen", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "OLD");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "NEW");
+    press(MAIN_NEW, "send");
+    expect(posted()).toEqual([["NEW"]]);
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(card(MAIN_NEW)).toHaveTextContent("NEW");
+    await answers[0].ok();
+    expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+  });
+
+  it("Send now does the same on a draft whose line changed", async () => {
+    const ts = "2026-12-01T00:00:00Z";
+    localStorage.setItem(
+      DRAFTS_KEY,
+      JSON.stringify([{ key: "d-60", path: "src/main.tsx", side: "new", line: 60, from: "fork", to: "tip", text: "OLD", created_at: ts, updated_at: ts }]),
+    );
+    await open();
+    const group = await screen.findByTestId("review-orphan-drafts");
+    const answers = holdSends();
+    fireEvent.click(within(group).getByTestId("review-comment-edit"));
+    await type("main.tsx:R60", "NEW");
+    press("main.tsx:R60", "send");
+    expect(posted()).toEqual([["NEW"]]);
+    await answers[0].ok();
+    expect(localStorage.getItem(DRAFTS_KEY)).toBeNull();
+  });
+
+  it("Send all sends the text on screen of the draft being edited, and shows it on its way", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "first OLD");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "second");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "first NEW");
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    expect(posted()).toEqual([["first NEW", "second"]]);
+    expect(editorAt(MAIN_NEW)).toBeUndefined();
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(card(MAIN_NEW)).toHaveTextContent("first NEW");
+    await answers[0].ok();
+    expect(stored()).toEqual([]);
+  });
+
+  it("Send all leaves out a draft whose editor was emptied: it stays open, its saved text untouched", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "kept");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "second");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "  ");
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    expect(posted()).toEqual([["second"]]);
+    await answers[0].ok();
+    expect(within(editorAt(MAIN_NEW)).getByTestId("review-editor-text")).toHaveValue("  ");
+    expect(stored()).toEqual(["kept"]);
+    // The only draft left: nothing to send.
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    expect(mockedSend).toHaveBeenCalledTimes(1);
+    expect(editorAt(MAIN_NEW)).toBeDefined();
+  });
+
+  it("keeps the drafts saved, changed and deleted while a sending is under way", async () => {
+    const { unmount } = await open();
+    plus(0);
+    await save(MAIN_NEW, "sent one");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "other OLD");
+    plus(1, "mock-add-old-2");
+    await save("0068.md:L2", "to delete");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(1);
+    await save(ADR_NEW, "saved meanwhile");
+    edit(MAIN_OLD);
+    await save(MAIN_OLD, "other CHANGED");
+    fireEvent.click(within(card("0068.md:L2")).getByTestId("review-comment-delete"));
+    await answers[0].ok();
+
+    const holds = () => {
+      expect(stored()).toEqual(["other CHANGED", "saved meanwhile"]);
+      expect(screen.getAllByTestId("review-comment")).toHaveLength(2);
+      expect(card(MAIN_OLD)).toHaveTextContent("other CHANGED");
+      expect(card(ADR_NEW)).toHaveTextContent("saved meanwhile");
+    };
+    holds();
+    unmount();
+    await open();
+    await waitFor(holds);
+  });
+
+  it("a draft changed while it is being sent stays, with its new text", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "being sent");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(0);
+    await save(MAIN_NEW, "CHANGED while sending");
+    await answers[0].ok();
+    expect(posted()).toEqual([["being sent"]]);
+    expect(stored()).toEqual(["CHANGED while sending"]);
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "draft");
+  });
+
+  it("a text still in the editor of a draft being sent is kept when the answer comes", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "being sent");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(0);
+    await type(MAIN_NEW, "not saved yet");
+    // The sent card takes the line, and with it the place of the editor.
+    mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment({ line: 2, text: "being sent" })] }));
+    await answers[0].ok();
+    await waitFor(() => expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sent"));
+    expect(stored()).toEqual(["not saved yet"]);
+  });
+
+  it("two overlapping sendings: each card waits for its own answer, no sent draft comes back", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "one");
+    plus(0, "mock-add-old-2");
+    await save(MAIN_OLD, "two");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    sendCard(MAIN_OLD);
+    expect(posted()).toEqual([["one"], ["two"]]);
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(card(MAIN_OLD)).toHaveAttribute("data-state", "sending");
+    await answers[0].ok();
+    expect(card(MAIN_NEW)).toBeUndefined();
+    expect(card(MAIN_OLD)).toHaveAttribute("data-state", "sending");
+    await answers[1].ok();
+    expect(screen.queryByTestId("review-comment")).toBeNull();
+    expect(stored()).toEqual([]);
+  });
+
+  it("a draft being sent is not sent twice with the same text; changed, it waits for its own answer", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "one");
+    const answers = holdSends();
+    sendCard(MAIN_NEW);
+    plus(0);
+    await waitFor(() => expect(editorAt(MAIN_NEW)).toBeDefined());
+    press(MAIN_NEW, "send");
+    expect(posted()).toEqual([["one"]]);
+    plus(0);
+    await type(MAIN_NEW, "two");
+    press(MAIN_NEW, "send");
+    expect(posted()).toEqual([["one"], ["two"]]);
+    await answers[0].ok();
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "sending");
+    expect(stored()).toEqual(["two"]);
+    await answers[1].ok();
+    expect(stored()).toEqual([]);
+  });
+
+  it.each(["Send now", "Send all"])("a failed %s keeps the draft with the text on screen, also after a reload", async (gesture) => {
+    const { unmount } = await open();
+    plus(0);
+    await save(MAIN_NEW, "OLD");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "NEW");
+    if (gesture === "Send now") press(MAIN_NEW, "send");
+    else fireEvent.click(screen.getByTestId("review-send-all"));
+    await answers[0].fail();
+    expect(card(MAIN_NEW)).toHaveAttribute("data-state", "draft");
+    expect(card(MAIN_NEW)).toHaveTextContent("NEW");
+    unmount();
+    await open();
+    await waitFor(() => expect(card(MAIN_NEW)).toHaveTextContent("NEW"));
+  });
+
+  it("a text taken by Send all leaves nothing half-typed behind on its line", async () => {
+    await open();
+    plus(0);
+    await save(MAIN_NEW, "OLD");
+    const answers = holdSends();
+    edit(MAIN_NEW);
+    await type(MAIN_NEW, "NEW");
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await answers[0].fail();
+    fireEvent.click(within(card(MAIN_NEW)).getByTestId("review-comment-delete"));
+    plus(0);
+    await waitFor(() => expect(editorAt(MAIN_NEW)).toHaveTextContent("New comment"));
+    expect(within(editorAt(MAIN_NEW)).getByTestId("review-editor-text")).toHaveValue("");
   });
 });
 
@@ -954,7 +1228,7 @@ describe("ReviewPage — review conversation (#751)", () => {
   it("shows a reply inline with its author, an unread dot and the bell; opening marks everything seen for the Diff badge", async () => {
     const c = sentComment({ replies: [REPLY_MANAGER] });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [c] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     expect(card).toHaveAttribute("data-review-state", "open");
     expect(card).toHaveAttribute("data-unread", "1");
@@ -978,7 +1252,7 @@ describe("ReviewPage — review conversation (#751)", () => {
 
   it("a reply landing over the WebSocket appears live, flashes the card and re-arms the bell", async () => {
     mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment()] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     expect(within(card).getByTestId("review-comment-status")).toHaveAttribute("data-kind", "awaiting");
     expect(screen.queryByTestId("review-unread-pill")).toBeNull();
@@ -996,7 +1270,7 @@ describe("ReviewPage — review conversation (#751)", () => {
   it("a proposal shows Resolve / Reopen; Resolve collapses the card to one line with Reopen; the header click expands it", async () => {
     const proposed = sentComment({ replies: [REPLY_NODE_PROPOSES], proposal_pending: true });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [proposed] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     expect(card).toHaveAttribute("data-review-state", "proposed");
     expect(within(card).getByTestId("review-state-proposed")).toBeInTheDocument();
@@ -1048,7 +1322,7 @@ describe("ReviewPage — review conversation (#751)", () => {
   it("Reopen on a proposal declines it: the comment stays open for the agent", async () => {
     const proposed = sentComment({ replies: [REPLY_NODE_PROPOSES], proposal_pending: true });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [proposed] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     const declined = sentComment({ ...proposed, proposal_pending: false, proposal_declined: true, reopened_by: "user", reopened_at: "2026-09-09T00:55:00Z" });
     mockedReopen.mockResolvedValue({ comment: declined, changed: true });
@@ -1074,7 +1348,7 @@ describe("ReviewPage — review conversation (#751)", () => {
     const open = sentComment({ id: "rc-002", line: 2, text: "open one" });
     const proposed = sentComment({ id: "rc-003", line: 3, side: "old", text: "proposed one", replies: [REPLY_NODE_PROPOSES], proposal_pending: true });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [byAgent, open, proposed] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(screen.getAllByTestId("review-comment")).toHaveLength(3));
     const agentCard = screen.getAllByTestId("review-comment").find((c) => c.dataset.commentId === "rc-001")!;
     expect(agentCard).toHaveAttribute("data-collapsed", "true");
@@ -1098,7 +1372,7 @@ describe("ReviewPage — review conversation (#751)", () => {
   it("reports a failed decision and keeps the card as it was", async () => {
     const proposed = sentComment({ replies: [REPLY_NODE_PROPOSES], proposal_pending: true });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [proposed] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     mockedResolve.mockRejectedValue(new Error("daemon unreachable"));
     fireEvent.click(within(card).getByTestId("review-comment-resolve"));
@@ -1121,7 +1395,7 @@ describe("ReviewPage — reported / outdated comments (#752)", () => {
         { ...moved, outdated: false, mapped_line: 3, moved: true },
       ],
     });
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(screen.getAllByTestId("review-comment")).toHaveLength(2));
     await waitFor(() => expect(mockedList).toHaveBeenCalledWith(RUN_ID, { from: "fork", to: "tip" }));
     const slots = await screen.findAllByTestId("mock-extend");
@@ -1148,7 +1422,7 @@ describe("ReviewPage — reported / outdated comments (#752)", () => {
     mockedRun.mockResolvedValue(makeRun({ review_comments: [stale] }));
     mockedList.mockResolvedValue({ comments: [{ ...stale, outdated: true }] });
     mockedResolve.mockResolvedValue({ comment: { ...stale, status: "resolved", resolved_by: "user", resolved_at: "2026-09-09T02:00:00Z" }, changed: true });
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     // The group waits on the whole load chain (run, diff, re-mapped comments):
     // under a loaded `make test` it takes longer than findBy's default 1 s.
     const group = await screen.findByTestId("review-outdated-group", {}, { timeout: 5000 });
@@ -1188,7 +1462,7 @@ describe("ReviewPage — reported / outdated comments (#752)", () => {
     const c = sentComment({ id: "rc-001", line: 1, path: "elsewhere.ts", from_ref: "node:impl:1:before", to_ref: "node:impl:1:after" });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [c] }));
     mockedList.mockResolvedValue({ comments: [{ ...c, outdated: false, mapped_line: 1 }] });
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(mockedList).toHaveBeenCalledWith(RUN_ID, { from: "fork", to: "tip" }));
     expect(screen.queryByTestId("review-comment")).toBeNull();
     const row = await screen.findByTestId("review-comment-row");
@@ -1227,7 +1501,7 @@ describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {
 
   it("asks once for the send on the Run and the resolve / reopen of each comment", async () => {
     mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment()] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() =>
       expect(mockedAsk).toHaveBeenCalledWith([
         { resource: "review_comment", verb: "create", target: RUN_ID },
@@ -1239,8 +1513,7 @@ describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {
 
   it("a refused send greys Send to manager, Send all and Send now with the sentence; a click sends nothing", async () => {
     refuse((op) => op.verb === "create");
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     await openEditorAndSave("one");
     await waitFor(() => expect(screen.getByTestId("review-send-all")).toHaveAttribute("aria-disabled", "true"));
     const sendAll = screen.getByTestId("review-send-all");
@@ -1260,8 +1533,7 @@ describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {
   });
 
   it("an allowed send leaves the Send buttons active", async () => {
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     await openEditorAndSave("one");
     await waitFor(() => expect(mockedAsk).toHaveBeenCalled());
     expect(screen.getByTestId("review-send-all")).not.toHaveAttribute("aria-disabled");
@@ -1272,7 +1544,7 @@ describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {
     const proposed = sentComment({ replies: [REPLY_NODE_PROPOSES], proposal_pending: true });
     mockedRun.mockResolvedValue(makeRun({ review_comments: [proposed] }));
     refuse((op) => typeof op.verb === "object" && op.verb.action === "resolve");
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const card = await screen.findByTestId("review-comment");
     await waitFor(() => expect(within(card).getByTestId("review-comment-resolve")).toHaveAttribute("aria-disabled", "true"));
     const resolve = within(card).getByTestId("review-comment-resolve");
@@ -1296,14 +1568,13 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
 
   it("shows no selector for a Run of one repository", async () => {
     mockedRepos().mockResolvedValue(ONE);
-    render(<ReviewPage runId={RUN_ID} />);
-    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openPage();
     expect(screen.queryByTestId("review-repo")).toBeNull();
   });
 
   it("lists the writable repositories, and choosing one loads its refs and its diff", async () => {
     mockedRepos().mockResolvedValue(REPOS);
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     const picker = await screen.findByTestId("review-repo");
     const trigger = within(picker).getByRole("button", { name: "Repository" });
     expect(trigger).toHaveTextContent("core");
@@ -1337,7 +1608,7 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
         ],
       }),
     );
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await screen.findByTestId("review-repo");
     await waitFor(() => expect(screen.getAllByTestId("review-comment-row-repo")).toHaveLength(2));
     const lines = screen.getAllByTestId("review-comment-row-repo").map((l) => l.textContent);
@@ -1353,7 +1624,7 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
   it("an old comment, without repository, sits on the primary", async () => {
     mockedRepos().mockResolvedValue(REPOS);
     mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment({ id: "rc-001", line: 2, text: "old" })] }));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await screen.findByTestId("review-repo");
     await waitFor(() => expect(screen.getAllByTestId("review-comment-row")).toHaveLength(1));
     expect(screen.getByTestId("review-comment-row")).not.toHaveAttribute("data-dim");
@@ -1362,7 +1633,7 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
   it("a draft written in a secondary is kept in that repository", async () => {
     mockedRepos().mockResolvedValue(REPOS);
     goto("?repo=ext");
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
     await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
     await openEditorAndSave("in the secondary");
@@ -1386,7 +1657,7 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
       updated_at: "2026-11-30T00:00:00Z",
     };
     localStorage.setItem(`pdo.review.drafts.${RUN_ID}`, JSON.stringify([extDraft]));
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await screen.findByTestId("review-repo");
     await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
     await openEditorAndSave("in the primary");
@@ -1427,7 +1698,7 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
         },
       ]),
     );
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await screen.findByTestId("review-repo");
     fireEvent.click(await screen.findByTestId("review-send-chip"));
     await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
@@ -1439,5 +1710,429 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" })));
     expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, undefined, "ext");
     delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  });
+});
+
+// --- CORE-725: what is typed or unfolded survives any reload of the diff ------
+
+describe("ReviewPage — a reload of the diff keeps what is typed and unfolded (CORE-725)", () => {
+  const WORKTREE: RunRefs = {
+    ...REFS,
+    default_to: "worktree",
+    refs: [...REFS.refs, { id: "worktree", kind: "worktree", label: "Working tree", git_ref: "w", sha: "w" }],
+  };
+  const FILE_GONE = "This file is no longer in the diff. Your comment is kept as a draft.";
+  const PAIR_GONE = "This comparison is no longer available. Your comment is kept as a draft.";
+  const running = (overrides: Partial<RunState> = {}) => makeRun({ status: "running", completed_at: null, ...overrides });
+  const stored = (): { text: string; to: string }[] => JSON.parse(localStorage.getItem(`pdo.review.drafts.${RUN_ID}`) ?? "[]");
+  const texts = () => stored().map((d) => d.text);
+  const box = () => screen.queryByTestId("review-comment-editor");
+  const field = () => screen.getByTestId("review-editor-text") as HTMLTextAreaElement;
+  const plus = (n = 0) => fireEvent.click(within(screen.getAllByTestId("review-file")[n]).getByTestId("mock-add-new-2"));
+  /** `src/main.tsx` without its line 2 on the new side: the number is in no hunk any more. */
+  const SHORTER = file({ path: "src/main.tsx" });
+  SHORTER.hunks = [{ ...SHORTER.hunks[0], lines: [{ kind: "context", content: "a", old_no: 1, new_no: 1 }] }];
+  const ADR = TWO.files[1];
+
+  beforeEach(() => {
+    // A running Run on its working tree: the page always offers Reload.
+    mockedRefs.mockResolvedValue(WORKTREE);
+    mockedRun.mockResolvedValue(running());
+  });
+
+  /** Types as a person does: in the field that has the keyboard, at its caret. */
+  function type(text: string) {
+    const el = document.activeElement as HTMLTextAreaElement;
+    expect(el).toBe(field());
+    const at = el.selectionStart;
+    fireEvent.change(el, { target: { value: el.value.slice(0, at) + text + el.value.slice(el.selectionEnd) } });
+    el.setSelectionRange(at + text.length, at + text.length);
+  }
+  /** The mouse on Reload: the button takes the keyboard unless it refuses it, then the click. */
+  function clickReload(name = "Reload") {
+    const button = screen.getByRole("button", { name });
+    if (fireEvent.mouseDown(button)) button.focus();
+    fireEvent.click(button);
+  }
+  /** The next diff waits for the test to answer it. */
+  function holdDiff() {
+    let answer!: { ok: (d: StructuredDiff) => Promise<void>; fail: (message: string) => Promise<void> };
+    mockedDiff.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = { ok: (d) => act(async () => resolve(d)), fail: (m) => act(async () => reject(new Error(m))) };
+        }),
+    );
+    return { ok: (d: StructuredDiff) => answer.ok(d), fail: (m: string) => answer.fail(m) };
+  }
+  async function reload(next: StructuredDiff) {
+    const calls = mockedDiff.mock.calls.length;
+    const diffs = holdDiff();
+    clickReload();
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(calls + 1));
+    await diffs.ok(next);
+    await textIsIn();
+  }
+  /** Opens a box and types half a sentence, the caret after « half »: a new comment, or a draft saved as « OLD ». */
+  async function openBox(kind: "new comment" | "edited draft") {
+    plus();
+    await screen.findByTestId("review-comment-editor");
+    if (kind === "edited draft") {
+      type("OLD");
+      fireEvent.click(screen.getByTestId("review-editor-save"));
+      fireEvent.click(await screen.findByTestId("review-comment-edit"));
+      field().setSelectionRange(0, 3);
+    }
+    type("half sentence");
+    field().setSelectionRange(4, 4);
+  }
+  const KINDS = ["new comment", "edited draft"] as const;
+
+  it.each(KINDS)("%s: the text of the file arrives, the box keeps its text, its caret and the keyboard", async (kind) => {
+    const release: (() => void)[] = [];
+    mockedFile.mockImplementation(() => new Promise((resolve) => release.push(() => resolve("a\nB\nC\n"))));
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(release).not.toHaveLength(0));
+    await openBox(kind);
+    const before = field();
+    await act(async () => release.forEach((r) => r()));
+    expect(screen.getAllByTestId("review-file")[0]).toHaveAttribute("data-content", "ready");
+    expect(field()).not.toBe(before);
+    type(" a");
+    expect(field()).toHaveValue("half a sentence");
+  });
+
+  it.each(KINDS)("%s: Reload keeps the diff on screen and the box in use, then brings the new diff under it", async (kind) => {
+    await openPage();
+    await openBox(kind);
+    const diffs = holdDiff();
+    clickReload();
+    // A double click: the second one lands on « Reloading… ».
+    clickReload("Reloading…");
+    type(" a");
+    expect(screen.getAllByTestId("review-file")).toHaveLength(2);
+    expect(screen.queryByTestId("review-loading")).toBeNull();
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(2));
+    await diffs.ok(diff([file({ path: "src/main.tsx" })]));
+    expect(screen.getAllByTestId("review-file")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(mockedDiff).toHaveBeenCalledTimes(2);
+    type(" whole");
+    expect(field()).toHaveValue("half a whole sentence");
+    expect(screen.getByTestId("mock-extend")).toContainElement(box());
+  });
+
+  it("the box shows the tab it was on", async () => {
+    await openPage();
+    await openBox("new comment");
+    fireEvent.click(screen.getByTestId("review-editor-preview"));
+    await reload(TWO);
+    expect(screen.getByTestId("review-editor-preview-body")).toHaveTextContent("half sentence");
+  });
+
+  it("a resolved comment the person unfolded stays so across a reload, then folded once they fold it", async () => {
+    const resolved = sentComment({ to_ref: "worktree", status: "resolved", resolved_at: "2026-09-09T00:50:00Z" });
+    mockedRun.mockResolvedValue(running({ review_comments: [resolved] }));
+    await openPage();
+    const header = () => screen.getByTestId("review-comment-header");
+    for (const expanded of ["true", "false"]) {
+      fireEvent.click(header());
+      expect(header()).toHaveAttribute("aria-expanded", expanded);
+      await reload(TWO);
+      expect(header()).toHaveAttribute("aria-expanded", expanded);
+    }
+  });
+
+  it.each(KINDS)("%s: its line is gone, the box stays open at the top of the file", async (kind) => {
+    await openPage();
+    await openBox(kind);
+    await reload(diff([SHORTER, ADR]));
+    const group = screen.getByTestId("review-orphan-drafts");
+    expect(group).toHaveTextContent("1 draft on a line that changed");
+    expect(group).toContainElement(box());
+    type(" a");
+    expect(field()).toHaveValue("half a sentence");
+    fireEvent.click(screen.getByTestId("review-editor-save"));
+    expect(texts()).toEqual(["half a sentence"]);
+    expect(box()).toBeNull();
+  });
+
+  it("a box opened on a context line unfolded by hand stays under it, until a reload folds that line", async () => {
+    await openPage();
+    fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-new-60"));
+    await screen.findByTestId("review-comment-editor");
+    type("on a context line");
+    expect(screen.getByTestId("mock-extend")).toContainElement(box());
+    expect(screen.queryByTestId("review-orphan-drafts")).toBeNull();
+    await reload(TWO);
+    expect(screen.getByTestId("review-orphan-drafts")).toContainElement(box());
+    expect(field()).toHaveValue("on a context line");
+    expect(field()).toHaveFocus();
+  });
+
+  it.each(KINDS)("%s: its file is gone, the text is kept as a draft and the page says so", async (kind) => {
+    await openPage();
+    await openBox(kind);
+    await reload(diff([ADR]));
+    expect(box()).toBeNull();
+    expect(texts()).toEqual(["half sentence"]);
+    expect(screen.getByTestId("review-toast")).toHaveTextContent(FILE_GONE);
+    expect(screen.getByTestId("review-comment-row")).toHaveTextContent("half sentence");
+  });
+
+  it("its file is gone: an empty new comment closes without a word, an emptied draft keeps its saved text", async () => {
+    await openPage();
+    plus();
+    await screen.findByTestId("review-comment-editor");
+    await reload(diff([ADR]));
+    expect(box()).toBeNull();
+    expect(texts()).toEqual([]);
+    expect(screen.queryByTestId("review-toast")).toBeNull();
+
+    await reload(TWO);
+    await openBox("edited draft");
+    fireEvent.change(field(), { target: { value: " " } });
+    await reload(diff([ADR]));
+    expect(box()).toBeNull();
+    expect(texts()).toEqual(["OLD"]);
+  });
+
+  describe("the box closes under the hands of the person typing", () => {
+    let later = 0;
+    const view = () => screen.getByTestId("review-view-toggle").getAttribute("data-view");
+    /** A key that reaches the page; whether the browser may still act on it. */
+    const key = (k: string) => fireEvent.keyDown(document.body, { key: k });
+    beforeEach(() => {
+      later = 0;
+      const now = performance.now.bind(performance);
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+      return () => clock.mockRestore();
+    });
+
+    it.each(KINDS)("%s: the rest of the sentence triggers no shortcut, until a pause", async (kind) => {
+      await openPage();
+      await openBox(kind);
+      await reload(diff([ADR]));
+      expect(box()).toBeNull();
+      for (const k of "up vain") {
+        // Nor the browser's own: a space scrolls the page.
+        expect(key(k)).toBe(false);
+        later += 1000;
+      }
+      expect(view()).toBe("split");
+      expect(screen.getByTestId("review-file")).toHaveAttribute("data-viewed", "false");
+      later += 2000;
+      key("u");
+      expect(view()).toBe("unified");
+    });
+
+    it("a click gives the shortcuts back at once", async () => {
+      await openPage();
+      await openBox("new comment");
+      await reload(diff([ADR]));
+      key("u");
+      expect(view()).toBe("split");
+      fireEvent.pointerDown(document.body);
+      key("u");
+      expect(view()).toBe("unified");
+    });
+
+    it("a box the person had left changes nothing to the shortcuts", async () => {
+      await openPage();
+      await openBox("new comment");
+      field().blur();
+      await reload(diff([ADR]));
+      expect(texts()).toEqual(["half sentence"]);
+      key("u");
+      expect(view()).toBe("unified");
+    });
+  });
+
+  it.each(KINDS)("%s: its line is gone, the box is brought into view at the top of the file", async (kind) => {
+    const seen: Element[] = [];
+    const proto = Element.prototype as { scrollIntoView?: unknown };
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: Element) {
+      seen.push(this);
+    };
+    try {
+      await openPage();
+      await openBox(kind);
+      seen.length = 0;
+      await reload(diff([ADR, SHORTER]));
+      expect(screen.getByTestId("review-orphan-drafts")).toContainElement(box());
+      expect(seen).toContain(box());
+    } finally {
+      proto.scrollIntoView = before;
+    }
+  });
+
+  it.each(KINDS)("%s: the reload lands on another pair, the text is kept as a draft of its own pair", async (kind) => {
+    await openPage();
+    await openBox(kind);
+    // The Run ended and its working tree is gone.
+    mockedRefs.mockResolvedValue(REFS);
+    clickReload();
+    await waitFor(() => expect(screen.getByTestId("review-to")).toHaveTextContent("Run tip"));
+    expect(screen.getByTestId("review-toast")).toHaveTextContent(PAIR_GONE);
+    expect(box()).toBeNull();
+    expect(stored()).toMatchObject([{ text: "half sentence", to: "worktree" }]);
+  });
+
+  it.each(KINDS)("%s: the Run is archived, the text is kept as a draft", async (kind) => {
+    await openPage();
+    await openBox(kind);
+    mockedRun.mockResolvedValue(makeRun({ status: "archived" }));
+    clickReload();
+    await screen.findByTestId("review-archived");
+    expect(screen.getByTestId("review-toast")).toHaveTextContent(FILE_GONE);
+    expect(texts()).toEqual(["half sentence"]);
+  });
+
+  it("the person picking another pair closes the box; its text comes back on the line, no draft is made", async () => {
+    await openPage();
+    await openBox("new comment");
+    fireEvent.click(screen.getByTestId("review-to"));
+    fireEvent.click(screen.getByTestId("review-ref-option-tip"));
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(2));
+    expect(box()).toBeNull();
+    expect(texts()).toEqual([]);
+    expect(screen.queryByTestId("review-toast")).toBeNull();
+    fireEvent.click(await screen.findByTestId("review-reset"));
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    expect(box()).toBeNull();
+    await textIsIn();
+    plus();
+    expect(await screen.findByTestId("review-editor-text")).toHaveValue("half sentence");
+  });
+
+  it("a reload that fails keeps the diff and the box, says why, and Reload works again", async () => {
+    await openPage();
+    await openBox("new comment");
+    const diffs = holdDiff();
+    // The daemon answers nothing: the Run neither.
+    mockedRun.mockRejectedValueOnce(new Error("busy"));
+    clickReload();
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(2));
+    await diffs.fail("busy");
+    expect(screen.getByTestId("review-toast")).toHaveTextContent("Reload failed — busy. The diff on screen has not changed.");
+    expect(screen.queryByTestId("review-error")).toBeNull();
+    type(" a");
+    await reload(diff([file({ path: "src/main.tsx" })]));
+    expect(screen.getAllByTestId("review-file")).toHaveLength(1);
+    expect(field()).toHaveValue("half a sentence");
+  });
+
+  it.each(["Send now", "Send all"])("after a reload, %s takes the text on screen of the draft being edited", async (gesture) => {
+    mockedSend.mockResolvedValue({ sent: [], batch_id: "b", manager_started: false });
+    await openPage();
+    await openBox("edited draft");
+    await reload(TWO);
+    fireEvent.click(screen.getByTestId(gesture === "Send now" ? "review-editor-send" : "review-send-all"));
+    await waitFor(() => expect(mockedSend).toHaveBeenCalledTimes(1));
+    expect(mockedSend.mock.calls[0][1].map((i) => i.text)).toEqual(["half sentence"]);
+    await waitFor(() => expect(texts()).toEqual([]));
+    expect(box()).toBeNull();
+  });
+
+  it("Send all, the draft being edited hidden in a folded file: the saved text goes, the edit stays a draft", async () => {
+    mockedSend.mockResolvedValue({ sent: [], batch_id: "b", manager_started: false });
+    await openPage();
+    await openBox("edited draft");
+    fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByRole("button", { expanded: true }));
+    expect(box()).toBeNull();
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await waitFor(() => expect(mockedSend).toHaveBeenCalledTimes(1));
+    expect(mockedSend.mock.calls[0][1].map((i) => i.text)).toEqual(["OLD"]);
+    await waitFor(() => expect(texts()).toEqual(["half sentence"]));
+  });
+
+  it("Reload leaves the keyboard where the person put it, not in a box they left", async () => {
+    await openPage();
+    await openBox("new comment");
+    field().blur();
+    await reload(TWO);
+    expect(field()).not.toHaveFocus();
+    expect(field()).toHaveValue("half sentence");
+  });
+
+  it("a failed reload keeps the « Node delivered » banner", async () => {
+    const live = { ...WORKTREE, refs: [...WORKTREE.refs, { ...WORKTREE.refs[0], id: "live:impl", label: "live" }] };
+    mockedRefs.mockResolvedValue(live);
+    goto("?from=fork&to=live:impl");
+    await openPage();
+    act(() => {
+      for (const fn of [...socketSubscribers]) fn({ type: "event", event: { run_id: RUN_ID, kind: "node_delivered", node_id: "impl", iter: 1, ts: "x" } });
+    });
+    await screen.findByTestId("review-node-delivered");
+    // The tip moved with it: the banner offers Reload.
+    mockedRun.mockResolvedValue(running({ nodes: { impl: { delivery: { before: "a", after: "b" } } } as unknown as RunState["nodes"] }));
+    pushEvent("node_delivered");
+    await screen.findByTestId("review-tip-moved");
+    const diffs = holdDiff();
+    clickReload();
+    expect(screen.queryByTestId("review-node-delivered")).toBeNull();
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledTimes(2));
+    await diffs.fail("busy");
+    expect(screen.getByTestId("review-node-delivered")).toBeInTheDocument();
+  });
+
+  it("the edit of a draft left for another one does not come back in a new comment", async () => {
+    await openPage();
+    await openBox("edited draft");
+    fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-old-2"));
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-editor")).toHaveLength(2));
+    const second = screen.getAllByTestId("review-comment-editor").find((b) => b.dataset.anchor === "main.tsx:L2")!;
+    fireEvent.change(within(second).getByTestId("review-editor-text"), { target: { value: "second" } });
+    fireEvent.click(within(second).getByTestId("review-editor-save"));
+    fireEvent.click(await screen.findByTestId("review-comment-edit"));
+    const left = await waitFor(() => screen.getAllByTestId("review-comment").find((c) => c.dataset.anchor === "main.tsx:R2")!);
+    expect(left).toHaveTextContent("OLD");
+    fireEvent.click(within(left).getByTestId("review-comment-delete"));
+    plus();
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-editor")).toHaveLength(2));
+    const fresh = screen.getAllByTestId("review-comment-editor").find((b) => b.dataset.anchor === "main.tsx:R2")!;
+    expect(within(fresh).getByTestId("review-editor-text")).toHaveValue("");
+  });
+
+  it.each(["cancel", "save"])("nothing of a closed box comes back: %s, then + on the same line", async (gesture) => {
+    await openPage();
+    await openBox("new comment");
+    await reload(TWO);
+    fireEvent.click(screen.getByTestId(`review-editor-${gesture}`));
+    expect(box()).toBeNull();
+    if (gesture === "save") fireEvent.click(await screen.findByTestId("review-comment-delete"));
+    await textIsIn();
+    plus();
+    expect(await screen.findByTestId("review-editor-text")).toHaveValue("");
+  });
+
+  it("one new comment per file: + on another file opens a second box, + on the same file replaces its own", async () => {
+    await openPage();
+    await openBox("new comment");
+    plus(1);
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-editor")).toHaveLength(2));
+    fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId("mock-add-old-2"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("review-comment-editor").map((b) => b.dataset.anchor)).toEqual(["main.tsx:L2", "0068.md:R2"]),
+    );
+  });
+
+  it("the new diff is large: the file of an open box stays unfolded, the others fold", async () => {
+    await openPage();
+    await openBox("new comment");
+    const many = Array.from({ length: 41 }, (_, i) => file({ path: `web/f${i}.ts` }));
+    await reload(diff([file({ path: "src/main.tsx" }), ...many]));
+    expect(field()).toHaveValue("half sentence");
+    const open = screen.getAllByTestId("review-file").filter((c) => c.dataset.collapsed === "false");
+    expect(open.map((c) => c.dataset.path)).toEqual(["src/main.tsx"]);
+  });
+
+  it("the text of a file is fetched again after a reload, for the new hunks", async () => {
+    await openPage();
+    mockedFile.mockClear();
+    await reload(TWO);
+    await waitFor(() => expect(mockedFile).toHaveBeenCalledWith(RUN_ID, "src/main.tsx", "worktree"));
+    expect(mockedFile).toHaveBeenCalledWith(RUN_ID, "src/main.tsx", "fork");
   });
 });

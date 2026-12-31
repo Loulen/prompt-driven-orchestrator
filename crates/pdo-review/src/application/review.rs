@@ -10,6 +10,7 @@ use pdo_run::domain::review_comment::ReviewComment;
 
 use super::failure::{Failure, Outcome};
 use super::ports::{ReviewGit, ReviewRuns, ReviewSettings, ReviewedRun};
+use super::sending_turns::SendingTurns;
 
 /// Every port the context needs, as the composition root plugs them in.
 pub struct ReviewPorts {
@@ -25,6 +26,7 @@ pub struct Review {
     pub(crate) runs: Arc<dyn ReviewRuns>,
     pub(crate) git: Arc<dyn ReviewGit>,
     pub(crate) settings: Arc<dyn ReviewSettings>,
+    pub(crate) sendings: SendingTurns,
     extensions: Arc<dyn ExtensionHost>,
 }
 
@@ -43,6 +45,7 @@ impl Review {
             runs: ports.runs,
             git: ports.git,
             settings: ports.settings,
+            sendings: SendingTurns::default(),
             extensions: ports.extensions,
         })
     }

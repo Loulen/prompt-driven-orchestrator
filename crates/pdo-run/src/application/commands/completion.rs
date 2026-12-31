@@ -85,9 +85,8 @@ pub(super) async fn mark_node_done(
     // CORE-383: a Run sans dépôt has no branch to deliver onto. CORE-527: a
     // node marked done while `waiting`, before it ever started, did no work
     // and has no sub-worktree: nothing to deliver either.
-    let never_started = run_state.nodes.get(&node_id).is_some_and(|n| {
-        n.status == state::NodeStatus::Waiting && !n.iterations.iter().any(|i| i.iter == iter)
-    });
+    let node = run_state.nodes.get(&node_id);
+    let never_started = node.is_some_and(|n| n.waits_for_its_first_start(iter));
     let delivered = if run_state.place.no_repo || never_started {
         Ok(None)
     } else {

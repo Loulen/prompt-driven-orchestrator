@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { BehindContext } from "../../shared/lib/behindLayer";
 import { useBugReport } from "../../platform/store/bugReport";
 import { isOn, rowOf, switchFor, switchOf, tipFor, tipOf } from "./settingsSurface/testing";
 
@@ -2578,6 +2579,18 @@ describe("SettingsSurface — search line, Save bar (CORE-117)", () => {
     fireEvent.change(await screen.findByTestId("setting-reaper-ttl"), { target: { value: "1200" } });
     fireEvent.keyDown(window, { key: "s", ctrlKey: true });
     await waitFor(() => expect(updateSettingsMock).toHaveBeenCalledWith({ reaper_ttl_secs: 1200 }));
+  });
+
+  it("behind New Run, Ctrl+S saves nothing and stays free for what is in front", async () => {
+    render(
+      <BehindContext value>
+        <SettingsSurface open onClose={() => {}} />
+      </BehindContext>,
+    );
+    fireEvent.change(await screen.findByTestId("setting-reaper-ttl"), { target: { value: "1200" } });
+    expect(fireEvent.keyDown(window, { key: "s", ctrlKey: true })).toBe(true);
+    expect(updateSettingsMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("setting-reaper-ttl")).toHaveValue(1200);
   });
 
   it("names a value out of its range at the row end", async () => {

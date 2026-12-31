@@ -73,6 +73,28 @@ export function commentState(c: ReviewComment): CommentState {
   return c.proposal_pending ? "proposed" : "open";
 }
 
+/**
+ * What the person chose for the fold of a sent comment, and the resolution it
+ * was chosen for: `resolved_at`, or `open` (CORE-725).
+ */
+export interface FoldChoice {
+  resolution: string;
+  folded: boolean;
+}
+
+export function foldChoice(c: ReviewComment, folded: boolean): FoldChoice {
+  return { resolution: c.status === "resolved" ? (c.resolved_at ?? "resolved") : "open", folded };
+}
+
+/**
+ * Whether a sent comment is folded: as the person chose, until it is resolved
+ * or reopened since; else folded once resolved (GitHub-like) or outdated (#752).
+ */
+export function isFolded(choice: FoldChoice | undefined, c: ReviewComment, outdated: boolean): boolean {
+  const byDefault = c.status === "resolved" || outdated;
+  return choice?.resolution === foldChoice(c, byDefault).resolution ? choice.folded : byDefault;
+}
+
 /** Sidebar / `c`-cycle order: what needs a decision first, resolved last. */
 export function stateRank(state: CommentState): number {
   return state === "proposed" ? 0 : state === "open" ? 1 : 2;

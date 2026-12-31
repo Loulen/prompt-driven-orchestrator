@@ -21,6 +21,11 @@ use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail, SandboxSpe
 /// started. `first_message`, when a gesture starts it to hand it one (the
 /// Review's send, CORE-239), ends its launch prompt.
 ///
+/// `true` when this call started it; `false` when it already ran, or when its
+/// launch failed: `first_message` is then in no prompt. The starts of a Run go
+/// one at a time (CORE-703): they all write the same prompt file, so a start
+/// about to lose would take the message of the winner out of it.
+///
 /// **Its only reservation is `RunStarted`** (ADR-0038): the orphan sweep resolves a
 /// `pdo-mgr-<run>` session against the *run*, not a node, so a manager spawned for a
 /// run whose `RunStarted` never landed is an orphan the sweep will legitimately kill.
@@ -33,9 +38,15 @@ pub async fn spawn_manager_session(
     sandboxed: bool,
     started_by: Option<Actor>,
     first_message: Option<&str>,
-) {
+) -> bool {
     // CORE-388: off a lost Runner before the manager is launched there.
     Box::pin(state.move_off_a_lost_runner(run_id)).await;
+    let _turn = state.manager_starts.of(run_id).write_owned().await;
+    let session_name = pdo_session::domain::names::manager_session_name(run_id);
+    if state.runner().session_alive(&session_name) {
+        info!("Manager session {session_name} already runs: not started again");
+        return false;
+    }
     // The URL must be reachable from the side this manager runs on. A sandboxed
     // manager execs into the Run's container, where `localhost` is the container, so a
     // host URL makes every `curl` of its own preamble hit nothing and the manager
@@ -57,7 +68,6 @@ pub async fn spawn_manager_session(
         None => full_prompt,
     };
 
-    let session_name = pdo_session::domain::names::manager_session_name(run_id);
     // The manager follows the harness OF THE RUN — `Run → instance → floor`, no node
     // tier and deliberately no model/effort — so "this Run runs on X" holds with no
     // exception … unless a stored `manager_profile` pin says otherwise (applied
@@ -179,9 +189,11 @@ pub async fn spawn_manager_session(
     };
     if let Err(e) = state.runner().launch_infra_session(&command) {
         error!("failed to spawn manager tmux session: {e}");
+        false
     } else {
         info!("Spawned manager session: {session_name}");
         state.sessions().started_named(&session_name, started_by);
+        true
     }
 }
 

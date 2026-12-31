@@ -927,6 +927,10 @@ mod waiting_node_starvation;
 #[path = "waiting_loop_lap.rs"]
 mod waiting_loop_lap;
 
+// An item of a collection waits for its own slot, and takes one (CORE-675).
+#[path = "waiting_collection_item.rs"]
+mod waiting_collection_item;
+
 // A node waiting for a slot in a stopped Run starts on Resume or Reopen (CORE-685).
 #[path = "waiting_node_resume.rs"]
 mod waiting_node_resume;

@@ -11,7 +11,8 @@ use crate::domain::state::*;
 /// fold being complete: (1) sort each node's iterations by `iter` and reconcile
 /// the node's top-level `iter` to the latest (handles out-of-order events; a
 /// `waiting` node keeps the lap it waits to start, an `interrupted` one the lap
-/// that died), (2) let an interrupted lap of an open collection give its node
+/// that died, and an item that waits for a slot leaves its node to the ones at
+/// work), (2) let an interrupted lap of an open collection give its node
 /// its status, and (3) derive run-level `AwaitingUser` from node states — a
 /// `Running` run with any awaiting node is itself awaiting the user.
 pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
@@ -28,12 +29,12 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
         // CORE-684: so does a node `interrupted`: a launch that failed before
         // `node_started` opened no row (`node_interrupted`), and every gesture
         // starts the lap the node reads.
-        if matches!(node.status, NodeStatus::Waiting | NodeStatus::Interrupted) {
-            continue;
+        if !matches!(node.status, NodeStatus::Waiting | NodeStatus::Interrupted) {
+            if let Some(last) = node.iterations.last() {
+                node.iter = last.iter;
+            }
         }
-        if let Some(last) = node.iterations.last() {
-            node.iter = last.iter;
-        }
+        node.speak_beside_waiting_items();
     }
 
     surface_interrupted_laps(state, events);
@@ -119,9 +120,9 @@ pub(super) fn finalize(state: &mut RunState, events: &[Event]) {
 /// and the Run waits for its user (ADR-0049). Read off the laps once the fold is
 /// over, so it holds whether the siblings end before or after.
 ///
-/// A live question is answered first, and a lap that waits for a session slot
-/// still starts: `AwaitingUser` and `Waiting` win. A question whose own lap died
-/// is no longer live.
+/// A live question is answered first: `AwaitingUser` wins. A question whose own
+/// lap died is no longer live. A lap that waits for a session slot hides nothing:
+/// its own row says so, and it starts whatever its node reads (CORE-675).
 fn surface_interrupted_laps(state: &mut RunState, events: &[Event]) {
     let open = |id: &str| {
         let mut collections = state.collection_states.values();
@@ -134,6 +135,7 @@ fn surface_interrupted_laps(state: &mut RunState, events: &[Event]) {
         };
         let hides_it = match node.status {
             NodeStatus::Running
+            | NodeStatus::Waiting
             | NodeStatus::Completed
             | NodeStatus::Skipped
             | NodeStatus::Stopped => true,
@@ -216,7 +218,9 @@ pub fn is_stalled(run: &RunState) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::domain::admission::count_live_node_sessions;
+    use crate::domain::admission::{
+        count_live_node_sessions, count_live_node_sessions_excluding, SlotExclusion,
+    };
     use crate::domain::event::{Event, EventKind, EventKind::*};
     use crate::domain::projection::project;
     use crate::domain::state::{NodeStatus, RunState, RunStatus};
@@ -329,6 +333,7 @@ mod tests {
         assert_waits_for(&run, 1);
     }
 
+    /// The death shows, and the wait is not lost: it is the item's own.
     #[test]
     fn a_lap_waiting_for_a_slot_still_starts() {
         let run = in_a_collection(&[
@@ -336,22 +341,107 @@ mod tests {
             lap(NodeInterrupted, 1),
             lap(NodeWaiting, 2),
         ]);
-        assert_eq!(run.nodes["item"].status, NodeStatus::Waiting);
+        assert_waits_for(&run, 1);
+        assert_eq!(run.nodes["item"].waiting_laps(), [2]);
     }
 
-    /// The item started again waits for its slot at its own lap, never at the
-    /// completed one after it, and the sibling at work stays so.
+    /// The item started again waits for its slot at its own lap, whatever the
+    /// sibling at work does, and is dead no more.
     #[test]
     fn a_dead_lap_started_again_without_a_slot_waits_at_its_own_lap() {
         let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
         log.extend([lap(NodeInterrupted, 1), lap(NodeWaiting, 1)]);
         let run = in_a_collection(&log);
         let node = &run.nodes["item"];
-        assert_eq!((&node.status, node.iter), (&NodeStatus::Waiting, 1));
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Running, 2));
         assert!(node.lap_is_at_work(2) && !node.lap_is_at_work(1));
+        assert_eq!(node.waiting_laps(), [1]);
 
         log.push(lap(NodeCompleted, 2));
-        assert_waits_for(&in_a_collection(&log), 1);
+        let run = in_a_collection(&log);
+        let node = &run.nodes["item"];
+        assert_eq!((&node.status, node.iter), (&NodeStatus::Waiting, 1));
+        assert_eq!(run.status, RunStatus::Running);
+    }
+
+    /// What `item`, of a collection of three, reads after `events`, and the laps
+    /// that wait.
+    #[test]
+    fn a_node_speaks_for_its_items_at_work_before_the_ones_that_wait() {
+        use NodeStatus::{AwaitingUser, Failed, Running, Stopped, Waiting};
+        type Case = (&'static str, Vec<Event>, NodeStatus, i64, Vec<i64>);
+        let s = |i| lap(NodeStarted, i);
+        let w = |i| lap(NodeWaiting, i);
+        let done = |i| lap(NodeCompleted, i);
+        let cases: Vec<Case> = vec![
+            (
+                "all wait",
+                vec![w(1), w(2), w(3)],
+                Waiting,
+                1,
+                vec![1, 2, 3],
+            ),
+            (
+                "one at work",
+                vec![s(1), w(2), w(3)],
+                Running,
+                1,
+                vec![2, 3],
+            ),
+            (
+                "one ended, nobody took its slot yet",
+                vec![s(1), w(2), w(3), done(1)],
+                Waiting,
+                2,
+                vec![2, 3],
+            ),
+            (
+                "the next one started",
+                vec![s(1), w(2), w(3), done(1), s(2)],
+                Running,
+                2,
+                vec![3],
+            ),
+            (
+                "a question, then a wait",
+                vec![s(1), lap(NodeAwaitingUser, 1), w(2)],
+                AwaitingUser,
+                1,
+                vec![2],
+            ),
+            (
+                "one failed",
+                vec![s(1), w(2), lap(NodeFailed, 1)],
+                Failed,
+                1,
+                vec![2],
+            ),
+            (
+                "one stopped",
+                vec![s(1), w(2), lap(NodeStopped, 1)],
+                Stopped,
+                1,
+                vec![2],
+            ),
+        ];
+        for (name, events, status, iter, waiting) in cases {
+            let run = in_a_collection(&events);
+            let node = &run.nodes["item"];
+            assert_eq!((&node.status, node.iter), (&status, iter), "{name}");
+            assert_eq!(node.waiting_laps(), waiting, "{name}");
+        }
+    }
+
+    /// A question asked before a sibling began to wait is still the Run's reason.
+    #[test]
+    fn a_question_survives_the_wait_of_a_sibling() {
+        let run = in_a_collection(&[
+            lap(NodeStarted, 1),
+            lap(NodeAwaitingUser, 1),
+            lap(NodeWaiting, 2),
+        ]);
+        assert_eq!(run.status, RunStatus::AwaitingUser);
+        assert_eq!(run.awaiting_reason.as_deref(), Some("Colour?"));
     }
 
     /// One lap at a time: a later one replaces the interrupted one.
@@ -426,5 +516,24 @@ mod tests {
         assert_eq!(count_live_node_sessions([&in_a_collection(&log)]), 1);
         log.push(lap(NodeInterrupted, 2));
         assert_eq!(count_live_node_sessions([&in_a_collection(&log)]), 0);
+    }
+
+    /// CORE-675: a collection takes one slot per item at work, whatever its node
+    /// reads.
+    #[test]
+    fn each_item_at_work_takes_a_slot() {
+        let mut log = vec![lap(NodeStarted, 1), lap(NodeStarted, 2)];
+        assert_eq!(count_live_node_sessions([&in_a_collection(&log)]), 2);
+        log.push(lap(NodeWaiting, 3));
+        assert_eq!(count_live_node_sessions([&in_a_collection(&log)]), 2);
+        log.push(lap(NodeCompleted, 1));
+        let run = in_a_collection(&log);
+        assert_eq!(count_live_node_sessions([&run]), 1);
+        let own = SlotExclusion {
+            run_id: "r",
+            node_id: "item",
+            iter: 2,
+        };
+        assert_eq!(count_live_node_sessions_excluding([&run], Some(own)), 0);
     }
 }

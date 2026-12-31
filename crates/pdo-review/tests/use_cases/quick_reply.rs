@@ -1,4 +1,4 @@
-//! CORE-696: a reply quicker than the record of its comment.
+//! CORE-696: a reply or a decision quicker than the record of its comment.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,6 +8,7 @@ use pdo_review::application::failure::Failure;
 use pdo_review::application::ports::*;
 use pdo_review::application::reply::ReplyCommand;
 use pdo_review::application::send_comments::DraftComment;
+use pdo_review::domain::comments::decision::Decision;
 use pdo_review::domain::comments::MANAGER_NODE_ID;
 use pdo_review::{Review, ReviewPorts};
 use pdo_run::domain::event::{Event, EventKind};
@@ -99,19 +100,33 @@ fn send(review: &Arc<Review>, n: i64) -> Answer {
     })
 }
 
+fn manager() -> Actor {
+    Actor::Agent {
+        run_id: "r1".into(),
+        node_id: MANAGER_NODE_ID.into(),
+    }
+}
+
 /// The manager's `pdo review reply <id>`, on a request of its own.
 fn reply(review: &Arc<Review>, id: &'static str) -> Answer {
     let review = review.clone();
     tokio::spawn(async move {
-        let manager = Actor::Agent {
-            run_id: "r1".into(),
-            node_id: MANAGER_NODE_ID.into(),
-        };
         let command = ReplyCommand {
             text: "Done.".into(),
             ..ReplyCommand::default()
         };
-        review.reply(&manager, "r1", id, command).await
+        review.reply(&manager(), "r1", id, command).await
+    })
+}
+
+/// The manager's `pdo review resolve <id>` or `reopen <id>`, on a request of
+/// its own.
+fn decide(review: &Arc<Review>, id: &'static str, decision: Decision) -> Answer {
+    let review = review.clone();
+    tokio::spawn(async move {
+        review
+            .decide(&manager(), "r1", id, decision, None, None)
+            .await
     })
 }
 
@@ -244,4 +259,58 @@ async fn a_cancelled_sending_refuses_the_waiting_reply_at_once() {
     let sent = send(&review, 1).await.unwrap().unwrap();
     assert_eq!(sent["sent"][0]["id"], "rc-001");
     reply(&review, "rc-001").await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resolve_quicker_than_the_record_of_its_comment_is_accepted() {
+    let (w, runs, review) = held().await;
+    let sending = send(&review, 1);
+    runs.up.notified().await;
+    let deciding = decide(&review, "rc-001", Decision::Resolve);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    runs.returns.notify_one();
+    sending.await.unwrap().unwrap();
+    let answer = deciding.await.unwrap().unwrap();
+    assert_eq!(answer["changed"], true);
+    let kinds = w.runs.kinds("r1");
+    assert_eq!(
+        kinds[kinds.len() - 2..],
+        [
+            EventKind::ReviewCommentSent,
+            EventKind::ReviewCommentResolved
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reopen_quicker_than_the_record_of_its_comment_is_accepted() {
+    let (w, runs, review) = held().await;
+    let sending = send(&review, 1);
+    runs.up.notified().await;
+    let deciding = decide(&review, "rc-001", Decision::Reopen);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    runs.returns.notify_one();
+    sending.await.unwrap().unwrap();
+    // The comment is just sent, already open: nothing to change.
+    let answer = deciding.await.unwrap().unwrap();
+    assert_eq!(answer["changed"], false);
+    assert_eq!(
+        w.runs.kinds("r1").last(),
+        Some(&EventKind::ReviewCommentSent)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_decision_on_an_id_nobody_sends_is_refused_at_once_during_a_sending() {
+    let (_w, runs, review) = held().await;
+    let sending = send(&review, 1);
+    runs.up.notified().await;
+    let before = tokio::time::Instant::now();
+    for decision in [Decision::Resolve, Decision::Reopen] {
+        let refused = decide(&review, "rc-999", decision).await.unwrap();
+        assert_eq!(refused.unwrap_err().status(), 404);
+    }
+    assert_eq!(before.elapsed(), Duration::ZERO);
+    runs.returns.notify_one();
+    sending.await.unwrap().unwrap();
 }

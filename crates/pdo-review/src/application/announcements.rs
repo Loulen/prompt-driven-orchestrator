@@ -1,7 +1,7 @@
 //! The comments being sent, announced before they are recorded (CORE-696): a
 //! sending starts the manager, then records its comments, so that a refused
-//! start leaves the drafts intact. A reply quicker than that record waits for
-//! the end of the announcement instead of being refused.
+//! start leaves the drafts intact. A reply or a decision quicker than that
+//! record waits for the end of the announcement instead of being refused.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-/// The longest a reply waits for its comment to be recorded.
+/// The longest a reply or a decision waits for its comment to be recorded.
 const RECORD_WAIT: Duration = Duration::from_secs(5);
 
 /// The ids each Run is sending. One entry per Run: its sendings go one at a

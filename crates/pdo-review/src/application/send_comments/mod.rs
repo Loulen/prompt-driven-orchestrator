@@ -42,7 +42,7 @@ impl Review {
     /// 3. the Pipeline Manager is started **on demand** if it is not running
     ///    (its refusals pass through), **one** message for the whole batch at
     ///    the end of its launch prompt. The ids are announced first, so that
-    ///    its reply waits for step 4 ([`Announcements`]);
+    ///    its reply or decision waits for step 4 ([`Announcements`]);
     /// 4. one `review_comment_sent` event per comment lands in the log (ids
     ///    `rc-NNN` continue the Run's sequence; the batch shares a `batch_id`);
     /// 5. the delivery follows the batch, detached ([`delivery`]): into a

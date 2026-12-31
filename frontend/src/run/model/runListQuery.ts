@@ -1,5 +1,6 @@
 import type { Attributes } from "../../shared/extensions/attributes";
 import { rangeBounds } from "./runDateFilter";
+import { SESSIONS_HIDDEN } from "./listedSessions";
 import type { RunFilterValue } from "./runFilter";
 
 /**
@@ -30,6 +31,8 @@ export function archivedQueryString(
   for (const v of filter.projects) params.append("project", v);
   for (const v of filter.pipelines) params.append("pipeline", v);
   for (const v of filter.launchers) params.append("launched_by", v);
+  // Left out, the daemon leaves the sessions out too.
+  if (filter.sessions !== SESSIONS_HIDDEN) params.set("sessions", filter.sessions);
   const bounds = filter.date.range ? rangeBounds(filter.date.range, now) : null;
   if (bounds) {
     params.set("date_mode", filter.date.mode);

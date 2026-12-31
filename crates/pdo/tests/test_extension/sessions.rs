@@ -6,7 +6,7 @@
 //!
 //! - `POST /ext/test/sessions` opens one on behalf of the caller (the body is
 //!   an [`OpenSession`]: `{"key", "kind": "agent", "config"?, "folder"?,
-//!   "project"?, "pilot_guard"?}`, the `folder` one of `{"kind": "home"}`,
+//!   "project"?, "pilot_guard"?, "title"?, "origin"?: {"kind", "name"?, "link"?}}`, the `folder` one of `{"kind": "home"}`,
 //!   `{"kind": "project_repo"}`, `{"kind": "path", "path"}`, `{"kind":
 //!   "repository_copy", "repository"?, "branch"?}`, `{"kind": "empty"}`) and answers the session (`201`) or the
 //!   refusal: the core's body for a refused Operation (`operation_refused`,

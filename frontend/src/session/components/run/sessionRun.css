@@ -1,0 +1,71 @@
+/*
+ * The page of a Run de session: its terminal in the centre, what it is in the
+ * right pane. Tokens only; the bricks of a session's detail draw their own.
+ */
+
+.sr-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Set aside: under its last screen, inside the terminal's dark surface. */
+.sr-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--g-2);
+  padding: var(--g-2) var(--pad-x);
+  border-top: 1px solid color-mix(in oklch, var(--text) 12%, transparent);
+  background: color-mix(in oklab, var(--color-paper) 92%, black);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.sr-foot__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--g-3);
+}
+
+.sr-foot__line > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.sr-foot__field {
+  flex: 1;
+  min-width: 160px;
+}
+
+.sr-foot__status {
+  margin: 0;
+}
+
+.sr-foot__status[data-kind="refused"],
+.sr-foot__status[data-kind="dialog"] {
+  color: var(--color-st-failed);
+}
+
+.sr-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--surface-1);
+}
+
+.sr-pane__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sr-pane__foot {
+  flex: none;
+  padding-top: var(--g-4);
+  border-top: 1px solid var(--line-soft);
+}

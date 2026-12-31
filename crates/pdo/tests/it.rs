@@ -424,6 +424,11 @@ mod hosted_sessions;
 #[path = "session_runs.rs"]
 mod session_runs;
 
+// What enumerates the Runs says whether it counts them: the list, the CLI, the
+// Stats, the archive.
+#[path = "session_runs_listed.rs"]
+mod session_runs_listed;
+
 // The same on a Runner an extension provides, under a floor.
 #[path = "session_runs_on_runner.rs"]
 mod session_runs_on_runner;

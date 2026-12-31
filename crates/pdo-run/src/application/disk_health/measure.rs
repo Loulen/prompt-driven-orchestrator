@@ -12,6 +12,7 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::domain::disk_health::Footprint;
+use crate::domain::session_run::scope::Sessions;
 use crate::Runs;
 use pdo_runner::adapters::disk::walk_footprint;
 
@@ -56,7 +57,7 @@ impl Runs {
             return false;
         }
         let _busy = Busy(&self.disk.busy);
-        let summaries = match self.store.summaries().await {
+        let summaries = match self.store.summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 warn!("disk measure: cannot list the Runs: {e}");

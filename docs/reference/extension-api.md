@@ -301,6 +301,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | Read | Operation | Refused |
 | --- | --- | --- |
 | `GET /runs`, `/runs/reapable`, `/runs/costs`, `/runs/{id}/children` | `run` × `read`, targeted, per Run listed | the Run is absent |
+| a Run de session in any of these reads, `/runs/{id}…` and the Stats included (1.16) | `session` × `read` on its session, in its Projet, in place of `run` × `read`: the same as `GET /sessions/{id}/hosted` | as for a Run |
 | `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`, no `runners`); refused `run` × `read`: the Run is absent |
 | any `GET /runs/{id}…` (detail, events, nodes, artifacts, diff, review comments, a node's pane…) | `run` × `read` on `{id}` | `403` `operation_refused` |
 | `/ws` | `run` × `read`, per Run a message is about (its events, `run_forgotten`, `operation_applied` on it or its nodes, its creation included), per connection (answer kept 5 s) | the message is not sent to that connection; a `trigger_fired` is sent without its `run_id` |
@@ -934,7 +935,17 @@ let session = host
   leaves the agent to the chain any Run resolves, naming one keeps the others at the harness's
   own defaults), `folder` ([where it works](#where-a-session-works-113)), `project` (its
   Projet, or none), `pilot_guard` (its [Garde de pilotage](#a-garde-de-pilotage), an Operation,
-  or none: `OpenSession::guarded_by`).
+  or none: `OpenSession::guarded_by`), `title` and `origin` (1.16, next).
+- **How people find it (1.16).** The Runs list leaves the sessions out until its filter « Sessions »
+  shows them, and the Stats give their cost apart, by what opened them. The core names no
+  extension: it shows what `OpenSession` declares. `titled("Sketch to spec")` is the name of the
+  session on its row and its page (its `key` without one). `opened_from(origin)` says what opened
+  it, with a `SessionOrigin`: its `kind` (« Board », the same word for all of them, by which the
+  Stats add up), its `name` (« Sprint »; none when there is only one) and its `link`, a deep link
+  of the interface (`#/ext/…`, `#/runs/…`) the page offers as « Open the Board ». Without an
+  origin, it reads as the extension's id. The three are frozen at the opening, and shown to
+  whoever may read the session. A blank text, one over 80 characters or a link that is not a deep
+  link is refused, `400`.
 - **Opening** asks the Operation `session` × `open` (untargeted, in its Projet), resolves the
   folder (`400` when it is relative, missing, or a `project_repo` without a Projet or a
   repository) and the harness (`400` for one the core does not know), then creates its Run, which

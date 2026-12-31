@@ -68,6 +68,7 @@ impl RunFactsSource for RunFactsOfRuns {
                 pipeline: launch.pipeline,
                 harness: launch.harness,
                 actor: launch.created_by,
+                session: launch.session,
             }
         })
     }

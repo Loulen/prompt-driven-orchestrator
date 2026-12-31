@@ -130,6 +130,10 @@ impl SessionRecords for RecordsOfRuns {
         self.0.by_id(id)
     }
 
+    fn forget(&self, id: &str) {
+        self.0.forget(id);
+    }
+
     fn all(&self) -> Vec<HostedRecord> {
         self.0.all()
     }

@@ -142,12 +142,12 @@ pub fn value_of<'a>(attributes: &'a [KeyValue], key: &str) -> Option<&'a Value> 
 }
 
 /// The facts of every Run: what the composition root resolves, a remote URL
-/// for the repository.
+/// for the repository. A Run named `session-…` is a session outside pipelines.
 pub struct Facts;
 
 impl RunFactsSource for Facts {
-    fn facts<'a>(&'a self, _run_id: &'a str) -> BoxFuture<'a, RunFacts> {
-        Box::pin(async {
+    fn facts<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, RunFacts> {
+        Box::pin(async move {
             RunFacts {
                 project: Some("Core".into()),
                 repository: Some("https://git.example.org/org/app.git".into()),
@@ -156,6 +156,7 @@ impl RunFactsSource for Facts {
                 pipeline: Some("implement".into()),
                 harness: Some("run-harness".into()),
                 actor: Some("test:alice".into()),
+                session: run_id.starts_with("session-"),
             }
         })
     }

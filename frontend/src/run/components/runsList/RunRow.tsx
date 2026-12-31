@@ -15,6 +15,7 @@ import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunR
 import { searchRun } from "../../model/runListSearch";
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";
+import { liveSession, TERMINATE_FIRST } from "../../model/listedSessions";
 import { hasSecondLine, isSecondLineElement, RUN_ROW, RUN_ROW_LOCATIONS } from "../../model/runRowElements";
 import { useAppearancePreview, useElementMarks, useElementShown } from "../../../hooks/useElementMarks";
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
@@ -145,7 +146,7 @@ export default function RunRow({
   // CORE-205: a refused one stays, greyed, with the refusal's sentence.
   const whyNot = (gesture: RunGesture) => whyNotOnRow(run.run_id, gesture);
   const refused = {
-    cleanup: whyNot("cleanup_run"),
+    cleanup: whyNot("cleanup_run") ?? (liveSession(run) ? TERMINATE_FIRST : undefined),
     rename: whyNot("rename_run"),
     forget: whyNot("delete"),
     pause: whyNot("pause_run"),
@@ -153,6 +154,8 @@ export default function RunRow({
     retryAll: whyNot("retry_all"),
     openShell: pane.whyNotOpenShell?.(run),
   };
+  // A Run de session is driven from its page: no rename, pause, resume, retry nor shell.
+  const drivable = !run.session;
   const canCleanup = !isArchived;
   const canForget = isArchived;
   const isRenaming = renamingRunId === run.run_id;
@@ -162,13 +165,11 @@ export default function RunRow({
   // includes `paused` (would wrongly show Pause on a paused run → 409); the
   // latter includes `archived` (would wrongly show Retry-all on archived → 409).
   // Each set is a subset of its daemon guard's accepted statuses.
-  const canPause = run.status === "running" || run.status === "awaiting_user";
-  const canResume = run.status === "paused";
+  const canPause = drivable && (run.status === "running" || run.status === "awaiting_user");
+  const canResume = drivable && run.status === "paused";
   const canRetryAll =
-    run.status === "completed" ||
-    run.status === "failed" ||
-    run.status === "halted" ||
-    run.status === "skipped";
+    drivable &&
+    (run.status === "completed" || run.status === "failed" || run.status === "halted" || run.status === "skipped");
   // A stalled run (#180) shows its own steady mark, an archived one the status
   // it ended on (CORE-377). `stalled` is derived per read by the daemon.
   const mark = rowStatus(run);
@@ -214,7 +215,7 @@ export default function RunRow({
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelectRun(run.run_id);
-        } else if (e.key === "F2" && !refused.rename) {
+        } else if (e.key === "F2" && drivable && !refused.rename) {
           e.preventDefault();
           startRename(run);
         } else if (e.key === "ArrowRight" && hasChildren && !expanded) {
@@ -315,7 +316,7 @@ export default function RunRow({
           />
         )}
         <span className="lp-end">
-          {pipsMarks && <NodePips nodes={shownNodes(run)} marks={pipsMarks} />}
+          {pipsMarks && drivable && <NodePips nodes={shownNodes(run)} marks={pipsMarks} />}
         </span>
       </span>
       {(secondLine || ghostLine) && (

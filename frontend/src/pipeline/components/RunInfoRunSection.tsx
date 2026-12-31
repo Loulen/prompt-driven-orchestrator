@@ -9,7 +9,7 @@ import type { SourceDrift } from "../../shared/generated/SourceDrift";
 import { KeyValue, Section, StatusIcon, type KeyValueRow } from "../../shared/ui/kit";
 import { useAppearancePreview, type ElementMarks } from "../../hooks/useElementMarks";
 import { useSourceDrift } from "../../run/store/useSourceDrift";
-import { followDeepLink, isDeepLink, isPipelineLink, isRunLink } from "../../shared/extensions/deepLink";
+import { followDeepLink, isFollowable } from "../../shared/extensions/deepLink";
 import { useTriggerName } from "../../trigger/store/useTriggerName";
 import { RUN_INFO } from "../model/runInfoElements";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
@@ -19,9 +19,6 @@ import { SourceBlock } from "./SourceBlock";
 
 /** How an element renders: its marks, `null` when the Apparence hides it. */
 export type Marks = (id: string) => ElementMarks | null;
-
-/** Whether the interface follows `link` (`#/ext/…`, `#/runs/…`): only then is it a link. */
-const followable = (link: string) => isDeepLink(link) || isRunLink(link) || isPipelineLink(link);
 
 /** The drift a sample preview shows: no Run to read it from. */
 const SAMPLE_DRIFT: SourceDrift = { state: "available", source_branch: "main", fork: "c2f81a0", ahead: 3, behind: 0 };
@@ -62,7 +59,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       k: "External source",
       v: (
         <span className="ei-line" data-testid="run-external-source-info">
-          {followable(run.provenance!.link) ? (
+          {isFollowable(run.provenance!.link) ? (
             <a
               className="ei-src"
               href={run.provenance!.link}

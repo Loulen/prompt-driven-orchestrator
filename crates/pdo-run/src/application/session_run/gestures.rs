@@ -18,6 +18,7 @@ use crate::application::gesture;
 use crate::application::rearm_sandbox::rearm_sandbox;
 use crate::application::run_queue::never_left_queue;
 use crate::application::scheduler::node_completion::spawn_ready_after_event;
+use crate::application::session_run::access::NOT_ENDED;
 use crate::application::settings::stored_default_harness;
 use crate::application::stale::runner_death::end_dead_session;
 use crate::domain::attempt::current_key;
@@ -37,7 +38,7 @@ fn unrecorded(e: anyhow::Error) -> HostedRefusal {
 }
 
 fn not_ended() -> HostedRefusal {
-    HostedRefusal::new(409, "the session is not ended: terminate it first")
+    HostedRefusal::new(409, NOT_ENDED)
 }
 
 /// Why `record` ended, as its journal says it.

@@ -193,7 +193,7 @@ where
         Commands::Run { action } => match *action {
             // `run wait` owns the `2` (timeout, not a failure).
             RunAction::Wait { all, timeout } => run_run_wait(all, timeout),
-            RunAction::List { json } => exit(run_run_list(json)),
+            RunAction::List { json, sessions } => exit(run_run_list(json, sessions)),
             // `run status` owns the `4` (no such Run).
             RunAction::Status { run_id, json } => run_run_status(&run_id, json),
             // The operator's gestures share the `4` of `run status`.

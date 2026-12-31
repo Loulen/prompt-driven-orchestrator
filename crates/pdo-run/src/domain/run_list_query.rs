@@ -19,6 +19,7 @@ use chrono::{DateTime, Utc};
 
 use crate::domain::run_search::finds_run;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::RunStatus;
 
 /// The key of a Run without a value on its axis.
@@ -66,6 +67,8 @@ pub struct DateWindow {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RunListQuery {
     pub archived: ArchivedScope,
+    /// The Runs de session: left out unless asked for.
+    pub sessions: Sessions,
     pub projects: Vec<String>,
     pub pipelines: Vec<String>,
     pub launchers: Vec<String>,
@@ -115,6 +118,10 @@ impl RunListQuery {
                         }
                     }
                 }
+                "sessions" => {
+                    query.sessions = Sessions::parse(&value)
+                        .ok_or_else(|| format!("`sessions` is hidden, shown or only: {value}"))?
+                }
                 "project" => query.projects.push(value),
                 "pipeline" => query.pipelines.push(value),
                 "launched_by" => query.launchers.push(value),
@@ -157,6 +164,7 @@ impl RunListQuery {
             ArchivedScope::Include => true,
         };
         in_section
+            && self.sessions.keeps(run.session.is_some())
             && any_of(&self.projects, |v| on_project(run, effective_repo, v))
             && any_of(&self.pipelines, |v| pipeline_key(run) == v)
             && any_of(&self.launchers, |v| launched_by(run, v))
@@ -164,7 +172,7 @@ impl RunListQuery {
             && finds_run(
                 &self.search,
                 run.name.as_deref(),
-                &run.pipeline_name,
+                &shown_beside_its_name(run),
                 &run.run_id,
             )
     }
@@ -182,8 +190,21 @@ fn on_project(run: &RunSummary, effective_repo: &str, value: &str) -> bool {
     }
 }
 
+/// What the row of `run` says beside its name, and the search looks in: its
+/// Pipeline, or what opened its session.
+fn shown_beside_its_name(run: &RunSummary) -> String {
+    match &run.session {
+        None => run.pipeline_name.clone(),
+        Some(opener) => match &opener.name {
+            None => opener.kind.clone(),
+            Some(name) => format!("{} · {name}", opener.kind),
+        },
+    }
+}
+
+/// A Run de session runs no Pipeline.
 fn pipeline_key(run: &RunSummary) -> &str {
-    if run.pipeline_name.trim().is_empty() {
+    if run.session.is_some() || run.pipeline_name.trim().is_empty() {
         NONE
     } else {
         &run.pipeline_name
@@ -236,6 +257,7 @@ mod tests {
     use super::*;
     use crate::domain::provenance::RunProvenance;
     use crate::domain::run_activity::ActivitySpan;
+    use crate::domain::session_run::opener::SessionOpener;
 
     fn run(id: &str, pipeline: &str) -> RunSummary {
         RunSummary {
@@ -274,7 +296,7 @@ mod tests {
             activity: Vec::new(),
             nodes: Vec::new(),
             node_names: Default::default(),
-            session_of: None,
+            session: None,
         }
     }
 
@@ -367,8 +389,37 @@ mod tests {
     }
 
     #[test]
+    fn the_sessions_are_left_out_unless_asked_for() {
+        let plain = run("r", "session");
+        let mut session = run("s", "session");
+        session.session = Some(SessionOpener {
+            extension: "test".to_string(),
+            kind: "Board".to_string(),
+            name: Some("Sprint 12".to_string()),
+            link: None,
+        });
+        let kept = |pairs: &[(&str, &str)]| {
+            let query = query(pairs);
+            [query.keeps(&plain, "/r"), query.keeps(&session, "/r")]
+        };
+        assert_eq!(kept(&[]), [true, false]);
+        assert_eq!(kept(&[("sessions", "hidden")]), [true, false]);
+        assert_eq!(kept(&[("sessions", "shown")]), [true, true]);
+        assert_eq!(kept(&[("sessions", "only")]), [false, true]);
+        // Its search reads what opened it, never the name of its Pipeline.
+        let found = |q: &str| kept(&[("sessions", "shown"), ("q", q)]);
+        assert_eq!(found("sprint"), [false, true]);
+        assert_eq!(found("board"), [false, true]);
+        assert_eq!(found("session"), [true, false]);
+        // It runs no Pipeline: no Pipeline's filter keeps it.
+        let by_pipeline = [("sessions", "shown"), ("pipeline", "session")];
+        assert_eq!(kept(&by_pipeline), [true, false]);
+    }
+
+    #[test]
     fn a_wrong_value_is_refused() {
         for pairs in [
+            vec![("sessions", "all")],
             vec![("archived", "maybe")],
             vec![("limit", "-1")],
             vec![

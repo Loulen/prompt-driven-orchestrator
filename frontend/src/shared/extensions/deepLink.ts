@@ -71,6 +71,11 @@ export function isPipelineLink(href: string | null | undefined): href is string 
   );
 }
 
+/** Whether the interface follows `link` (`#/ext/…`, `#/runs/…`, `#/pipelines/…`): only then is it a link. */
+export function isFollowable(link: string): boolean {
+  return isDeepLink(link) || isRunLink(link) || isPipelineLink(link);
+}
+
 /**
  * The name of the Pipeline of the library `href` (or a hash, or a URL ending
  * with one) points at with `#/pipelines/<name>`, decoded; `null` if none. The

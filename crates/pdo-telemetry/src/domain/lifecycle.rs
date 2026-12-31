@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use pdo_run::domain::declared_wait::{self, awaiting_cause};
 use pdo_run::domain::event::{Event, EventKind};
+use pdo_run::domain::session_run::SessionRun;
 use serde_json::Value;
 
 use super::attributes::actor_in;
@@ -29,6 +30,8 @@ pub struct RunLaunch {
     /// Who launched the Run, labelled
     /// ([`actor_label`](super::attributes::actor_label)).
     pub created_by: Option<String>,
+    /// It opened a session outside pipelines.
+    pub session: bool,
 }
 
 impl RunLaunch {
@@ -53,6 +56,7 @@ impl RunLaunch {
             fork_sha: text("fork_sha"),
             harness: text("harness").or(chosen_harness),
             created_by: actor_in(payload, "created_by"),
+            session: payload.and_then(SessionRun::of_started).is_some(),
         }
     }
 }
@@ -132,6 +136,21 @@ pub enum Observation {
     RunForgotten {
         run_id: String,
     },
+}
+
+impl Observation {
+    /// The Run it is about.
+    pub fn run_id(&self) -> &str {
+        match self {
+            Self::RunLaunched { run_id, .. }
+            | Self::RunEnded { run_id, .. }
+            | Self::RunForgotten { run_id } => run_id,
+            Self::NodeStarted { execution, .. }
+            | Self::WaitDeclared { execution }
+            | Self::WaitAnswered { execution, .. }
+            | Self::NodeEnded { execution, .. } => &execution.run_id,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -418,6 +437,7 @@ mod tests {
                 fork_sha: Some("abc".into()),
                 harness: Some("h2".into()),
                 created_by: Some("test:someone".into()),
+                session: false,
             }
         );
     }

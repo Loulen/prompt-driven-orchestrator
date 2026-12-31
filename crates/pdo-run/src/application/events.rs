@@ -12,6 +12,7 @@ use tracing::error;
 use crate::application::append_event::Appended;
 use crate::application::sandbox as run_sandbox;
 use crate::domain::scheduler;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::{event, projection, state};
 use crate::Runs;
 
@@ -215,13 +216,17 @@ pub async fn load_events(runs: &Runs, run_id: &str) -> Result<Vec<event::Event>>
 
 /// The id of every Run of the log, newest first.
 pub async fn load_all_run_ids(runs: &Runs) -> Result<Vec<String>> {
-    runs.store.run_ids().await
+    runs.store.run_ids(Sessions::Shown).await
 }
 
 /// The id of every archived Run, off the Résumés (ADR-0084); none when they
 /// cannot be read: the caller then looks at every Run.
 pub async fn archived_run_ids(runs: &Runs) -> HashSet<String> {
-    let summaries = runs.store.summaries().await.unwrap_or_default();
+    let summaries = runs
+        .store
+        .summaries(Sessions::Shown)
+        .await
+        .unwrap_or_default();
     summaries
         .into_iter()
         .filter(|s| s.status == state::RunStatus::Archived)
@@ -232,7 +237,7 @@ pub async fn archived_run_ids(runs: &Runs) -> HashSet<String> {
 /// The id of every live Run, newest first, off the Résumés (ADR-0084): the
 /// only Runs that may hold a session, wait for a slot or go stale.
 pub async fn load_live_run_ids(runs: &Runs) -> Result<Vec<String>> {
-    runs.store.live_run_ids().await
+    runs.store.live_run_ids(Sessions::Shown).await
 }
 
 /// Reload events and re-project the run state; `None` (logged) when the log

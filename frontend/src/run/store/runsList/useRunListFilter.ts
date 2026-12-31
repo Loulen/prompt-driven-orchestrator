@@ -14,6 +14,7 @@ import {
 } from "../../model/runFilter";
 import { loadKeptRunFilter, saveKeptRunFilter } from "../../model/keptRunFilter";
 import { isSearching } from "../../model/runListSearch";
+import { useListedSessions } from "./useListedSessions";
 
 /**
  * The Filtre de la liste des Runs and the Recherche de Runs (CONTEXT.md,
@@ -46,17 +47,19 @@ export function useRunListFilter({
     saveKeptRunFilter({ filter: runFilter, attributes: attributeFilter, projectAttributes: projectFilter });
   }, [runFilter, attributeFilter, projectFilter]);
 
+  const listedRuns = useListedSessions(runs, runFilter.sessions);
+
   // The choices of each axis: the Runs listed, and what the instance knows
   // beside them (the archived Runs are not loaded).
   const pipelines = useEditStore((s) => s.pipelines);
   const options = useMemo(
     () =>
-      runFilterOptions(runs, triggers, projectOfRun, {
+      runFilterOptions(listedRuns, triggers, projectOfRun, {
         projects,
         pipelines: pipelines.map((p) => p.name).filter((n): n is string => !!n),
         triggers: true,
       }),
-    [runs, triggers, projectOfRun, projects, pipelines],
+    [listedRuns, triggers, projectOfRun, projects, pipelines],
   );
   const effectiveFilter = useMemo(() => knownFilter(runFilter, options), [runFilter, options]);
 
@@ -85,6 +88,8 @@ export function useRunListFilter({
   }, [clearFilters, closeSearch]);
 
   return {
+    /** `runs`, with the Runs de session once the filter shows them. */
+    listedRuns,
     runFilter: effectiveFilter,
     setRunFilter,
     attributeFilter,

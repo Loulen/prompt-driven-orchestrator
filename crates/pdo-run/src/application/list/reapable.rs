@@ -11,6 +11,7 @@ use ts_rs::TS;
 
 use crate::application::paths::effective_repo_shown;
 use crate::domain::projection::project;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::RunStatus;
 use crate::Runs;
 
@@ -106,7 +107,7 @@ impl Runs {
         let state = self;
         // The Résumés (ADR-0084) say which Runs are ended and not archived;
         // only these are projected.
-        let mut run_ids: Vec<String> = match state.store().summaries().await {
+        let mut run_ids: Vec<String> = match state.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries
                 .into_iter()
                 .filter(|s| s.status.is_terminal() && s.status != RunStatus::Archived)

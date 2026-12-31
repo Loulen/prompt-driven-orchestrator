@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { StatsCost } from "../../../../shared/generated/StatsCost";
 import type { StatsCostEntity } from "../../../../shared/generated/StatsCostEntity";
 import type { StatsEffortCostEntity } from "../../../../shared/generated/StatsEffortCostEntity";
@@ -17,6 +17,7 @@ import {
 import { effortNameCell } from "./effortNameCell";
 import { CostRanking } from "./CostRanking";
 import { CostSummary } from "./CostSummary";
+import { SessionsApartLine, SessionsCostPanel } from "./SessionsCostPanel";
 import { CostTable } from "./CostTable";
 import type { CostTree } from "./costTree";
 import { costSelections, type NodeLevel } from "./costSelections";
@@ -73,6 +74,7 @@ export function CostTab({
   );
   // Inside a root Pipeline whose row carries a roll-up.
   const [rollUpPath, setRollUpPath] = useState<RollUpPath>(ROLL_UP_ROOT);
+  const sessionsPanel = useRef<HTMLDivElement>(null);
 
   if (error || !cost) {
     return (
@@ -288,6 +290,12 @@ export function CostTab({
       {frame.band(<Breadcrumb crumbs={clickableCrumbs} />)}
       <div className="sx-page">
         {frame.cohort}
+        <SessionsApartLine
+          onShow={() => {
+            sessionsPanel.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+            sessionsPanel.current?.focus({ preventScroll: true });
+          }}
+        />
         <CostSummary
           aggregate={aggregate}
           periods={periods}
@@ -357,6 +365,7 @@ export function CostTab({
             </Panel>
           </div>
         </div>
+        <SessionsCostPanel cost={cost.sessions} ref={sessionsPanel} />
       </div>
       {absorption.overlay}
     </div>

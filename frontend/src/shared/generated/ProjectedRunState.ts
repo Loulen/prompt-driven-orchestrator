@@ -25,6 +25,7 @@ import type { SandboxMode } from "./SandboxMode";
 import type { SandboxPrepState } from "./SandboxPrepState";
 import type { SandboxProfileImage } from "./SandboxProfileImage";
 import type { ScopedProvisioningRules } from "./ScopedProvisioningRules";
+import type { SessionOpener } from "./SessionOpener";
 import type { SetAside } from "./SetAside";
 import type { SkillRef } from "./SkillRef";
 import type { SourceFetchError } from "./SourceFetchError";
@@ -44,9 +45,8 @@ variables?: { [key in string]: unknown }, started_at: string | null, completed_a
  * Why the Run reached a non-green terminal state — the `reason` of its
  * `RunFailed` / `RunSkipped` / `RunHalted` (#503).
  *
- * Set on the terminal event and cleared by `RunResumed`, mirroring
- * `NodeState::failure_reason`: a Run being driven again must not still show
- * last time's cause.
+ * Set on the terminal event and cleared by `RunResumed`, like `NodeState::failure_reason`:
+ * a Run being driven again must not still show last time's cause.
  */
 failure_reason?: string, 
 /**
@@ -283,7 +283,7 @@ skills?: Array<SkillRef>,
  */
 auto_fail?: boolean, 
 /**
- * Provenance: the id of the Trigger that created this Run, if any.
+ * The id of the Trigger that created this Run, if any.
  */
 triggered_by?: string, 
 /**
@@ -316,6 +316,10 @@ parent_run_id?: string,
  * [`RunState::parent_run_id`], same posture.
  */
 parent_node_id?: string, 
+/**
+ * What a Run de session was opened with; on the wire, only its opener.
+ */
+session?: SessionOpener, 
 /**
  * The Projet the Run was launched in (ADR-0087): chosen at launch, or
  * inherited from the parent Run, frozen into `RunStarted` and never
@@ -356,9 +360,8 @@ sessions_spawned: number,
  */
 loc?: LocStat, 
 /**
- * Estimated USD cost for the Run (issue #272), `None` without a transcript
- * (UI "—"). Derived on read ([`CostStat`]); archival leaves
- * `~/.claude/projects/` intact, so an archived Run keeps its cost.
+ * Estimated USD cost for the Run (issue #272), `None` without a transcript (UI "—"). Derived
+ * on read ([`CostStat`]); archival leaves `~/.claude/projects/` intact: its cost is kept.
  */
 cost?: CostStat, 
 /**

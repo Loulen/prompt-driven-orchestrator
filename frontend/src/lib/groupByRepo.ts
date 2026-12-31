@@ -134,6 +134,9 @@ export interface ProjectGroup<T> {
   items: T[];
 }
 
+/** The header of the items in no Projet and without a repository. */
+export const NO_PROJECT_GROUP = "No project";
+
 interface Bucket<T> {
   key: string;
   kind: "project" | "path";
@@ -157,9 +160,9 @@ interface Bucket<T> {
  * collapses its member paths.
  *
  * Groups are ordered by label (locale-independent code-unit compare), tie-broken
- * by key, so they never reshuffle as rows arrive. An item whose `repoOf` is
- * null/empty drops into a single nameless bucket that does not count toward the
- * threshold (defensive: real daemon data always resolves a concrete path).
+ * by key, so they never reshuffle as rows arrive. An item in no Projet and
+ * without a repository (a Run sans dépôt) goes under « No project », the last
+ * group, which does not count toward the threshold.
  */
 export function groupByProject<T>(
   items: T[],
@@ -187,7 +190,7 @@ export function groupByProject<T>(
     bucket.items.push(item);
   }
 
-  // Real buckets exclude the defensive nameless one (empty key).
+  // Real buckets exclude « No project » (empty key).
   const real = [...buckets.values()].filter((b) => b.key.length > 0);
   const hasProject = real.some((b) => b.kind === "project");
   if (real.length < 2 && !hasProject) return null;
@@ -212,13 +215,14 @@ export function groupByProject<T>(
       key: b.key,
       kind: "path" as const,
       repoPath: b.key,
-      label: b.key.length > 0 ? repoGroupLabel(b.key, pathKeys) : "",
-      title: b.key,
+      label: b.key.length > 0 ? repoGroupLabel(b.key, pathKeys) : NO_PROJECT_GROUP,
+      title: b.key.length > 0 ? b.key : "Launched in no project, without a repository",
       items: b.items,
     };
   });
 
   const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  groups.sort((a, b) => cmp(a.label, b.label) || cmp(a.key, b.key));
+  const last = (g: ProjectGroup<T>) => (g.key.length === 0 ? 1 : 0);
+  groups.sort((a, b) => last(a) - last(b) || cmp(a.label, b.label) || cmp(a.key, b.key));
   return groups;
 }

@@ -21,6 +21,7 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::{is_stalled, project};
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::{activity_of, ActivitySpan};
+use crate::domain::session_run::opener::SessionOpener;
 use crate::domain::state::{
     never_left_queue, ArchiveIncomplete, NodeStatus, PreparationFailure, RunPreparation, RunState,
     RunStatus, SetAside,
@@ -29,7 +30,7 @@ use crate::domain::state::{
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 17;
+pub const SUMMARY_VERSION: i64 = 19;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,9 +110,9 @@ pub struct RunSummary {
     /// The Projet the Run was launched in (ADR-0087); `None` for none.
     #[serde(default)]
     pub project_id: Option<String>,
-    /// The extension that opened it, for a Run de session.
+    /// What opened it, for a Run de session; `None` for any other Run.
     #[serde(default)]
-    pub session_of: Option<String>,
+    pub session: Option<SessionOpener>,
     /// The instant of its last activity; `None` for a Run with none.
     #[serde(default)]
     pub last_activity_at: Option<String>,
@@ -205,7 +206,7 @@ impl RunSummary {
             pipeline_id: run.pipeline_id.clone(),
             pipeline_version: run.pipeline_version.as_ref().map(|v| v.number),
             project_id: run.project_id.clone(),
-            session_of: run.session.as_ref().map(|s| s.extension.clone()),
+            session: run.session.as_deref().map(SessionOpener::of),
             last_activity_at: activity.last().map(|span| span.to.clone()),
             activity,
             nodes: working_nodes(run),

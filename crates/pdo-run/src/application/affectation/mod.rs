@@ -29,6 +29,7 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
 use crate::domain::runner_loss::lost_reason;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{LapAtWork, RunState};
 use crate::Runs;
 
@@ -227,7 +228,7 @@ impl Runs {
 
     async fn restore_assignments(&self) -> anyhow::Result<()> {
         let archived = archived_run_ids(self).await;
-        for run_id in self.store.run_ids().await? {
+        for run_id in self.store.run_ids(Sessions::Shown).await? {
             if archived.contains(&run_id) {
                 continue;
             }

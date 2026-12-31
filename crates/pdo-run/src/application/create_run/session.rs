@@ -62,6 +62,9 @@ impl Runs {
                 return Err(bad(format!("unknown harness `{name}`")));
             }
         }
+        if let Some(refused) = open.display_refusal() {
+            return Err(bad(refused));
+        }
         let project = match open.project.as_deref() {
             Some(id) => self.projects.project(id).await.map_err(|e| {
                 tracing::error!("the Projets cannot be read: {e}");

@@ -16,6 +16,7 @@ use pdo_run::domain::build_cache::PurgeReport;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::run_summary::{summarize, RunSummary};
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_run::domain::state::{CostStat, LoopCost, RunState};
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_sandbox::application::ports::{SandboxProfileRepository, StoreError};
@@ -150,7 +151,7 @@ impl EventStore for Store {
         })
     }
 
-    fn run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
+    fn run_ids(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
         Box::pin(async move {
             let mut ids: Vec<String> = self
                 .events
@@ -162,14 +163,19 @@ impl EventStore for Store {
             ids.sort();
             ids.dedup();
             ids.reverse();
+            let summaries = self.summaries.lock().unwrap();
+            let session = |id: &String| summaries.get(id).is_some_and(|s| s.session.is_some());
+            ids.retain(|id| sessions.keeps(session(id)));
             Ok(ids)
         })
     }
 
-    fn live_run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
+    fn live_run_ids(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
         Box::pin(async move {
             let summaries = self.summaries.lock().unwrap();
-            let live = summaries.values().filter(|s| s.status.is_live());
+            let live = summaries
+                .values()
+                .filter(|s| s.status.is_live() && sessions.keeps(s.session.is_some()));
             Ok(live.map(|s| s.run_id.clone()).rev().collect())
         })
     }
@@ -233,7 +239,7 @@ impl EventStore for Store {
         })
     }
 
-    fn summaries(&self) -> BoxFuture<'_, anyhow::Result<Vec<RunSummary>>> {
+    fn summaries(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<RunSummary>>> {
         Box::pin(async move {
             if self.broken {
                 anyhow::bail!("failed to load the run summaries");
@@ -244,6 +250,7 @@ impl EventStore for Store {
             let first_append = |run_id: &str| events.iter().position(|e| e.run_id == run_id);
             let mut all: Vec<RunSummary> =
                 self.summaries.lock().unwrap().values().cloned().collect();
+            all.retain(|s| sessions.keeps(s.session.is_some()));
             all.sort_by(|a, b| {
                 (&b.started_at, first_append(&b.run_id), &b.run_id).cmp(&(
                     &a.started_at,
@@ -1329,6 +1336,7 @@ impl pdo_run::application::ports::SessionRecords for NoSessionRecords {
     fn by_id(&self, _: &str) -> Option<pdo_session::domain::hosted::HostedRecord> {
         None
     }
+    fn forget(&self, _: &str) {}
     fn all(&self) -> Vec<pdo_session::domain::hosted::HostedRecord> {
         Vec::new()
     }

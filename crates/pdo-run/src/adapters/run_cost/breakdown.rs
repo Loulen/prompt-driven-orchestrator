@@ -62,6 +62,16 @@ pub fn compute_run_cost_breakdown(
         }
     }
 
+    // A session opened in a folder of the machine: that folder's transcripts are
+    // shared with whoever works there, so only its own are read, and none is a
+    // leftover of the Run.
+    for (index, execution) in executions.iter().enumerate() {
+        for file in transcripts_outside(execution, run_dir) {
+            owned_files[index] = true;
+            collect_jsonl_file(&file, &mut owned_lines[index]);
+        }
+    }
+
     let mut contributions = Vec::new();
     let mut seen_messages = HashSet::new();
     for (index, execution) in executions.iter().enumerate() {

@@ -3,7 +3,8 @@
 //! each read from the event log and the transcripts, nothing stored nor
 //! memoized (ADR-0029). The same Runs as Stats: the reader's readable Runs
 //! (`run` × `read`), the Pipelines absorptions applied (ADR-0077), the
-//! Messages de pilotage read as Stats › Performance reads them (#790).
+//! Messages de pilotage read as Stats › Performance reads them (#790). The Runs
+//! of a period leave the Runs de session out, as Stats does.
 
 use std::sync::Arc;
 
@@ -12,8 +13,10 @@ use pdo_kernel::authorization::authorize_read;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::Actor;
 use pdo_run::application::ports::EventWindow;
-use pdo_run::application::read_access::read_run;
+use pdo_run::application::read_access::read_of;
 use pdo_run::domain::event::Event;
+use pdo_run::domain::session_run::opener::SessionOpener;
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_workspace::domain::worktree_layout::node_tree_in;
 
 use super::absorptions::load_resolver;
@@ -72,6 +75,7 @@ impl ReadHistory {
             to: &to,
             completed_only: false,
             runs: readable.as_ref(),
+            sessions: Sessions::Hidden,
         };
         let starts = self.events.run_starts(None, window).await.map_err(failed)?;
         let mut runs = Vec::with_capacity(starts.len());
@@ -119,7 +123,7 @@ impl ReadHistory {
     }
 
     /// The events of `run_id` when `actor` may read it (`run` × `read` in the
-    /// Projet recorded at its launch); `404` alike for a Run the log does not
+    /// Projet recorded at its launch, `session` × `read` for a Run de session); `404` alike for a Run the log does not
     /// hold and for one `actor` may not read.
     async fn readable_events(
         &self,
@@ -130,7 +134,8 @@ impl ReadHistory {
         let Some(project) = started_project(&events) else {
             return Err(HistoryUnread::not_found(run_id));
         };
-        let read = read_run(run_id).in_projects(project.as_deref());
+        let session = SessionOpener::of_started(&started_payload(&events)).is_some();
+        let read = read_of(run_id, project.as_deref(), session);
         if authorize_read(self.extensions.as_ref(), actor, &read).is_err() {
             return Err(HistoryUnread::not_found(run_id));
         }

@@ -8,6 +8,7 @@ use pdo_platform::application::ports::{BoxFuture, Runs as PlatformRuns};
 use pdo_run::application::events::reload_run_state_with;
 use pdo_run::application::session_claim::{verify_session_claim, SessionClaim};
 use pdo_run::domain::event::{Event, EventKind};
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_run::Runs;
 
 /// The run context behind the platform's port.
@@ -95,7 +96,7 @@ impl PlatformRuns for RunsOfPlatform {
     fn count_live(&self) -> BoxFuture<'_, usize> {
         Box::pin(async move {
             // The Résumés (ADR-0084): no Run's log is replayed.
-            let Ok(summaries) = self.0.store().summaries().await else {
+            let Ok(summaries) = self.0.store().summaries(Sessions::Hidden).await else {
                 return 0;
             };
             summaries.iter().filter(|run| run.status.is_live()).count()

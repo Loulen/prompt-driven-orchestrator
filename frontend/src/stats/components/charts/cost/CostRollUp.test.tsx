@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { NO_SESSIONS_COST } from "../../../../test/statsCost";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -68,6 +69,7 @@ const ROLLED: StatsCost = {
   ],
   by_model: [],
   resolved: [],
+  sessions: NO_SESSIONS_COST,
 };
 
 /** The shell's half: the Cost view lives above the charts, like `StatsModal`. */

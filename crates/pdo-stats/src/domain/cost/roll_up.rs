@@ -223,6 +223,7 @@ pub fn fold_rolled_up_cost(
         by_project: wire_cost_projects(projects, resolver),
         by_model: regular.by_model,
         resolved: regular.resolved,
+        sessions: regular.sessions,
     }
 }
 

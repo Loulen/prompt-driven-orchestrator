@@ -26,6 +26,7 @@ use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -92,7 +93,7 @@ impl Runs {
     /// The rank of each waiting Run in the queue, over every Run (not only
     /// those a caller may read): `1` for the next to leave it.
     pub async fn queue_ranks(&self) -> HashMap<String, u32> {
-        match self.store().summaries().await {
+        match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => queue_ranks(&summaries),
             Err(e) => {
                 warn!("the waiting Runs could not be read: {e:#}");
@@ -118,7 +119,7 @@ impl Runs {
         // Without a provider (uninstalled since), the waiting Runs leave for
         // the embedded Runner, as every Run without one.
         let _walk = self.queue_walk.lock().await;
-        let summaries = match self.store().summaries().await {
+        let summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 warn!("the waiting Runs could not be read: {e:#}");

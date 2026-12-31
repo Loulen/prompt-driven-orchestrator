@@ -6,6 +6,7 @@ use pdo_run::application::ports::EventStore;
 use pdo_run::application::run_summary::{ensure_summaries, rebuild_summaries};
 use pdo_run::domain::event::{Event, EventKind};
 use pdo_run::domain::run_summary::{summarize, RunSummary};
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_run::domain::state::RunStatus;
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -165,7 +166,7 @@ async fn the_summaries_are_rebuilt_whole_from_the_log() {
         .execute(&of_kind("r2", EventKind::RunFailed))
         .await
         .unwrap();
-    let kept = w.store.summaries().await.unwrap();
+    let kept = w.store.summaries(Sessions::Shown).await.unwrap();
     assert_eq!(
         kept.iter().map(|s| s.run_id.as_str()).collect::<Vec<_>>(),
         ["r3", "r2", "r1"],
@@ -175,7 +176,7 @@ async fn the_summaries_are_rebuilt_whole_from_the_log() {
     // Lost, or written by an older shape: not current.
     w.store.summaries.lock().unwrap().clear();
     assert!(ensure_summaries(w.store.as_ref()).await.unwrap(), "rebuilt");
-    assert_eq!(w.store.summaries().await.unwrap(), kept);
+    assert_eq!(w.store.summaries(Sessions::Shown).await.unwrap(), kept);
     assert!(
         !ensure_summaries(w.store.as_ref()).await.unwrap(),
         "current: kept"
@@ -190,7 +191,7 @@ async fn the_summaries_are_rebuilt_whole_from_the_log() {
         .unwrap()
         .status = RunStatus::Running;
     assert_eq!(rebuild_summaries(w.store.as_ref()).await.unwrap(), 3);
-    assert_eq!(w.store.summaries().await.unwrap(), kept);
+    assert_eq!(w.store.summaries(Sessions::Shown).await.unwrap(), kept);
 }
 
 #[tokio::test]

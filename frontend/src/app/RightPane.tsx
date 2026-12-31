@@ -31,6 +31,7 @@ import { useInspectorTab } from "../hooks/useInspectorTab";
 import { useOnHitChosen } from "../run/store/runSearchStore";
 import { useEditStore } from "../pipeline/store/editStore";
 import { RunTabPlaceholder } from "./RunPanePlaceholders";
+import SessionRunPane from "../session/components/run/SessionRunPane";
 import GuidePanel, { type GuideNavigation } from "../platform/components/GuidePanel";
 import type { PageMount } from "../shared/generated/PageMount";
 
@@ -228,6 +229,10 @@ export default function RightPane({
     (d) => d.id === selectedNodeId,
   )?.node_type ?? null;
 
+  // The page of a Run de session has no node, Pipeline nor info of a Pipeline.
+  if (selectedRun?.session && isEditingRun && (paneOwner === "editTab" || paneOwner === "info")) {
+    return <SessionRunPane key={selectedRun.run_id} run={selectedRun} />;
+  }
   return (
     <>
         {paneOwner === "page" ? (

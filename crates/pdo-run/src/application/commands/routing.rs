@@ -5,17 +5,19 @@ use std::collections::BTreeSet;
 
 use tokio::sync::OwnedRwLockWriteGuard;
 
-use super::lifecycle::drive_after_reopen;
+use super::reeval::re_evaluate_after_routing;
 use super::*;
 use crate::application::rearm_sandbox::Rearmed;
-use crate::application::reopen::{append_reopen_for_route, routing_reopens, take_back_skips};
-use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
+use crate::application::reopen::{
+    append_reopen_for_loop, append_reopen_for_route, routing_reopens, stopped_by_a_person,
+    take_back_skips,
+};
 use crate::domain::graph_resolver::downstream_subgraph_excluding;
 
 /// Who takes back the skips of the branches not taken when a command re-opens
 /// its Run.
 pub(super) enum Skips {
-    /// The re-open, all of them.
+    /// The re-open, all of them. The nodes a person stopped stay so.
     Reopen,
     /// The gesture's own event did, for those it reaches: the others stay, as do
     /// the nodes `still_stopped`.
@@ -83,6 +85,11 @@ impl Held {
         self.rearmed.settle().await;
     }
 
+    /// Does the command re-open the Run?
+    pub(super) fn reopens(&self) -> bool {
+        self.reopens
+    }
+
     /// Write `command`, then the re-open of the Run if it needs one: the event
     /// of every command on the routing. `Err`: nothing written.
     pub(super) async fn issue(
@@ -105,7 +112,7 @@ impl Held {
         if reopens {
             let ended = &rearmed.run_state;
             let reopened = match skips {
-                Skips::Reopen => append_reopen(state, ended, "resume_run").await,
+                Skips::Reopen => append_reopen_for_loop(state, ended).await,
                 Skips::Gesture { still_stopped } => {
                     append_reopen_for_route(state, &ended.run_id, &still_stopped).await
                 }
@@ -203,23 +210,13 @@ pub(super) async fn force_route(
         let skips = skips_in_the_way(pipeline, held.run_state(), &from, &target);
         take_back_skips(&state, held.run_state(), &skips, &mut cmd_event);
     }
-    let reopened = held.reopens;
+    let reopened = held.reopens();
     let skips = Skips::Gesture { still_stopped };
     if let Err(e) = held.issue(&state, cmd_event, skips).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 
-    let mut summary = re_evaluate_after_command(&state, &run_id).await;
-    if reopened {
-        // What the end of the Run stopped runs again: the target may wait for it.
-        summary = drive_after_reopen(&state, &run_id, summary).await;
-    }
-    if summary.terminal.is_none() {
-        // The target may wait for a node only its user starts again: the Run waits
-        // for that person now, not once the periodic sweep finds it idle.
-        let pass = StallPass::Routed;
-        Box::pin(reconcile_run_level_stall(&state, &run_id, pass)).await;
-    }
+    let summary = re_evaluate_after_routing(&state, &run_id, reopened).await;
     info!("force_route: {from} -> {target} in run {run_id}");
     let says_why = summary.terminal.is_some() || !summary.spawned.is_empty();
     let (events, after) = match load_projected(&state, &run_id).await {
@@ -311,16 +308,11 @@ fn stopped_out_of_reach(
     run_state: &state::RunState,
     target: &str,
 ) -> Vec<String> {
-    if run_state.status != state::RunStatus::AwaitingUser {
-        return Vec::new();
+    let mut stopped = stopped_by_a_person(run_state);
+    if !stopped.is_empty() {
+        let reached = reached_from(pipeline, run_state, target);
+        stopped.retain(|id| !reached.contains(id));
     }
-    let reached = reached_from(pipeline, run_state, target);
-    let nodes = run_state.nodes.values();
-    let mut stopped: Vec<String> = nodes
-        .filter(|n| n.status == state::NodeStatus::Stopped && !reached.contains(&n.node_id))
-        .map(|n| n.node_id.clone())
-        .collect();
-    stopped.sort_unstable();
     stopped
 }
 

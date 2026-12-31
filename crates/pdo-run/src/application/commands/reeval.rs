@@ -2,10 +2,12 @@
 //! did (spawned, skipped, terminal), which the command answers instead of an
 //! unconditional `{ok: true}`.
 
+use super::lifecycle::drive_after_reopen;
 use super::*;
 use crate::application::scheduler::node_completion::retry_waiting_nodes_of;
 use crate::application::scheduler::prune::prune_before_routing;
 use crate::application::scheduler::run_end::end_if_asked;
+use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::asked_end::AskedEnd;
 
 /// The run reached a terminal state during a post-command re-evaluation.
@@ -107,6 +109,32 @@ pub(super) async fn re_evaluate_after(
         retry_waiting_nodes(state).await;
     }
     summary
+}
+
+/// [`re_evaluate_after_command`] for a command on the routing (`force_route`, a
+/// region's), which `reopened` the Run or not.
+pub(super) async fn re_evaluate_after_routing(
+    state: &Runs,
+    run_id: &str,
+    reopened: bool,
+) -> ReEvalSummary {
+    let mut summary = re_evaluate_after_command(state, run_id).await;
+    if reopened {
+        // What the end of the Run stopped runs again: the rest may wait for it.
+        summary = drive_after_reopen(state, run_id, summary).await;
+    }
+    wait_if_at_rest(state, run_id, &summary).await;
+    summary
+}
+
+/// What comes next may wait for a node only its user starts again: the Run a
+/// command just drove on, `summary`, waits for that person now, not once the
+/// periodic sweep finds it idle.
+pub(super) async fn wait_if_at_rest(state: &Runs, run_id: &str, summary: &ReEvalSummary) {
+    if summary.terminal.is_none() {
+        let pass = StallPass::Routed;
+        Box::pin(reconcile_run_level_stall(state, run_id, pass)).await;
+    }
 }
 
 /// [`re_evaluate_after_command`] for a Run just resumed: the end a node asked

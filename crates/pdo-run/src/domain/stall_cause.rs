@@ -7,7 +7,7 @@ use crate::domain::edge_router;
 use crate::domain::graph_resolver::reaches;
 use crate::domain::loop_region::{bounded_region_for_member, bounded_region_reentered_by_edge};
 use crate::domain::on_demand::is_unlaunched;
-use crate::domain::run_stall::{blocked_behind, nothing_can_start};
+use crate::domain::run_stall::{blocked_behind, is_failed, nothing_can_start};
 use crate::domain::scheduler::{
     awaited_by_a_route, effective_region_max_iter, is_followed_past_the_limit, unreachable_nodes,
 };
@@ -21,8 +21,9 @@ const MAX_CAUSES: usize = 3;
 
 type Fields = HashMap<String, serde_yaml::Value>;
 
-/// Why a Run whose routing is over waits for its user: the nodes stopped on the
-/// way to `End`, which only a person starts again, else [`stall_cause`].
+/// Why a Run whose routing is over waits for its user: the nodes that failed, and
+/// those stopped on the way to `End`, which only a person starts again, else
+/// [`stall_cause`].
 pub fn rest_reason(
     pipeline: &PipelineDef,
     run_state: &RunState,
@@ -35,12 +36,12 @@ pub fn rest_reason(
         frontmatter_by_node,
         vars,
     };
-    let stopped = run.stopped_in_the_way();
-    if stopped.is_empty() {
+    let blockers = run.blockers();
+    if blockers.is_empty() {
         let cause = stall_cause(pipeline, run_state, frontmatter_by_node, vars);
         return nothing_can_start(&cause);
     }
-    blocked_behind(&stopped.join(", "))
+    blocked_behind(&blockers.join(", "))
 }
 
 /// Why nothing starts in this Run, the likeliest first: its open loops and
@@ -77,9 +78,10 @@ struct Stalled<'a> {
 }
 
 impl Stalled<'_> {
-    /// The stopped nodes that hold the Run, by name. Not one beside the path to
-    /// `End`, nor one whose followers started without it.
-    fn stopped_in_the_way(&self) -> Vec<&str> {
+    /// The nodes that hold the Run, by name: every failed one, as none lets it end,
+    /// and the stopped ones. Not a stopped one beside the path to `End`, nor one
+    /// whose followers started without it.
+    fn blockers(&self) -> Vec<&str> {
         let awaited: Vec<String> = self
             .run_state
             .forced_routes
@@ -97,13 +99,14 @@ impl Stalled<'_> {
             .iter()
             .any(|e| self.is_start(&e.source.node) && self.is_end(&e.target.node));
         let nodes = self.run_state.nodes.values();
-        let mut stopped: Vec<&str> = nodes
-            .filter(|n| n.status == NodeStatus::Stopped)
+        let in_the_way =
+            |id: &str| every_node || awaited.iter().any(|a| a == id) || self.holds_end(id);
+        let mut blockers: Vec<&str> = nodes
+            .filter(|n| is_failed(n) || (n.status == NodeStatus::Stopped && in_the_way(&n.node_id)))
             .map(|n| n.node_id.as_str())
-            .filter(|id| every_node || awaited.iter().any(|a| a == id) || self.holds_end(id))
             .collect();
-        stopped.sort_unstable();
-        stopped
+        blockers.sort_unstable();
+        blockers
     }
 
     /// Does `End` wait for `stopped`: does it lead there through nodes that have

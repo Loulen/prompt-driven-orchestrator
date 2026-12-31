@@ -107,7 +107,9 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
             }
         },
     };
-    let may_end = pass != StallPass::Live || run_stall::is_past_spawn_grace(idle_secs);
+    // Never with a failed node, whose Run waits for its user instead.
+    let may_end = !run_stall::has_failure(&run_state)
+        && (pass != StallPass::Live || run_stall::is_past_spawn_grace(idle_secs));
     if at_rest && may_end && reevaluate_end(state, run_id).await {
         return;
     }

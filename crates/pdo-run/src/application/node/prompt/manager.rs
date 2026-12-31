@@ -128,6 +128,8 @@ The response tells you what actually happened, the same way for `bump_region`, `
 
 A loop closed by `end_region` starts no more laps: giving it some answers `noop`, with a `reason` that says it is closed and names the node to `force_route` from.
 
+A node the user stopped stays stopped after any of the region commands: the run then waits `blocked behind` it, until a retry or a start of that node.
+
 ### 2. end_region
 
 Fire a bounded loop region's completion now (route its exit) instead of running more laps. Same `region_id` discovery and same truthful response body as `bump_region`.

@@ -1,6 +1,7 @@
 //! A region re-entered by an edge: the next lap, or what its exhaustion routes to.
 
 use super::*;
+use crate::domain::state::NodeStatus;
 use pdo_pipeline::domain::pipeline::EdgeDef;
 
 /// `$1.20`, `$0.0084`: a spend in the budget message, with the front's
@@ -303,9 +304,10 @@ pub(super) fn handle_region_reentry(
                             ),
                         )
                     };
+                    let cut_short = stopped_members(run_state, region);
                     actions.push(SchedulerAction::Interrupt {
                         reason_code: reason_code.to_string(),
-                        message,
+                        message: message + &cut_short,
                         region_id: Some(region.id.clone()),
                         node_id: None,
                     });
@@ -316,6 +318,24 @@ pub(super) fn handle_region_reentry(
     }
 
     actions
+}
+
+/// What the park of `region` adds when a person stopped some of its members: their
+/// names, a Retry of which takes the lap up again. Empty when there are none.
+fn stopped_members(
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+) -> String {
+    let mut stopped: Vec<&str> = region.members.iter().map(String::as_str).collect();
+    stopped.retain(|id| run_state.node_status(id) == Some(&NodeStatus::Stopped));
+    if stopped.is_empty() {
+        return String::new();
+    }
+    stopped.sort_unstable();
+    format!(
+        "\nIts lap was cut short, blocked behind: {}. Retry what was stopped to finish it.",
+        stopped.join(", ")
+    )
 }
 
 /// The park of a bounded loop out of laps, or closed, on a refusal nobody routed:

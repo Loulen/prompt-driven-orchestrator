@@ -34,7 +34,7 @@ use crate::domain::names::node_session_name;
 
 /// Where the resumption of a Node comes from when an extension wrote its
 /// answer (`NodeResumed.source`).
-pub const SOURCE: &str = "extension";
+pub const SOURCE: &str = crate::domain::set_aside::EXTENSION_ANSWER;
 
 pub struct WriteToNode {
     waits: Arc<dyn NodeWaits>,

@@ -9,9 +9,10 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
 use crate::application::declared_wait::node_target;
-use crate::application::hosted::{CONFIGURE, RELAUNCH, RESUME, SET_ASIDE, TERMINATE, TYPE};
+use crate::application::hosted::{CONFIGURE, RELAUNCH, TERMINATE, TYPE};
 use crate::application::ports::{pilot_guard_of_session, RunProjects};
 use crate::domain::names::{session_run_session_name, HOSTED_NODE};
+use crate::domain::set_aside::{RESUME, SET_ASIDE};
 
 /// The gestures of a Session hébergée its Garde de pilotage is asked for,
 /// beside opening its terminal and taking control of it. Laying a text writes

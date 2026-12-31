@@ -7,14 +7,7 @@ use tracing::info;
 
 use super::Hosted;
 use crate::application::reply::REPLY_MAX_BYTES;
-
-/// The action of the `session` Operation that brings a Session hébergée back
-/// to work: the Enter of a person on its terminal, which lifts its wait, and
-/// its resume once set aside.
-pub const RESUME: &str = "resume";
-
-/// The action of the `session` Operation that sets a Session hébergée aside.
-pub const SET_ASIDE: &str = "set_aside";
+use crate::domain::set_aside::RESUME;
 
 impl Hosted {
     /// Resume the session `key` of `extension`, set aside, on behalf of

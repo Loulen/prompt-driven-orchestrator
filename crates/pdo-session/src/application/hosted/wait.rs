@@ -7,11 +7,12 @@ use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
-use super::{Hosted, RESUME};
+use super::Hosted;
 use crate::application::declared_wait::DeclareWaitError;
 use crate::domain::declared_wait::{truncate_message, DeclareOutcome};
 use crate::domain::hosted::{HostedRecord, WaitDeclared};
 use crate::domain::names::HOSTED_NODE;
+use crate::domain::set_aside::RESUME;
 
 /// The action of the `session` Operation that declares a wait.
 pub const WAIT_USER: &str = "wait_user";

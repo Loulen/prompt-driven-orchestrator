@@ -4,10 +4,9 @@
 
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_session::application::hosted::{RESUME, SET_ASIDE};
-use pdo_session::application::pilot_guard::authorize_guard;
 use pdo_session::domain::hosted::HostedRecord;
 use pdo_session::domain::names::session_run_session_name;
+use pdo_session::domain::set_aside::{RESUME, SET_ASIDE};
 
 use crate::application::operations::run_of;
 use crate::Runs;
@@ -79,8 +78,9 @@ impl Runs {
             let Some(gesture) = gesture_on_session(&record, operation) else {
                 return Err(Denied::new(DRIVEN_BY_ITS_SESSION).saying(DRIVEN_BY_ITS_SESSION));
             };
-            let guard = record.session.pilot_guard.as_ref();
-            authorize_guard(self.extensions(), actor, guard)?;
+            if let Some(guard) = &record.session.pilot_guard {
+                authorize(self.extensions(), actor, guard)?;
+            }
             gesture
         } else {
             self.scoped(operation.clone()).await

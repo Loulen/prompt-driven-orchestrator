@@ -35,7 +35,6 @@ pub use ports::{HostedRuns, HostedStore};
 pub(crate) use projects::WithHosted;
 pub use registry::HostedRegistry;
 pub use relaunch::{CONFIGURE, RELAUNCH};
-pub use resume::{RESUME, SET_ASIDE};
 pub use wait::{HostedWaitError, WAIT_USER};
 
 use crate::application::declared_wait::{DeclareWait, TypedInput};

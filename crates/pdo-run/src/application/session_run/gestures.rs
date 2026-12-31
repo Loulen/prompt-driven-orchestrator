@@ -7,9 +7,9 @@ use axum::response::Response;
 use pdo_extension_api::{HostedConfig, HostedRefusal, OpenSession};
 use pdo_harness::agent_choice::AgentChoice;
 use pdo_kernel::Actor;
-use pdo_session::application::write_to_node::SOURCE as EXTENSION_ANSWER;
 use pdo_session::domain::hosted::HostedRecord;
 use pdo_session::domain::names::{session_run_session_name, HOSTED_NODE};
+use pdo_session::domain::set_aside::EXTENSION_ANSWER;
 use tracing::warn;
 
 use crate::application::archive::{cleanup_run_with, ArchiveOptions};

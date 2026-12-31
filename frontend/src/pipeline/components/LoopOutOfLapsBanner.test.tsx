@@ -77,6 +77,13 @@ describe("what the banner says", () => {
   });
 });
 
+it("draws its buttons with words alone, so that they fit the loop's frame", () => {
+  show();
+  expect(screen.getByTestId("loop-decision").querySelector("svg")).toBeNull();
+  // Cut short in a narrow frame, the exit's name stays readable on hover.
+  expect(screen.getByTestId("loop-continue")).toHaveAttribute("title", "Continue to Ship");
+});
+
 describe("« Add laps… »", () => {
   const input = () => screen.getByTestId<HTMLInputElement>("add-laps-input");
   const reach = () => screen.getByTestId("add-laps-reach").textContent;

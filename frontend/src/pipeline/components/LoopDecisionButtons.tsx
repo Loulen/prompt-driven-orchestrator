@@ -1,11 +1,12 @@
 /**
  * What a person does of a bounded loop: give it laps, send the Run past it,
  * cancel the Run. One component for its banner, its frame on the canvas and its
- * panel, so the three read and behave the same.
+ * panel, so the three read and behave the same. Words alone, no icon: the three
+ * fit the frame of a loop of one column.
  */
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, ChevronDown, Plus, Square } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import CancelRunDialog from "../../run/components/CancelRunDialog";
 import { forceRoute } from "../../run/api/commands";
 import { progressOf } from "../../run/model/cancelRun";
@@ -47,7 +48,6 @@ export function AddLapsButton({ run, loop, primary }: Props & { primary?: boolea
     <>
       <Button
         size="sm"
-        icon={Plus}
         tone={primary ? "primary" : "default"}
         disabledReason={loop.closed ? CLOSED_LOOP : refused}
         onClick={() => setOpen(true)}
@@ -86,7 +86,7 @@ function ContinueButton({ run, loop }: Props) {
   if (loop.exits.length === 1) {
     const [exit] = loop.exits;
     return (
-      <Button {...button} icon={ArrowRight} title={`Continue to ${exit.name}`} onClick={() => follow(exit)}>
+      <Button {...button} className="loop-decision__continue" title={`Continue to ${exit.name}`} onClick={() => follow(exit)}>
         <span className="loop-decision__exit">Continue to {exit.name}</span>
       </Button>
     );
@@ -96,8 +96,8 @@ function ContinueButton({ run, loop }: Props) {
       label="Continue to"
       entries={loop.exits.map((exit) => ({ label: exit.name, onSelect: () => follow(exit) }))}
       trigger={({ open, toggle }) => (
-        <Button {...button} icon={ArrowRight} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
-          Continue to…
+        <Button {...button} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+          Continue to
           <ChevronDown size={12} strokeWidth={1.5} aria-hidden />
         </Button>
       )}
@@ -110,7 +110,7 @@ function CancelRunButton({ run }: { run: RunState }) {
   const refused = useWhyNotOnRun(run.run_id)("cancel_run");
   return (
     <>
-      <Button size="sm" tone="ghost" icon={Square} disabledReason={refused} onClick={() => setOpen(true)} data-testid="loop-cancel-run">
+      <Button size="sm" tone="ghost" disabledReason={refused} onClick={() => setOpen(true)} data-testid="loop-cancel-run">
         Cancel run
       </Button>
       {open && (

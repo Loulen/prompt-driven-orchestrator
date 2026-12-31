@@ -1764,6 +1764,7 @@
   .ei-laps__count { color: var(--text-2); }
   .ei-laps__count strong { color: var(--text-1); font-weight: var(--w-medium); }
   .loop-decision { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--g-2) var(--g-3); min-width: 0; }
+  .loop-decision .loop-decision__continue { flex: 0 1 auto; min-width: 0; }
   .loop-decision__exit { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* --------------------------- « Edit for this run » on a region (raise cap) */

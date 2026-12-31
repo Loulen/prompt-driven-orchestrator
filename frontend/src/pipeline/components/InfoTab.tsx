@@ -257,7 +257,8 @@ export function InfoTab({
         <BudgetReachedBanner run={run} regionId={budgetRegion} pipeline={pipeline} onShowRegion={onClose} />
       ) : run && outOfLaps ? (
         <LoopOutOfLapsBanner run={run} loop={outOfLaps} onShowSelection={onClose} />
-      ) : run?.awaiting_reason && (
+      ) : run?.awaiting_reason && isLiveRun(run.status) && (
+        // A Run cancelled while it waited keeps its reason, for Reopen: over, it waits for nobody.
         <div data-testid="run-awaiting-reason">
           {/* #588: only an incident carries a machine slug; a declared wait is
               the agent's question (or an awaiting child), not an interruption. */}

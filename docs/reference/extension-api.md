@@ -2049,9 +2049,10 @@ contract reads the fields it knew and ignores these.
   remote it came with. A remote fetched beside this one is asked about on its own.
 - **A Runner is given the written address.** The `clone` of a Run on a provided Runner, and that of
   its secondary repositories, has `url` = `address.written`: the settings of the daemon's machine do
-  not follow the Run, those of the Runner's machine apply there. `effective` still says what the
-  daemon's machine makes of it. The variables given for that `clone` also serve the pushes the
-  Runner makes to it.
+  not follow the Run, those of the Runner's machine apply there. `effective` still says where the
+  daemon's machine would send that clone: a read, so `pushInsteadOf` alone gives it none, even when
+  the push and the fetch of the same branch have one. The variables given for that `clone` also
+  serve the pushes the Runner makes to it.
 - **A refused fetch or push names the host git went to**: the written one once the variables undo
   the rewriting. A refused clone names the written one.
 

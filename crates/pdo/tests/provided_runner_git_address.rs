@@ -7,7 +7,8 @@
 //! - with the variables of the extension undoing the rewriting, every
 //!   operation of the daemon goes to the written address; without any, the
 //!   machine's settings apply;
-//! - a push that `pushInsteadOf` sends elsewhere than its `pushurl` says so.
+//! - a push that `pushInsteadOf` sends elsewhere than its `pushurl` says so;
+//! - the clone, which `pushInsteadOf` leaves alone, says nothing of it.
 //!
 //! The rewriting is written in the repository's own configuration, never in
 //! the machine's `~/.gitconfig`.
@@ -162,4 +163,33 @@ async fn a_push_sent_elsewhere_than_its_pushurl_says_where_it_goes() {
         let address = operation.address.as_ref();
         assert_eq!(address, Some(&GitAddress::new(&written)), "{asked:#?}");
     }
+}
+
+/// `pushInsteadOf` alone: the branch is pushed where the setting says, but a
+/// clone of the written address is a read, which it leaves alone.
+#[tokio::test]
+async fn a_clone_is_not_said_rewritten_by_a_setting_for_pushes() {
+    let f = fixture([script("a"), script("b")], |_| {}).await;
+    let repo = f.daemon.repo_root();
+    let written = bare(repo);
+    // The same repository by another path.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mirror = elsewhere.path().join("mirror");
+    std::os::unix::fs::symlink(repo, &mirror).unwrap();
+    let rule = format!("url.{}/.pushInsteadOf", mirror.display());
+    git(repo, &["config", &rule, &format!("{}/", repo.display())]);
+
+    let run_id = create_run(&f.daemon).await;
+    let run = ended(&f, &run_id).await;
+    assert_eq!(run["status"], "completed", "{run:#}");
+
+    let asked = f.control.launch.git_asks();
+    let clones = of_kind(&asked, GitOperationKind::Clone);
+    assert_eq!(clones.len(), 1, "{asked:#?}");
+    assert_eq!(clones[0].url, written);
+    let address = clones[0].address.as_ref();
+    assert_eq!(address, Some(&GitAddress::new(&written)), "{asked:#?}");
+    let there = GitAddress::new(&written).rewritten_to(bare(&mirror));
+    let pushed = asked.iter().any(|op| op.address.as_ref() == Some(&there));
+    assert!(pushed, "{asked:#?}");
 }

@@ -1,7 +1,8 @@
 //! Add a repository by its URL (CORE-97): PDO clones it in full into the
 //! clones folder, in the background, and the Projets it was asked for receive
 //! it once it is there. A URL already cloned reuses its clone; a clone of the
-//! same folder already running is joined, never started twice.
+//! same repository into the same folder already running is joined, never
+//! started twice; one of another repository into that folder refuses the ask.
 //!
 //! A clone for a Projet is judged in that Projet: creating a repository there
 //! and updating it. A folder of the caller's choosing reaches the disk: it
@@ -21,9 +22,9 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::clone_jobs::{CloneJob, CloneState, Join, Tracked};
+use super::clone_jobs::{CloneJob, CloneState, Join, Source, Tracked};
 use super::clone_run::{joined, Running};
-use crate::domain::clone::{expand_home, is_remote_url, repository_name, same_remote};
+use crate::domain::clone::{expand_home, is_at, is_remote_url, repository_name};
 use crate::domain::remote::shown_remote;
 
 use super::error::{WorkspaceError, WorkspaceResult};
@@ -137,9 +138,10 @@ impl Workspace {
     }
 
     /// Clone `request.url`, in the background: the answer is the clone as it
-    /// starts (or as it is when one into the same folder runs already). A
-    /// folder that already is a clone of the URL is reused at once; one that
-    /// holds anything else is refused, by name.
+    /// starts (or as it is when one of it into the same folder runs
+    /// already). A folder that already is a clone of the URL is reused at
+    /// once; one that holds, or is receiving, anything else is refused, by
+    /// name.
     pub async fn clone_repository(
         &self,
         actor: &Actor,
@@ -195,18 +197,23 @@ impl Workspace {
         };
         let path = dest.to_string_lossy().into_owned();
         let project_ids: Vec<String> = project_id.iter().cloned().collect();
-        let mut operation = GitOperation::new(actor.clone(), &url, GitOperationKind::Clone)
-            .at(self.git.address_of(&url));
+        let address = self.git.address_of(&url);
+        let mut operation =
+            GitOperation::new(actor.clone(), &url, GitOperationKind::Clone).at(address.clone());
         if let Some(id) = &project_id {
             operation = operation.in_project(id);
         }
         let credentials = self.host().git_credentials(&operation);
-        let fingerprint = credentials.fingerprint();
+        let source = Source {
+            address,
+            credentials: credentials.fingerprint(),
+        };
 
-        match self.clones.join(&path, actor, &project_ids, fingerprint) {
+        match self.clones.join(&path, actor, &project_ids, &source) {
             Join::Free => {}
             Join::Joined(job) => return Ok(job),
             Join::Busy(running) => return Err(busy(&running)),
+            Join::Other => return Err(receiving_another(&path)),
         }
         let mut job = CloneJob {
             id: uuid::Uuid::new_v4().to_string(),
@@ -242,13 +249,11 @@ impl Workspace {
 
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         // Asked at the same moment as another clone of this folder.
-        match self
-            .clones
-            .start(job.clone(), actor, fingerprint, cancel_tx)
-        {
+        match self.clones.start(job.clone(), actor, source, cancel_tx) {
             Join::Free => {}
             Join::Joined(running) => return Ok(running),
             Join::Busy(running) => return Err(busy(&running)),
+            Join::Other => return Err(receiving_another(&path)),
         }
         let run = Running {
             git: self.git.clone(),
@@ -295,9 +300,7 @@ impl Workspace {
         };
         let remotes = self.git.remotes(&repo).unwrap_or_default();
         let address = remotes.into_iter().next().and_then(|r| r.address);
-        address.is_some_and(|address| {
-            same_remote(&address.written, url) || same_remote(address.reached(), url)
-        })
+        address.is_some_and(|address| is_at(&address, url))
     }
 }
 
@@ -313,6 +316,14 @@ fn busy(running: &CloneJob) -> WorkspaceError {
     WorkspaceError::Invalid(format!(
         "{} is being cloned into {} for someone else: try again once that clone ends",
         running.url, running.path
+    ))
+}
+
+/// The refusal of a clone into a folder another repository is being cloned
+/// into. That one is not named: the asker may not follow its clone.
+fn receiving_another(path: &str) -> WorkspaceError {
+    WorkspaceError::Invalid(format!(
+        "another repository is being cloned into {path}: choose another folder"
     ))
 }
 
@@ -603,6 +614,39 @@ mod tests {
             .unwrap();
         assert_eq!(cancelled.id, first.id);
         assert_eq!(settled(&f, &first.id).await.state, CloneState::Cancelled);
+    }
+
+    /// Two repositories of one name share a folder: the second is refused,
+    /// never answered with the clone of the first, whose address is not told.
+    #[tokio::test]
+    async fn a_running_clone_of_another_repository_is_never_joined() {
+        let f = fixture();
+        f.projects.seed(Project::named("p", "Checkout"));
+        f.git.rewrite("https://h/", "ssh://git@mirror.test/");
+        f.git.hold_clones();
+        let op = Actor::LocalOperator;
+        let first = f
+            .workspace
+            .clone_repository(&op, request("https://h/other/duo.git"))
+            .await
+            .unwrap();
+        let asked = CloneRequest {
+            project_id: Some("p".into()),
+            ..request("https://h/acme/duo.git")
+        };
+        let err = f.workspace.clone_repository(&op, asked).await.unwrap_err();
+        let WorkspaceError::Invalid(said) = &err else {
+            panic!("{err:?}");
+        };
+        assert!(said.contains("another repository"), "{said}");
+        assert!(said.contains("/clones/duo"), "{said}");
+        assert!(!said.contains("other/duo"), "{said}");
+        let running = f.workspace.clone_job(&op, &first.id).unwrap();
+        assert!(running.project_ids.is_empty(), "{running:?}");
+        // The same one, by the address the machine makes of it, joins.
+        let same = request("ssh://git@mirror.test/other/duo");
+        let same = f.workspace.clone_repository(&op, same).await.unwrap();
+        assert_eq!(same.id, first.id);
     }
 
     #[tokio::test]

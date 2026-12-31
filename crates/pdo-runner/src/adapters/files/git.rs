@@ -45,6 +45,9 @@ pub struct BranchAddress {
     pub push: GitAddress,
     /// The address, and where a fetch from [`Self::url`] goes.
     pub fetch: GitAddress,
+    /// The address, and where a clone of it as written goes: a read, which no
+    /// setting for pushes changes.
+    pub clone: GitAddress,
 }
 
 impl BranchAddress {
@@ -78,7 +81,26 @@ pub fn push_address(repo: &Path) -> Option<BranchAddress> {
         ),
         None => (origin.clone(), origin),
     };
-    Some(BranchAddress { url, push, fetch })
+    let clone = if url == push.written {
+        fetch.clone()
+    } else {
+        clone_address(repo, &push.written)
+    };
+    Some(BranchAddress {
+        url,
+        push,
+        fetch,
+        clone,
+    })
+}
+
+/// `written`, and where a clone of it goes with the settings `repo` is under.
+fn clone_address(repo: &Path, written: &str) -> GitAddress {
+    let address = GitAddress::new(written);
+    match reached_by_url(repo, written, &BTreeMap::new()) {
+        Some(reached) => address.rewritten_to(reached.fetch),
+        None => address,
+    }
 }
 
 /// Where a secondary repository is cloned from on the other end: its
@@ -90,10 +112,10 @@ pub fn secondary_address(repo: &Path, sha: &str) -> GitAddress {
             .map(|out| out.lines().any(|l| l.trim().starts_with("origin/")))
             .unwrap_or(false);
         if on_origin {
-            return address.fetch;
+            return address.clone;
         }
     }
-    GitAddress::new(repo.to_string_lossy())
+    clone_address(repo, &repo.to_string_lossy())
 }
 
 /// Push `branch` of `worktree` to `url`.
@@ -198,6 +220,31 @@ mod tests {
         assert_eq!(address.url, "git@forge.test:app.git");
         assert_eq!(address.fetch, rewritten("git@forge.test:app.git"));
         assert_eq!(address.push, address.fetch);
+    }
+
+    /// A clone is a read of the written address: a machine that only rewrites
+    /// pushes leaves it alone, one that rewrites reads sends it there.
+    #[test]
+    fn a_clone_says_where_a_read_of_the_written_address_goes() {
+        let pushes = ("url.git@forge.test:.pushInsteadOf", "https://forge.test/");
+        let reads = ("url.https://mirror.test/.insteadOf", "https://forge.test/");
+        let there = rewritten("https://mirror.test/app.git");
+        for (settings, clone) in [
+            (vec![pushes], GitAddress::new(WRITTEN)),
+            (vec![reads], there.clone()),
+            (vec![pushes, reads], there),
+        ] {
+            let tmp = repo(&settings);
+            assert_eq!(push_address(tmp.path()).unwrap().clone, clone);
+            // A secondary repository, whose commit is on its origin.
+            let dir = tmp.path();
+            let id = ["-c", "user.name=a", "-c", "user.email=a@b"];
+            let commit = [&id[..], &["commit", "--allow-empty", "-qm", "x"]].concat();
+            git(dir, &commit, &[]).unwrap();
+            let sha = git(dir, &["rev-parse", "HEAD"], &[]).unwrap();
+            git(dir, &["update-ref", "refs/remotes/origin/main", &sha], &[]).unwrap();
+            assert_eq!(secondary_address(dir, &sha), clone);
+        }
     }
 
     /// git spares a remote's own `pushurl` its `pushInsteadOf`, but not a URL

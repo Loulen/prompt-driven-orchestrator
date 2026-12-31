@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use ts_rs::TS;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use super::remote::{remote_host, shown_remote};
 
@@ -111,6 +111,12 @@ pub fn same_remote(a: &str, b: &str) -> bool {
         format!("{}{path}", head.to_ascii_lowercase())
     }
     key(a) == key(b)
+}
+
+/// Whether `url` names the repository at `address`: as it is written, or as
+/// this machine's git settings rewrite it.
+pub fn is_at(address: &GitAddress, url: &str) -> bool {
+    same_remote(&address.written, url) || same_remote(address.reached(), url)
 }
 
 /// Why a full clone did not produce a repository.

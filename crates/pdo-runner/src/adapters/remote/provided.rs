@@ -224,8 +224,8 @@ impl ProvidedRunner for RemoteRunner {
         // The mirror was reset to the last pushed commit: the Runner starts
         // from it too, even from a clone it kept.
         let head = self.wiring.local.rev_parse(&worktree, "HEAD");
-        let url = &address.fetch.written;
-        let clone = self.clone_credentials(run_id, &address.fetch);
+        let url = &address.clone.written;
+        let clone = self.clone_credentials(run_id, &address.clone);
         let value = self
             .request(
                 RunnerRequest::PrepareRun(PrepareRun {

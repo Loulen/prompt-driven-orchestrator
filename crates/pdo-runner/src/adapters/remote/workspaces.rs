@@ -51,8 +51,8 @@ impl Workspaces for RemoteRunner {
                 run.address = Some(address.clone());
             }
             // Cloned as written: this machine's settings are not the Runner's.
-            let url = &address.fetch.written;
-            let clone = self.clone_credentials(&run_id, &address.fetch);
+            let url = &address.clone.written;
+            let clone = self.clone_credentials(&run_id, &address.clone);
             let value = self
                 .request(
                     RunnerRequest::PrepareRun(PrepareRun {

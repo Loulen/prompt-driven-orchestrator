@@ -203,7 +203,7 @@ async fn a_failed_or_refused_clone_leaves_nothing_and_says_why() {
         body["error"]
             .as_str()
             .unwrap()
-            .contains("already exists and is not a clone of"),
+            .contains("already exists and was not cloned from"),
         "{body}"
     );
 

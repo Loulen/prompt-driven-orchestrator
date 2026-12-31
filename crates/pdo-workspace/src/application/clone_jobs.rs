@@ -8,7 +8,7 @@ use pdo_kernel::Actor;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::domain::clone::{is_at, CloneProgress};
+use crate::domain::clone::{same_repository, CloneProgress};
 
 /// How many finished clones the list keeps, newest first, for the pages that
 /// were closed while they ran.
@@ -73,7 +73,8 @@ pub(super) enum Join {
     /// A clone runs into that folder with other credentials: joining it would
     /// add what they reach to Projets of an Actor who may not reach it.
     Busy(CloneJob),
-    /// Another repository is being cloned into that folder.
+    /// A clone runs into that folder from an address not known to be the same
+    /// repository's.
     Other,
 }
 
@@ -241,7 +242,7 @@ fn joined(
     let Some(running) = &entry.source else {
         return Join::Other;
     };
-    if !is_at(&running.address, &source.address.written) {
+    if !same_repository(&running.address, &source.address) {
         return Join::Other;
     }
     if running.credentials != source.credentials {

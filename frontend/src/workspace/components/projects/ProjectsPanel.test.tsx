@@ -351,7 +351,7 @@ describe("ProjectsPanel", () => {
   });
 
   it("refuses a start the daemon refuses, naming why", async () => {
-    api.startClone.mockRejectedValue(new Error("/home/me/pdo/repos/analytics already exists and is not a clone of https://github.com/acme/analytics.git"));
+    api.startClone.mockRejectedValue(new Error("/home/me/pdo/repos/analytics already exists and was not cloned from https://github.com/acme/analytics.git"));
     renderPanel({ entry: { projectId: "p1" } });
     await addRepository("Clone from a URL…");
     expect(screen.getByTestId("project-clone-start")).toBeDisabled();
@@ -359,7 +359,7 @@ describe("ProjectsPanel", () => {
       target: { value: "https://github.com/acme/analytics.git" },
     });
     fireEvent.click(screen.getByTestId("project-clone-start"));
-    expect(await screen.findByTestId("project-clone-error")).toHaveTextContent("already exists and is not a clone of");
+    expect(await screen.findByTestId("project-clone-error")).toHaveTextContent("already exists and was not cloned from");
   });
 
   it("shows the daemon's refusal of a folder that holds something", async () => {

@@ -7,9 +7,10 @@ import FsExplorerModal from "./FsExplorerModal";
 /**
  * « Add a local folder… » (CORE-522): a repository no list offers (a blank
  * instance has no recent one), picked in the folder explorer, then validated
- * as a git repository. `onAdd` gets a valid one (then `onError(null)` clears
- * an earlier refusal); `onError` says why another was not, or why `onAdd`
- * failed. The caller gives its texts.
+ * as a git repository. `onAdd` gets a valid one; `onError` says why another was
+ * not, or why `onAdd` failed. `onError(null)` clears an earlier refusal as soon
+ * as a folder is picked, so that the same one refused again is a new message
+ * (CORE-736). The caller gives its texts.
  */
 export default function AddLocalFolderButton({
   label,
@@ -38,11 +39,11 @@ export default function AddLocalFolderButton({
 }) {
   const [exploring, setExploring] = useState(false);
   async function add(path: string) {
+    onError(null);
     try {
       const check = await validateRepo(path);
       if (!check.valid) throw new Error(check.error ?? `${path} is not a git repository`);
       await onAdd(path);
-      onError(null);
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     }

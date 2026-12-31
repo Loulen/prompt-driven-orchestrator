@@ -113,6 +113,13 @@ describe("the Nœud d'atterrissage", () => {
     await act(() => result.current.handleSelectRun("run-1"));
     rerender({ selectedRun: outOfLaps() });
     expect(selected()).toEqual({ kind: "none", id: null });
+
+    // Back on it, on the node the app had chosen while the loop still ran.
+    act(() => useEditStore.getState().setSelection({ kind: "node", id: "docs" }));
+    act(() => useLandedNode.getState().land("run-1", "docs"));
+    vi.mocked(useEditStore.getState().openRunPipeline).mockResolvedValue(undefined);
+    await act(() => result.current.handleSelectRun("run-1"));
+    expect(selected()).toEqual({ kind: "none", id: null });
   });
 
   it("waits for the Run's state to arrive, and never replaces a node the user selected meanwhile", async () => {

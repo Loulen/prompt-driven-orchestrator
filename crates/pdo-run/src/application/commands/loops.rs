@@ -208,9 +208,9 @@ pub(super) async fn region(
 }
 
 /// The laps `region` may run now, which a `bump_region` adds to: its cap, or the lap
-/// it is at when the cap was lowered under it. The total goes on the log, so it holds for a number and a `$var` alike, and for every lap to
-/// come. A bump older than that total raised a `$var` cap only: it is counted here,
-/// until one records it.
+/// it is at when the cap was lowered under it. The total goes on the log, so it holds
+/// for a number and a `$var` alike, and for every lap to come. A bump older than that
+/// total raised a `$var` cap only: it is counted here, until one records it.
 fn cap_in_force(
     pipeline: &pipeline::PipelineDef,
     run_state: &state::RunState,

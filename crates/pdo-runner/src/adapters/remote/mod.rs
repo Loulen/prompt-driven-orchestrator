@@ -27,6 +27,7 @@ mod purge;
 mod resume_point;
 mod runs;
 mod secrets;
+mod session_run;
 mod seeded_skills;
 mod sent_files;
 mod terminal;

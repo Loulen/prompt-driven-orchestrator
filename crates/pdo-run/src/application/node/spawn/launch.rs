@@ -127,6 +127,7 @@ pub(super) async fn launch(
         interactive: node.interactive && !is_script,
         session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
         iterations: plan.iterations,
+        hosted: None,
     };
     let launched = deps.runner.launch_node(&command);
     // The `NodeLaunched` reply is applied as it arrives: acknowledged. A

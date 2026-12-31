@@ -139,8 +139,14 @@ pub struct AssignmentRequest {
     /// nothing and makes it an empty folder. A Runner carries it once its pdo
     /// is recent enough ([`Self::unfit`]).
     pub without_repository: bool,
+    /// Whether the Run is that of a session an extension opened (contract
+    /// 1.13): one interactive agent, which holds its place until the session
+    /// is terminated. A Runner carries it once its pdo is recent enough
+    /// ([`Self::unfit`]).
+    pub session: bool,
     /// The Runners the core knows cannot carry this Run, each with why
-    /// (contract 1.11): too old for a Run without a repository. Name another
+    /// (contract 1.11): too old for a Run without a repository, or for that of
+    /// a session. Name another
     /// one, or answer [`Assignment::Wait`] or [`Assignment::Refused`]. A Runner
     /// named before the core knew it is forgotten
     /// ([`RunnerProvider::forget`]) and the Run asked again at once, with that
@@ -165,6 +171,7 @@ impl AssignmentRequest {
             harness_nodes: BTreeMap::new(),
             node_models: Vec::new(),
             without_repository: false,
+            session: false,
             unfit: Vec::new(),
         }
     }
@@ -205,6 +212,12 @@ impl AssignmentRequest {
     /// Whether the Run has no repository ([`Self::without_repository`]).
     pub fn without_repository(mut self, without: bool) -> Self {
         self.without_repository = without;
+        self
+    }
+
+    /// Whether the Run is that of a session ([`Self::session`]).
+    pub fn of_session(mut self, session: bool) -> Self {
+        self.session = session;
         self
     }
 

@@ -44,6 +44,9 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn can_host(&self, request: &AssignmentRequest, root: &Path) -> Result<(), CannotHost> {
+        if request.session {
+            self.hosts_sessions()?;
+        }
         if request.without_repository {
             return self.hosts_without_repository(&request.run_id, root);
         }

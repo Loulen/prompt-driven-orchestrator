@@ -3,7 +3,8 @@
 //! Runner, a Runner that drains takes nothing, one that cannot host the Run
 //! is not kept).
 //!
-//! A Runner too old for a Run without a repository is not kept either: the
+//! A Runner too old for a Run without a repository, or for that of a session,
+//! is not kept either: the
 //! provider is asked again, told that Runner cannot carry the Run and why
 //! ([`AssignmentRequest::unfit`]), and told it at once the next times, until
 //! that Runner answers with a newer pdo.
@@ -20,7 +21,7 @@ use super::{Affectation, CannotHost, Placed, RunnerRegistry};
 use crate::application::relay::RunOwner;
 
 /// What the registry keeps of the Runners too old for a Run without a
-/// repository.
+/// repository, or for that of a session.
 #[derive(Default)]
 pub(super) struct Unfit {
     /// Each one, and why, as it was last found.
@@ -42,11 +43,12 @@ impl RunnerRegistry {
     /// one. A sandboxed Run, a Run a provided Runner cannot host, a provider
     /// that panics: the embedded Runner, with a warning, unless it takes no
     /// Run. A Run that waits or is refused is remembered nowhere. Blocking: a
-    /// Run without a repository may open the link of the Runner named.
+    /// Run without a repository, or of a session, may open the link of the
+    /// Runner named.
     pub fn assign(&self, request: &AssignmentRequest, root: &Path) -> Placed {
         self.unfit_waits().remove(&request.run_id);
         let mut request = request.clone();
-        if request.without_repository {
+        if request.without_repository || request.session {
             request.unfit = self.still_unfit(&request, root);
         }
         loop {
@@ -135,8 +137,7 @@ impl RunnerRegistry {
         }))
     }
 
-    /// The Runners known too old for the Run without a repository of
-    /// `request`, each asked again: one updated since is no longer named.
+    /// The Runners known too old for a Run such as that of `request`, each asked again: one updated since is no longer named.
     fn still_unfit(&self, request: &AssignmentRequest, root: &Path) -> Vec<UnfitRunner> {
         let known: Vec<RunnerId> = self.unfit_runners().keys().cloned().collect();
         let mut unfit = Vec::new();

@@ -36,6 +36,11 @@ impl RemoteRunner {
         let mut out = command.clone();
         out.repo = p.to_runner(&command.repo);
         out.working_dir = p.to_runner(&command.working_dir);
+        if let Some(hosted) = &mut out.hosted {
+            self.check_session_run()?;
+            hosted.files_in = p.to_runner(&hosted.files_in);
+            hosted.live_dir = p.to_runner(&hosted.live_dir);
+        }
         let mark = |text: &str| self.text_to_runner(&p, text);
         let mark_env = |env: &[(String, String)]| -> Vec<(String, String)> {
             env.iter().map(|(k, v)| (k.clone(), mark(v))).collect()

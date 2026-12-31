@@ -22,7 +22,7 @@ mod workspace;
 
 pub use attempt::{AttemptKey, Iterations};
 pub use clone_state::{CloneCommit, CloneState};
-pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
+pub use command::{HostedLaunch, NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
 pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
     SessionGauge,
@@ -105,7 +105,13 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   Run ended.
 /// - 12: a Run without a repository: a [`PrepareRun`] without `clone_url`,
 ///   answered with the Run's own folder.
-pub const PROTOCOL_REVISION: u32 = 12;
+/// - 13: the Run of a session an extension opened: a [`NodeCommand`] with
+///   [`NodeCommand::hosted`].
+pub const PROTOCOL_REVISION: u32 = 13;
+
+/// The revision from which a Runner launches the agent of a session
+/// ([`NodeCommand::hosted`]): an older one would launch it as a node's.
+pub const SESSION_RUN_REVISION: u32 = 13;
 
 /// The revision from which a Runner prepares a Run without a repository
 /// ([`PrepareRun::clone_url`]): an older one is never given such a Run.

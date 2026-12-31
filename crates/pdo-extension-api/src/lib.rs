@@ -270,5 +270,8 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `embedded_takes_runs`; the button of a wait's reason only added `WaitReason::link_label`;
 /// a Run without a repository on a provided Runner only added
 /// `AssignmentRequest::without_repository`, `AssignmentRequest::unfit` and
-/// `UnfitRunner`).
+/// `UnfitRunner`; the sessions executed by a Run only added
+/// `HostedFolder::RepositoryCopy`, `HostedFolder::Empty`,
+/// `Host::hosted_path_refused`, `HostedSession::waiting`, `question_hooks` and
+/// `run_id`, and `AssignmentRequest::session`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

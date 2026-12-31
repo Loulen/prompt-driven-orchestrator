@@ -611,12 +611,19 @@ describe("ProjectEditModal — a refusal is brought into view (CORE-736)", () =>
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it("scrolls to the message of a refused local folder", async () => {
-    validateRepo.mockResolvedValueOnce({ valid: false, error: "/home/me/code/picked is not a git repository" });
+  it("scrolls to the message of a refused local folder, and again when the same one is refused alike", async () => {
+    validateRepo.mockResolvedValue({ valid: false, error: "/home/me/code/picked is not a git repository" });
     await openProject();
-    fireEvent.click(screen.getByTestId("project-add-local-folder"));
-    fireEvent.click(screen.getByTestId("explorer-pick"));
+    const pick = () => {
+      fireEvent.click(screen.getByTestId("project-add-local-folder"));
+      fireEvent.click(screen.getByTestId("explorer-pick"));
+    };
+    pick();
     await waitFor(() => expect(scrolled()).toEqual(["project-edit-error"]));
+
+    pick();
+    await waitFor(() => expect(scrolled()).toEqual(["project-edit-error", "project-edit-error"]));
+    expect(screen.getByTestId("project-edit-error")).toHaveTextContent("/home/me/code/picked is not a git repository");
   });
 });
 

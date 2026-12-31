@@ -26,6 +26,8 @@ export interface Toast {
   /** The full text, in its tooltip, when `message` is its summary. */
   detail?: string;
   action?: ToastAction;
+  /** Stays until acted on or dismissed. */
+  sticky?: boolean;
 }
 
 interface ToastsState {
@@ -59,7 +61,7 @@ export const useToasts = create<ToastsState>((set) => ({
   },
   hold: stopTimer,
   release: (id) => {
-    if (useToasts.getState().toasts.some((t) => t.id === id)) startTimer(id);
+    if (useToasts.getState().toasts.some((t) => t.id === id && !t.sticky)) startTimer(id);
   },
 }));
 
@@ -69,10 +71,11 @@ export function toast(message: string, kind: ToastKind = "info"): void {
 }
 
 /** Show a toast with a title and an action, for a few seconds. */
-export function showToast(toast: Omit<Toast, "id">): void {
+export function showToast(toast: Omit<Toast, "id">): number {
   const id = nextId++;
   useToasts.setState((s) => ({ toasts: [...s.toasts, { ...toast, id }] }));
-  startTimer(id);
+  if (!toast.sticky) startTimer(id);
+  return id;
 }
 
 /** Drop every toast (tests). */

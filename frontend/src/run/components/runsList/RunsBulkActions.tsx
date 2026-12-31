@@ -1,11 +1,14 @@
 import { useMemo } from "react";
-import { Pause, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, LoaderCircle, Pause, RotateCcw, Trash2 } from "lucide-react";
 import { useExtensionBulkActions } from "../../../shared/extensions/useActions";
 import { cleanupRun, pauseRun, retryAll } from "../../api/commands";
 import BulkActionBar from "../../../pipeline/components/BulkActionBar";
 import BulkActionModal from "../../../pipeline/components/BulkActionModal";
 import { cleanupTitle } from "./runsListTables";
 import { archiveRefusal } from "./archiveRefusal";
+import { useCountShown, useProposal } from "../../../proto771/mode";
+import { archive, useArchive, useBatch } from "../../../proto771/archive";
+import { fake, useFake } from "../../../proto771/fakeDaemon";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 
 /** The Runs tab's bulk-action bar and the confirm / progress modal it opens.
@@ -18,6 +21,63 @@ export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
   } = pane;
   const extra = useMemo(() => ({ selection: { kind: "run" as const, ids: runSelIds } }), [runSelIds]);
   const extensionActions = useExtensionBulkActions("runs/bulk", extra);
+  const proposal = useProposal();
+  const withCount = useCountShown();
+  const batch = useBatch("selection");
+  const review = useArchive((s) => s.review);
+  const { archiveSet, archiveSelection } = pane;
+  const left = [
+    ...(archiveSet.live > 0 ? [`${archiveSet.live} live run${archiveSet.live === 1 ? "" : "s"}`] : []),
+    ...(archiveSet.liveParents > 0 ? [`${archiveSet.liveParents} with a running child`] : []),
+  ].join(" and ");
+  const archiveAction = batch
+    ? {
+        key: "archive", label: `Archiving ${batch.done} of ${batch.total} runs`, icon: <LoaderCircle size={14} strokeWidth={1.5} className="d-spin" aria-hidden />,
+        text: `${batch.done}/${batch.total}`, onClick: () => {},
+      }
+    : {
+        key: "archive", label: archiveSet.total === 0 ? "Archive" : `Archive ${archiveSet.total} run${archiveSet.total === 1 ? "" : "s"}`, kbd: "Del",
+        icon: <Archive size={14} strokeWidth={1.5} aria-hidden />, text: withCount && archiveSet.total > 0 ? String(archiveSet.total) : undefined,
+        description: [archiveSet.children > 0 ? `Includes ${archiveSet.children} child run${archiveSet.children === 1 ? "" : "s"}` : "", left ? `Leaves ${left}` : ""].filter(Boolean).join(". ") || undefined,
+        disabled: archiveSet.total === 0,
+        disabledReason: archiveSet.total === 0 ? (bulkRefused.cleanup ?? (left ? `Nothing to archive: ${left}` : "Already archived")) : undefined,
+        onClick: archiveSelection,
+      };
+  if (proposal) {
+    return (
+      <>
+        {(runSelIds.length > 0 || batch) && (
+          <BulkActionBar
+            count={runSelIds.length}
+            live={archiveSet.live > 0 ? { count: archiveSet.live, note: `${archiveSet.live} live` } : null}
+            actions={[
+              archiveAction,
+              ...(runSelIds.length === 0 ? [] : [
+                { key: "retry", label: "Retry", icon: <RotateCcw size={14} strokeWidth={1.5} aria-hidden />, disabled: retryItems.length === 0, onClick: () => setRunBulkKind("retry") },
+                { key: "pause", label: "Pause", icon: <Pause size={14} strokeWidth={1.5} aria-hidden />, disabled: pauseItems.length === 0, onClick: () => setRunBulkKind("pause") },
+              ]),
+            ]}
+            onClear={() => clearSel("runs")}
+          />
+        )}
+        {review && (
+          <BulkActionModal
+            title={review.length === 1 ? "Archive this run and lose its work?" : `Archive ${review.length} runs and lose their work?`}
+            description="" confirmLabel="" runningLabel="Archiving" items={[]} run={() => Promise.resolve()}
+            refusedOutcome={review}
+            onOverride={() => {
+              const roots = review.map((r) => ({ run_id: r.id, name: r.label }));
+              useArchive.setState({ review: null });
+              void archive(useFake.getState().runs, roots, `forced:${roots[0].run_id}`, true);
+            }}
+            refusal={archiveRefusal((id) => runById.get(id)?.name, () => Promise.resolve())}
+            onClose={() => useArchive.setState({ review: null })}
+            onSettled={() => {}}
+          />
+        )}
+      </>
+    );
+  }
   return (
     <>
       {/* #577 — the floating bulk bar of the Runs tab. */}
@@ -77,7 +137,7 @@ export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
           }
           confirmLabel="Cleanup"
           items={cleanupItems}
-          run={(id) => cleanupRun(id)}
+          run={(id) => ((fake.hint = cleanupItems.length), cleanupRun(id))}
           refusal={archiveRefusal(
             (id) => runById.get(id)?.name,
             (id) => cleanupRun(id, { force: true }),

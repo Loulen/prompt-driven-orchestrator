@@ -1,4 +1,4 @@
-import { AlertTriangle, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Archive, LoaderCircle, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
 import type { ArchiveIncomplete } from "../../../shared/generated/ArchiveIncomplete";
 import { Tooltip } from "../../../shared/ui/kit";
 import { RowAction } from "../../../shared/ui/leftList/HoverBar";
@@ -13,7 +13,13 @@ export interface RowRefusals {
   forget?: string;
 }
 
+import { useProposal } from "../../../proto771/mode";
+const Spinner = ((p: object) => <LoaderCircle {...p} className="d-spin" />) as unknown as typeof Archive;
+
 interface Props {
+  archiving?: boolean;
+  whyNotArchive?: string;
+  onArchive?: () => void;
   runId: string;
   /** An archived Run whose archive is incomplete (CORE-586). */
   incomplete?: ArchiveIncomplete;
@@ -35,13 +41,22 @@ interface Props {
  */
 export default function RunRowAction({
   runId, incomplete, canPause, canResume, canRetryAll, canForget, refused, onPause, onResume, onRetryAll, onForget,
+  archiving, whyNotArchive, onArchive,
 }: Props) {
+  const proposal = useProposal();
   const retrying = useRetryingTeardown(runId);
   if (canPause) {
     return <RowAction icon={Pause} label="Pause" testId="pause-run-button" disabledReason={refused.pause} onClick={onPause} />;
   }
   if (canResume) {
     return <RowAction icon={Play} label="Resume" testId="resume-run-button" disabledReason={refused.resume} onClick={onResume} />;
+  }
+  if (canRetryAll && proposal) {
+    return archiving ? (
+      <RowAction icon={Spinner} label="Archiving…" testId="archive-run-button" disabledReason="It leaves the list once done" onClick={() => {}} />
+    ) : (
+      <RowAction icon={Archive} label="Archive" testId="archive-run-button" disabledReason={whyNotArchive} onClick={() => onArchive?.()} />
+    );
   }
   if (canRetryAll) {
     return (

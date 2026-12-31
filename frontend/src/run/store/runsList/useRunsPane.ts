@@ -1,3 +1,4 @@
+import { archive, selectionSet } from "../../../proto771/archive";
 import { useCallback, useMemo, useState } from "react";
 import { isLiveRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
@@ -165,8 +166,13 @@ export function useRunsPane({
   const openProjectSettings = (group?: Parameters<typeof projectsEntryOf>[0]) =>
     onOpenProjectSettings?.(group && projectsEntryOf(group));
 
+  const archiveSet = selectionSet(runs, selectedRuns.filter((r) => !whyNotOnRow(r.run_id, "cleanup_run")));
+  const archiveSelection = () => void archive(runs, archiveSet.roots, "selection");
+
   return {
     ...actions,
+    archiveSet,
+    archiveSelection,
     ...view,
     openProjectSettings,
     canOpenProjectSettings: onOpenProjectSettings !== undefined,

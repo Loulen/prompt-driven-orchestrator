@@ -16,6 +16,12 @@ export interface BulkAction {
    */
   disabledReason?: string;
   onClick: () => void;
+  /** Its shortcut, in its tooltip. */
+  kbd?: string;
+  /** One line under its name: what it leaves alone. */
+  description?: string;
+  /** What it takes, beside its icon; « 2/6 » while it runs. */
+  text?: string;
 }
 
 interface Props {
@@ -45,7 +51,7 @@ export default function BulkActionBar({ count, live, actions, onClear, placement
       className="lp-bulk"
       style={placement === "viewport" ? { position: "fixed", bottom: "var(--g-7)" } : undefined}
     >
-      <span className="lp-bulk__count" data-testid="bulk-count">
+      {count > 0 && <span className="lp-bulk__count" data-testid="bulk-count">
         <span className="lp-num">{count}</span> <span className="d-sr">selected</span>
         {live && live.count > 0 && (
           <Tooltip label={live.note}>
@@ -55,8 +61,8 @@ export default function BulkActionBar({ count, live, actions, onClear, placement
             </span>
           </Tooltip>
         )}
-      </span>
-      {actions.length > 0 && <span className="lp-bulk__sep" aria-hidden="true" />}
+      </span>}
+      {count > 0 && actions.length > 0 && <span className="lp-bulk__sep" aria-hidden="true" />}
       <span className="lp-bulk__acts">
         {actions.map((a) => (
           labelled ? (
@@ -74,7 +80,7 @@ export default function BulkActionBar({ count, live, actions, onClear, placement
               </button>
             </Tooltip>
           ) : (
-            <Tooltip key={a.key} label={a.label} description={a.disabledReason}>
+            <Tooltip key={a.key} label={a.label} kbd={a.kbd} description={a.disabledReason ?? a.description}>
               <button
                 type="button"
                 disabled={a.disabled && !a.disabledReason}
@@ -82,20 +88,21 @@ export default function BulkActionBar({ count, live, actions, onClear, placement
                 onClick={a.disabledReason ? undefined : a.onClick}
                 aria-label={a.label}
                 data-testid={`bulk-action-${a.key}`}
-                className={`d-icon${a.destructive ? " d-icon--danger" : ""}`}
+                className={`${a.text ? "d-btn d-btn--ghost d-btn--sm lp-count-btn" : "d-icon"}${a.destructive ? " d-icon--danger" : ""}`}
               >
                 {a.icon}
+                {a.text && <span className="lp-num">{a.text}</span>}
               </button>
             </Tooltip>
           )
         ))}
       </span>
-      <span className="lp-bulk__sep" aria-hidden="true" />
-      <Tooltip label="Clear selection">
+      {count > 0 && <span className="lp-bulk__sep" aria-hidden="true" />}
+      {count > 0 && <Tooltip label="Clear selection">
         <button type="button" onClick={onClear} aria-label="Clear selection" data-testid="bulk-clear" className="d-icon">
           <X size={14} strokeWidth={1.5} aria-hidden />
         </button>
-      </Tooltip>
+      </Tooltip>}
     </div>
   );
 }

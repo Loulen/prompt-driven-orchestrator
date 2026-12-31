@@ -1,3 +1,4 @@
+import { isProposal } from "../../../proto771/mode";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import {
@@ -60,6 +61,8 @@ export function useRunTreeView(
       return project !== undefined && matchesAttributes(project.attributes, projectFilter);
     });
   }, [fullTree, projects, projectFilter]);
+  const matchRun = (r: RunListEntry) =>
+    runMatchesFilter(r, runFilter, projectOfRun, new Date()) && matchesAttributes(r.attributes, attributeFilter) && runMatchesSearch(r, search);
   const activeTree = useMemo(() => {
     // The Date axis places its presets from now: re-read at each change of
     // the Runs, which a live list sees often.
@@ -86,10 +89,13 @@ export function useRunTreeView(
   // mid-session while selected, or selecting a different archived run). React's
   // reset-on-prop pattern fires the reveal once per transition, so a later
   // chevron collapse sticks. Force-open only; never force-close.
+  const [prevRunForArchive, setPrevRunForArchive] = useState(selectedRunId);
+  if (prevRunForArchive !== selectedRunId) setPrevRunForArchive(selectedRunId);
   const [prevSelectedArchivedId, setPrevSelectedArchivedId] = useState(selectedArchivedId);
   if (prevSelectedArchivedId !== selectedArchivedId) {
     setPrevSelectedArchivedId(selectedArchivedId);
-    if (selectedArchivedId !== null) {
+    // PROTO point 8: the Run on screen archived, the selection unchanged: nothing moves.
+    if (selectedArchivedId !== null && !(isProposal() && prevRunForArchive === selectedRunId)) {
       setArchivedOpen(true);
       // A Run selected in it keeps it open past the search.
       setOpenedBySearch(false);
@@ -219,6 +225,7 @@ export function useRunTreeView(
 
   return {
     ...filters,
+    matchRun,
     projectOfRun,
     activeTree,
     archivedTree,

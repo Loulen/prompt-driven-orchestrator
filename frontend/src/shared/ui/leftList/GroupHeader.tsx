@@ -27,6 +27,8 @@ interface Props {
   testPrefix: string;
   /** `data-testid` of the label, when it predates the prefix. */
   labelTestId?: string;
+  /** Before the pencil. */
+  action?: import("react").ReactNode;
 }
 
 /**
@@ -49,6 +51,7 @@ export default function GroupHeader({
   editLabel = "Edit project",
   testPrefix,
   labelTestId,
+  action,
 }: Props) {
   const folds = onToggle !== undefined;
   const toggle = () => onToggle?.();
@@ -97,6 +100,7 @@ export default function GroupHeader({
         </Tooltip>
       )}
       <span className="lp-group__push" />
+      {action}
       {onEdit && (
         <Tooltip label={editLabel}>
           <button

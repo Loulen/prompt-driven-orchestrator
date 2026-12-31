@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Copy, Pause, Pencil, Play, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
+import { useProposal } from "../../../proto771/mode";
+import { Archive, Copy, Pause, Pencil, Play, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
 import { isLiveRun, isTerminalRun } from "../../model/runStatus";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { ExtensionMenuGroups } from "../../../shared/extensions/ExtensionActions";
@@ -49,7 +50,11 @@ export default function RunRowMenu({
   canCleanup,
   canForget,
   refused,
+  whyNotArchive,
+  onArchive,
 }: {
+  whyNotArchive?: string;
+  onArchive?: () => void;
   run: RunListEntry;
   pane: RunRowMenuPane;
   isRenaming: boolean;
@@ -64,6 +69,8 @@ export default function RunRowMenu({
 }) {
   const { startRename, handlePause, handleResume, setConfirmRetryAll, setConfirmCleanup, setConfirmForget, runShell } =
     pane;
+  const proposal = useProposal();
+  const oneClick = proposal && !isLiveRun(run.status);
   const isArchived = run.status === "archived";
   const label = run.name || run.run_id;
   const extra = useMemo(() => ({ entity: runEntity(run) }), [run]);
@@ -72,7 +79,7 @@ export default function RunRowMenu({
     canPause && refused.pause,
     canResume && refused.resume,
     canRetryAll && refused.retryAll,
-    canCleanup && refused.cleanup,
+    canCleanup && (oneClick ? whyNotArchive : refused.cleanup),
     canForget && refused.forget,
   );
   return (
@@ -111,7 +118,12 @@ export default function RunRowMenu({
       </RowMenuItem>
       <ExtensionMenuGroups location="run/item/menu" extra={extra} itemClassName={ROW_MENU_EXTENSION_ITEM} />
       {(canCleanup || canForget) && <DropdownMenuSeparator />}
-      {canCleanup && (
+      {canCleanup && oneClick && (
+        <RowMenuItem data-testid="run-menu-archive" disabledReason={whyNotArchive} onClick={() => onArchive?.()}>
+          <Archive /> Archive
+        </RowMenuItem>
+      )}
+      {canCleanup && !oneClick && (
         <RowMenuItem
           variant="destructive"
           data-testid="run-menu-cleanup"
@@ -119,7 +131,7 @@ export default function RunRowMenu({
           disabledReason={refused.cleanup}
           onClick={() => setConfirmCleanup({ runId: run.run_id, status: run.status })}
         >
-          <Trash2 /> {isLiveRun(run.status) ? "Stop and archive" : "Cleanup"}
+          {proposal ? <Archive /> : <Trash2 />} {isLiveRun(run.status) ? "Stop and archive" : "Cleanup"}
         </RowMenuItem>
       )}
       {canForget && (

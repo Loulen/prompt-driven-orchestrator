@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
+import { keepTabInside } from "../../shared/ui/kit/focusTrap";
+import { useProposal } from "../../proto771/mode";
 import { runBulk, type BulkItem, type BulkItemResult, type BulkOutcome } from "../../lib/bulk";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import FramedDialog from "../../shared/ui/FramedDialog";
@@ -53,6 +55,9 @@ interface Props {
   onSettled: (outcome: BulkOutcome) => void;
   /** The failures the user may override, kept apart in the result. */
   refusal?: BulkRefusal;
+  /** Opens on these refused items (the batch ran before it). */
+  refusedOutcome?: BulkItemResult[];
+  onOverride?: () => void;
 }
 
 /** The result's title: « 2 done, 1 failed », or with a refusal « 2 archived, 1 refused, 1 failed ». */
@@ -89,8 +94,14 @@ export default function BulkActionModal({
   onClose,
   onSettled,
   refusal,
+  refusedOutcome,
+  onOverride,
 }: Props) {
-  const [phase, setPhase] = useState<Phase>(skipConfirm ? "running" : "confirm");
+  // Point 10: the focus enters on Cancel, stays, and goes back to the list.
+  const proposal = useProposal();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const safeRef = useRef<HTMLButtonElement>(null);
+  const [phase, setPhase] = useState<Phase>(refusedOutcome ? "result" : skipConfirm ? "running" : "confirm");
   // The total is fixed when the action starts (runBulk reports it); the parent's
   // live list may shrink while it runs (e.g. archived Runs drop out of Cleanup, CORE-299).
   const [progress, setProgress] = useState({ done: 0, total: items.length });
@@ -98,7 +109,18 @@ export default function BulkActionModal({
     (done: number, total: number) => setProgress({ done, total }),
     [],
   );
-  const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
+  const [outcome, setOutcome] = useState<BulkOutcome | null>(
+    refusedOutcome ? { total: refusedOutcome.length, succeeded: [], failed: refusedOutcome } : null,
+  );
+  useEffect(() => {
+    if (!proposal) return;
+    const opener = document.activeElement as HTMLElement | null;
+    safeRef.current?.focus();
+    return () => {
+      const list = document.querySelector<HTMLElement>(".lp-scroll");
+      setTimeout(() => (opener?.isConnected && opener !== document.body ? opener : list)?.focus({ preventScroll: true }), 0);
+    };
+  }, [proposal]);
   // Guards the executor against a double-invoke (React strict-mode effects, or a
   // double confirm click) — refs persist across a strict remount.
   const startedRef = useRef(false);
@@ -178,7 +200,7 @@ export default function BulkActionModal({
   }, [phase, onClose]);
 
   const shownTitle =
-    phase === "result" && outcome
+    refusedOutcome ? title : phase === "result" && outcome
       ? resultTitle(outcome, refused, refusal)
       : phase === "running"
         ? `${overriding && refusal ? refusal.overrideRunningLabel : runningLabel}…`
@@ -191,6 +213,13 @@ export default function BulkActionModal({
       {...backdrop}
     >
       <FramedDialog
+        boxRef={boxRef}
+        aria-modal
+        onKeyDown={(e) => {
+          if (!proposal || !boxRef.current) return;
+          if (e.key !== "Escape") e.stopPropagation();
+          keepTabInside(e, boxRef.current);
+        }}
         size={refusal ? "m" : "s"}
         frameKey="bulk-action"
         role="dialog"
@@ -206,6 +235,7 @@ export default function BulkActionModal({
           phase === "confirm" ? (
             <>
               <button
+                ref={safeRef}
                 onClick={onClose}
                 data-testid="bulk-cancel"
                 className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
@@ -224,12 +254,12 @@ export default function BulkActionModal({
             </>
           ) : phase === "result" && outcome ? (
             <>
-              <Button size="sm" onClick={onClose} data-testid="bulk-result-close">
-                Close
+              <Button ref={safeRef} size="sm" onClick={onClose} data-testid="bulk-result-close">
+                {refusedOutcome ? "Cancel" : "Close"}
               </Button>
               {refusal && refused.length > 0 && !overriding && (
-                <Button tone="danger" size="sm" onClick={override} data-testid="bulk-override">
-                  {refusal.overrideLabel} ({refused.length})
+                <Button tone="danger" size="sm" onClick={onOverride ?? override} data-testid="bulk-override">
+                  {refusal.overrideLabel}{refusedOutcome?.length === 1 ? "" : ` (${refused.length})`}
                 </Button>
               )}
             </>

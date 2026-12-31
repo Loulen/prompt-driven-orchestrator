@@ -6,6 +6,9 @@ import { handleSelectionKeydown } from "../../../lib/selectionKeys";
 import { flattenAll, flattenVisible, type RunTreeNode } from "../../model/runTree";
 import GroupHeader from "../../../shared/ui/leftList/GroupHeader";
 import ListEmpty from "../../../shared/ui/leftList/ListEmpty";
+import ProjectArchive from "../../../proto771/ProjectArchive";
+import { useProposal } from "../../../proto771/mode";
+import { useArchive } from "../../../proto771/archive";
 import RunRow from "./RunRow";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import type { ArchivedRuns } from "../../store/runsList/useArchivedRuns";
@@ -79,6 +82,19 @@ export default function RunTreeList({
     openProjectSettings, canOpenProjectSettings, archivedCount, archivedIncomplete, archivedOpen, setArchivedOpen, archivedTree,
     isGroupCollapsed, toggleGroup, archived, searching, clearFilterAndSearch,
   } = pane;
+  const proposal = useProposal();
+  const show = useArchive((s) => s.show);
+  useEffect(() => {
+    if (show === 0) return;
+    setArchivedOpen(true);
+    const t = setTimeout(() => {
+      const list = runsScrollRef.current;
+      const section = list?.querySelector<HTMLElement>('[data-testid="run-archived-section"]');
+      if (list && section) list.scrollTo({ top: section.offsetTop, behavior: "smooth" });
+    }, 120);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show]);
   const archivedVisible = archivedOpen ? flattenVisible(archivedTree, isExpanded) : [];
   // A page whose rows do not fill the pane (folded children, a short list)
   // leaves nothing to scroll: the next one is asked at once.
@@ -122,6 +138,7 @@ export default function RunTreeList({
           selectVisible,
           clear: clearSel,
           onBulkDelete: () => {
+            if (proposal) return pane.archiveSelection();
             if (cleanupItems.length > 0) setRunBulkKind("cleanup");
           },
         })
@@ -185,6 +202,7 @@ export default function RunTreeList({
                   // #552 — the pencil: Settings › Projects on this group (CORE-96).
                   onEdit={!group.deleted && canOpenProjectSettings ? () => openProjectSettings(group) : undefined}
                   editLabel={group.kind === "project" ? "Edit project" : "Name project"}
+                  action={proposal ? <ProjectArchive groupKey={group.key} nodes={group.items} matches={pane.matchRun} /> : undefined}
                   testPrefix="run-group"
                   labelTestId="run-repo-label"
                 />

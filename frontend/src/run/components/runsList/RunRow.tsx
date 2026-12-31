@@ -20,6 +20,8 @@ import { useAppearancePreview, useElementMarks, useElementShown } from "../../..
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
 import { rowStatus } from "../../model/runStatusWord";
+import { archive, liveChildReason, liveChildren } from "../../../proto771/archive";
+import { useFake } from "../../../proto771/fakeDaemon";
 import { armTerminalFocusOnMouse } from "../../../session/model/terminalFocusIntent";
 
 /** What a row reads of the Runs tab's state. */
@@ -155,6 +157,10 @@ export default function RunRow({
   const canCleanup = !isArchived;
   const canForget = isArchived;
   const isRenaming = renamingRunId === run.run_id;
+  const allRuns = useFake((s) => s.runs);
+  const liveKids = liveChildren(allRuns, run.run_id);
+  const whyNotArchive = refused.cleanup ?? (liveKids > 0 ? liveChildReason(liveKids) : undefined);
+  const onArchive = () => void archive(useFake.getState().runs, [run], `row:${run.run_id}`);
   const label = run.name || run.run_id.slice(0, 20);
   const hits = pane.searching ? searchRun(run, pane.search ?? "") : null; // CORE-377
   // #110 — gate on EXPLICIT statuses, never isLiveRun/isTerminalRun: the former
@@ -352,6 +358,9 @@ export default function RunRow({
             canRetryAll={canRetryAll}
             canForget={canForget}
             refused={refused}
+            archiving={archiving}
+            whyNotArchive={whyNotArchive}
+            onArchive={onArchive}
             onPause={() => handlePause(run.run_id)}
             onResume={() => handleResume(run.run_id)}
             onRetryAll={() => setConfirmRetryAll(run.run_id)}
@@ -367,6 +376,8 @@ export default function RunRow({
             canCleanup={canCleanup}
             canForget={canForget}
             refused={refused}
+            whyNotArchive={archiving ? "Archiving…" : whyNotArchive}
+            onArchive={onArchive}
           />
         </HoverBar>
       )}

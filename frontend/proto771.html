@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-brand="pdo">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CORE-771, prototype</title>
+    <script src="./shared/theme.js"></script>
+    <script>
+      // The prototype never writes the preferences of the real interface.
+      try {
+        var mem = {};
+        for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); mem[k] = localStorage.getItem(k); }
+        delete mem["pdo.ui.collapsedRunGroups"]; delete mem["pdo.ui.childRunsExpanded"];
+        Object.keys(mem).forEach(function (k) { if (/filter/i.test(k)) delete mem[k]; });
+        var fakeStore = { getItem: function (k) { return k in mem ? mem[k] : null; }, setItem: function (k, v) { mem[k] = String(v); }, removeItem: function (k) { delete mem[k]; }, clear: function () { mem = {}; }, key: function (i) { return Object.keys(mem)[i] || null; }, get length() { return Object.keys(mem).length; } };
+        Object.defineProperty(window, "localStorage", { value: fakeStore });
+        var scale = Number(fakeStore.getItem("pdo.ui.scale")) || 110;
+        document.documentElement.style.setProperty("--app-zoom", String(scale / 100));
+      } catch (e) {}
+    </script>
+  </head>
+  <body><div id="root"></div><script type="module" src="/src/proto771/main.tsx"></script></body>
+</html>

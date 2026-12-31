@@ -91,15 +91,15 @@ async function expectSideBySide(page: Page, last: string, badge: boolean) {
       expect(t.x + t.width).toBeLessThanOrEqual(l.x + 0.5);
     }
   }).toPass({ timeout: 5_000 });
-  const l = await box(loupe);
-  // The loupe takes the click: nothing lies over it.
-  const hit = await page.evaluate(
-    ({ x, y }) =>
-      document
-        .elementFromPoint(x, y)
-        ?.closest("[data-testid='repo-browse-trigger']") !== null,
-    { x: l.x + l.width / 2, y: l.y + l.height / 2 },
-  );
+  // The loupe takes the click: nothing lies over it. Its position and what lies
+  // there are read in one call: the repository's answer grows the centred dialog,
+  // which moves the loupe between two.
+  const hit = await loupe.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return e.contains(
+      document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+    );
+  });
   expect(hit).toBe(true);
 }
 

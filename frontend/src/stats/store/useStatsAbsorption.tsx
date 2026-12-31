@@ -8,6 +8,7 @@ import {
   MembersModal,
 } from "../components/StatsAbsorption";
 import { combineStatsRows, uncombineStatsMember } from "../api/absorptions";
+import { useIsBehind } from "../../shared/lib/behindLayer";
 import { useRefusal } from "../../shared/authorization/useRefusals";
 import type { StatsAbsorbedMember } from "../../shared/generated/StatsAbsorbedMember";
 import type {
@@ -90,6 +91,8 @@ export function useStatsAbsorption({
 
   // Escape: the open modal, else the selection. Capture on window, and marked
   // handled, so the shell (drawer, then Stats) only sees an Escape left over.
+  // Behind New Run, the key is New Run's.
+  const behind = useIsBehind();
   const escapeState = useRef({
     modalOpen,
     hasSelection: selection.length > 0,
@@ -103,6 +106,7 @@ export function useStatsAbsorption({
     };
   });
   useEffect(() => {
+    if (behind) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const { modalOpen, hasSelection, busy } = escapeState.current;
@@ -116,7 +120,7 @@ export function useStatsAbsorption({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [clear, closeModal]);
+  }, [behind, clear, closeModal]);
 
   /** The selection of one list, or `undefined` where it does not combine. */
   function selectionFor<T extends AbsorbableRow>(

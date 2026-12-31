@@ -12,6 +12,7 @@ vi.mock("../api/absorptions", () => ({
 
 import StatsCharts from "./StatsCharts";
 import { ModalFrame } from "./StatsAbsorption";
+import { BehindContext } from "../../shared/lib/behindLayer";
 import { clickBackdrop } from "../../test/clickBackdrop";
 import { defaultAbsorbent } from "../model/statsAbsorption";
 import type { StatsAbsorbedMember } from "../../shared/generated/StatsAbsorbedMember";
@@ -296,6 +297,26 @@ describe("Stats absorption — the Combine modal (#890)", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
     expect(masterRow(22)).toHaveAttribute("data-checked", "false");
+  });
+
+  it("behind New Run, leaves Escape to it and keeps the selection", async () => {
+    const user = userEvent.setup();
+    const ui = (behind: boolean) => (
+      <BehindContext value={behind}>
+        <StatsCharts tab="sessions" overview={overview([OTHER, OLD, NEW])} cost={null} costError={null} onAbsorptionsChanged={vi.fn()} />
+      </BehindContext>
+    );
+    const { rerender } = render(ui(false));
+    await ctrlClick(user, masterRow(22));
+    await ctrlClick(user, masterRow(12));
+    rerender(ui(true));
+    // `true`: nobody cancelled the key.
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+    expect(screen.getByTestId("bulk-action-bar")).toBeInTheDocument();
+
+    rerender(ui(false));
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+    expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
   });
 
   it("shows a failed Combine in the modal instead of swallowing it", async () => {

@@ -208,8 +208,6 @@ async fn a_node_that_fails_in_the_middle_of_a_lap_is_named_too() {
     }
     assert_eq!(end(&w, false, "build", 2, "x").await, ["check2"]);
     fail(&w, "check").await;
-    let set =
-        serde_json::json!({ "kind": "set_region_max_iter", "region_id": "lp", "max_iter": 1 });
 
     command(&w, cap(1)).await;
 

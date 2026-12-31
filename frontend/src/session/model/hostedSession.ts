@@ -106,10 +106,17 @@ export function kindLabel(kind: HostedKind): string {
   return kind === "agent" ? "Agent" : "Shell";
 }
 
+/** Whether it works in a folder of its own, made for its Run: a copy of a
+ *  repository or an empty folder, whatever was asked for. */
+export function inItsOwnFolder({ cwd, run_id }: Pick<HostedSession, "cwd" | "run_id">): boolean {
+  return !!run_id && cwd.split("/").includes(run_id);
+}
+
 /** Where it works, as a person reads it: `~` for the home folder, what the
  *  folder holds when it is one of its own, whatever was asked for. */
-export function folderLabel({ folder, cwd, run_id }: Pick<HostedSession, "folder" | "cwd" | "run_id">): string {
-  if (!run_id || !cwd.split("/").includes(run_id)) return folder.kind === "home" ? "~" : cwd;
+export function folderLabel(session: Pick<HostedSession, "folder" | "cwd" | "run_id">): string {
+  const { folder, cwd } = session;
+  if (!inItsOwnFolder(session)) return folder.kind === "home" ? "~" : cwd;
   if (folder.kind !== "repository_copy" && folder.kind !== "project_repo") return "An empty folder";
   const branch = folder.kind === "repository_copy" && folder.branch ? `, from ${folder.branch}` : "";
   const repository = folder.kind === "repository_copy" && folder.repository?.split("/").filter(Boolean).pop();

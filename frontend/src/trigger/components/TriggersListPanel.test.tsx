@@ -263,6 +263,20 @@ describe("TriggersListPanel grouping by repo (#258)", () => {
     expect(labels).toEqual(["alpha", "root"]); // resolved repo, not a catch-all bucket
   });
 
+  it("offers to name a repository's group, never « No project »", () => {
+    renderPanel(
+      [
+        trigger({ id: "a", effective_repo: "/repos/alpha" }),
+        trigger({ id: "b", effective_repo: "/repos/beta" }),
+        trigger({ id: "none", target_repo: undefined, effective_repo: "" }),
+      ],
+      { onOpenProjectSettings: noop },
+    );
+    const groups = screen.getAllByTestId("trigger-repo-group");
+    expect(within(groups[2]).getByTestId("trigger-repo-label")).toHaveTextContent("No project");
+    expect(groups.map((g) => within(g).queryByTestId("trigger-group-pencil") !== null)).toEqual([true, true, false]);
+  });
+
   it("disambiguates the group label on a basename collision, and folds a group", () => {
     renderPanel([
       trigger({ id: "c1", name: "C1", target_repo: "/x/svc", effective_repo: "/x/svc" }),

@@ -137,6 +137,12 @@ export interface ProjectGroup<T> {
 /** The header of the items in no Projet and without a repository. */
 export const NO_PROJECT_GROUP = "No project";
 
+/** Whether Settings › Projects has something to open on this group: its Projet,
+ *  or its repository to name one after. « No project » has neither. */
+export function opensProjectSettings(group: Pick<ProjectGroup<unknown>, "key" | "deleted">): boolean {
+  return !group.deleted && group.key.length > 0;
+}
+
 interface Bucket<T> {
   key: string;
   kind: "project" | "path";

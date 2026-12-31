@@ -160,6 +160,21 @@ describe("the page of a Run de session, at the right", () => {
     expect(Object.keys(details())).not.toContain("Repository");
   });
 
+  it("names the repository of its project it was opened in, used as it is", async () => {
+    hosted.fetchHostedSession.mockResolvedValue(session({ folder: { kind: "project_repo" }, cwd: "/work/shop" }));
+    render(<SessionRunPane run={run({ no_repo: true, target_repo: undefined })} />);
+    await waitFor(() => expect(details()).toMatchObject({ Folder: "/work/shop" }));
+    expect(Object.keys(details())).not.toContain("Repository");
+  });
+
+  it("claims no folder until its session says it, nor once archived", async () => {
+    hosted.fetchHostedSession.mockRejectedValue(new ApiError("No such session", { status: 404 }));
+    render(<SessionRunPane run={run({ status: "archived", no_repo: true, target_repo: undefined })} />);
+    expect(details()).toMatchObject({ Folder: "—" });
+    await waitFor(() => expect(details()).toMatchObject({ Folder: "Unknown" }));
+    expect(Object.keys(details())).not.toContain("Repository");
+  });
+
   it("keeps what its Run says once archived", async () => {
     hosted.fetchHostedSession.mockRejectedValue(new ApiError("No such session", { status: 404 }));
     render(<SessionRunPane run={run({ status: "archived" })} />);

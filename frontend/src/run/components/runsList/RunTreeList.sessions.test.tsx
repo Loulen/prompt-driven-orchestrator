@@ -55,7 +55,7 @@ const NOWHERE = entry("support", {
 });
 
 function List() {
-  const pane = useRunsPane({ runs: RUNS, selectedRunId: null, onSelectRun: vi.fn(), projects: PROJECTS });
+  const pane = useRunsPane({ runs: RUNS, selectedRunId: null, onSelectRun: vi.fn(), projects: PROJECTS, onOpenProjectSettings: vi.fn() });
   return (
     <>
       <RunFilterMenu
@@ -116,6 +116,10 @@ describe("the sessions of the Runs list", () => {
     choose("Only");
     expect(rows()).toEqual(["canvas", "support"]);
     expect(screen.getAllByTestId("run-repo-label").map((l) => l.textContent)).toEqual(["Checkout", "No project"]);
+    // « No project » is nothing to name: no pencil on it.
+    const [checkout, none] = screen.getAllByTestId("run-repo-group");
+    expect(within(checkout).getByTestId("run-group-pencil")).toBeInTheDocument();
+    expect(within(none).queryByTestId("run-group-pencil")).toBeNull();
 
     fireEvent.click(screen.getByTestId("run-filter-clear-all"));
     expect(rows()).toEqual(["ship-it"]);

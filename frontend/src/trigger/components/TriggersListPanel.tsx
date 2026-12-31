@@ -4,7 +4,7 @@ import type { Trigger } from "../../shared/generated/Trigger";
 import type { TriggerListEntry } from "../../shared/generated/TriggerListEntry";
 import type { Project } from "../../workspace/model/project";
 import { deleteTrigger, updateTrigger } from "../api/triggers";
-import { groupByProject } from "../../lib/groupByRepo";
+import { groupByProject, opensProjectSettings } from "../../lib/groupByRepo";
 import { recordedProject } from "../../workspace/model/projectLookup";
 import { useSelectionStore } from "../../stores/selectionStore";
 import { handleSelectionKeydown } from "../../lib/selectionKeys";
@@ -247,7 +247,7 @@ export default function TriggersListPanel({
                     onSelectAll={() => selectGroup("triggers", groupIds)}
                     // #552 — the pencil: Settings › Projects on this group (CORE-96).
                     onEdit={
-                      !group.deleted && onOpenProjectSettings
+                      onOpenProjectSettings && opensProjectSettings(group)
                         ? () => onOpenProjectSettings(projectsEntryOf(group))
                         : undefined
                     }

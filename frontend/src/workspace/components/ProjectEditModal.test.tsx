@@ -520,6 +520,106 @@ describe("ProjectEditModal — Environment (CORE-382)", () => {
   });
 });
 
+describe("ProjectEditModal — a refusal is brought into view (CORE-736)", () => {
+  const project: Project = { id: "p1", name: "front", members: ["/repos/front"] };
+  const original = Element.prototype.scrollIntoView;
+  const scrollIntoView = vi.fn();
+
+  /** The `data-testid` of every element scrolled into view, in order. */
+  const scrolled = () => scrollIntoView.mock.instances.map((el) => (el as unknown as HTMLElement).dataset.testid);
+
+  beforeEach(() => {
+    scrollIntoView.mockReset();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    fetchProjectEnv.mockResolvedValue([{ name: "RUST_LOG", value: "info", secret: false }]);
+    updateProject.mockResolvedValue(project);
+  });
+  afterEach(() => {
+    // jsdom ships no `scrollIntoView`: do not leave an own `undefined` behind.
+    if (original) Element.prototype.scrollIntoView = original;
+    else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+
+  async function openProject() {
+    const handlers = renderModal({ initialProject: project, initialMemberPaths: project.members });
+    await waitFor(() => expect(screen.getByTestId("project-env-name-0")).toHaveValue("RUST_LOG"));
+    return handlers;
+  }
+  const typeName = (value: string) =>
+    fireEvent.change(screen.getByTestId("project-name-input"), { target: { value } });
+  const save = () => fireEvent.click(screen.getByTestId("project-edit-save"));
+
+  /** Edit the variable, then have its write refused. */
+  async function refuseVariable() {
+    saveProjectEnv.mockRejectedValueOnce(new ApiError("`RUST_LOG` refused", { status: 400 }));
+    fireEvent.change(screen.getByTestId("project-env-value-0"), { target: { value: "debug" } });
+    save();
+    await waitFor(() => expect(scrolled()).toEqual(["project-env-error"]));
+  }
+
+  it("scrolls to the message of a refused Save, and again when the next one is refused alike", async () => {
+    updateProject.mockRejectedValue(new ApiError("no such project"));
+    const { onClose } = await openProject();
+    typeName("Renamed");
+    save();
+    await waitFor(() => expect(scrolled()).toEqual(["project-edit-error"]));
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+    expect(screen.getByTestId("project-edit-error")).toHaveAttribute("role", "alert");
+    expect(screen.getByTestId("project-edit-error").textContent).toBe("no such project");
+
+    save();
+    await waitFor(() => expect(scrolled()).toEqual(["project-edit-error", "project-edit-error"]));
+    expect(screen.getByTestId("project-name-input")).toHaveValue("Renamed");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("scrolls to the message of a refused variable", async () => {
+    const { onClose } = await openProject();
+    await refuseVariable();
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+    expect(screen.getByTestId("project-env-error")).toHaveTextContent("`RUST_LOG` refused");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("scrolls to the latest refusal, not to an older variable's, and not while the name is corrected", async () => {
+    await openProject();
+    await refuseVariable();
+    updateProject.mockRejectedValueOnce(new ApiError("no such project"));
+    save();
+    await waitFor(() => expect(scrolled()).toEqual(["project-env-error", "project-edit-error"]));
+    expect(screen.getByTestId("project-env-error")).toBeInTheDocument();
+
+    typeName("Renamed");
+    expect(screen.queryByTestId("project-edit-error")).toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not move the form when the variables fail to load", async () => {
+    fetchProjectEnv.mockRejectedValue(new Error("project env unavailable"));
+    renderModal({ initialProject: project, initialMemberPaths: project.members });
+    expect(await screen.findByTestId("project-env-error")).toHaveTextContent("project env unavailable");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("closes on a Save accepted after a refusal, scrolling nothing more", async () => {
+    updateProject.mockRejectedValueOnce(new ApiError("no such project"));
+    const { onClose } = await openProject();
+    save();
+    await waitFor(() => expect(scrolled()).toEqual(["project-edit-error"]));
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls to the message of a refused local folder", async () => {
+    validateRepo.mockResolvedValueOnce({ valid: false, error: "/home/me/code/picked is not a git repository" });
+    await openProject();
+    fireEvent.click(screen.getByTestId("project-add-local-folder"));
+    fireEvent.click(screen.getByTestId("explorer-pick"));
+    await waitFor(() => expect(scrolled()).toEqual(["project-edit-error"]));
+  });
+});
+
 describe("ProjectEditModal — bounded to the window (#940)", () => {
   it("scrolls only its body: title and Save stay outside it, the member list nests in it", () => {
     renderModal();

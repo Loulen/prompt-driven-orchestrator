@@ -322,3 +322,82 @@ describe("useRepoValidation — clearing the verdict", () => {
     expect(result.current.repoValid).toBeNull();
   });
 });
+
+/**
+ * The verdict asked for a path must land however often that path is set again: the field
+ * reads the same, so nothing on screen would say that its answer was thrown away.
+ */
+describe("useRepoValidation: the same path set again", () => {
+  /** `validateRepo` answers when the test says so, one release per request. */
+  function holdAnswers() {
+    const releases: Array<() => void> = [];
+    vi.mocked(api.validateRepo).mockImplementation(
+      () => new Promise((resolve) => releases.push(() => resolve({ valid: true }))),
+    );
+    return async () => {
+      await act(async () => {
+        releases.forEach((release) => release());
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    };
+  }
+
+  it("keeps the validation in flight when the same path is chosen again", async () => {
+    const answer = holdAnswers();
+    const { result, loadBranches } = setup();
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+
+    act(() => result.current.handleRepoChange(REPO));
+    expect(result.current.repoValidating).toBe(true);
+    await answer();
+
+    expect(result.current.repoValid).toBe(true);
+    expect(result.current.validatedRepo).toBe(REPO);
+    expect(result.current.repoValidating).toBe(false);
+    expect(loadBranches).toHaveBeenCalledWith(REPO);
+    expect(api.validateRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it("still refuses a repository without a commit chosen again while its branches load", async () => {
+    let release!: (list: readonly unknown[]) => void;
+    const pending = new Promise<readonly unknown[]>((resolve) => {
+      release = resolve;
+    });
+    const { result } = setup(true, vi.fn(() => pending));
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    act(() => result.current.handleRepoChange(REPO));
+    await act(async () => {
+      release([]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.repoError).toBe(`${REPO} has no commit yet`);
+  });
+
+  it("validates again a path left and taken back in one update", async () => {
+    const answer = holdAnswers();
+    const { result } = setup();
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    act(() => {
+      result.current.handleRepoChange("/home/user/other");
+      result.current.handleRepoChange(REPO);
+    });
+    await settle();
+    await answer();
+    expect(result.current.validatedRepo).toBe(REPO);
+    expect(result.current.repoValidating).toBe(false);
+  });
+
+  it("validates again the path resetRepo seeds, even the one already there", async () => {
+    const { result } = setup();
+    act(() => result.current.handleRepoChange(REPO));
+    await settle();
+    act(() => result.current.resetRepo(REPO));
+    expect(result.current.repoValid).toBeNull();
+    await settle();
+    expect(result.current.repoValid).toBe(true);
+    expect(result.current.validatedRepo).toBe(REPO);
+  });
+});

@@ -4,6 +4,7 @@ import {
   iterationDurations,
   iterationIsLive,
   iterationTotalMs,
+  lapNeverStarted,
   nodeIterationTimings,
 } from "./iterationDuration";
 
@@ -142,6 +143,22 @@ describe("displayedDurations", () => {
   });
 });
 
+describe("lapNeverStarted", () => {
+  const working = { iter: 1, status: "running", started_at: START, completed_at: null };
+  const waits = { iter: 2, status: "waiting", started_at: null, completed_at: null };
+  const restarted = { iter: 3, status: "waiting", started_at: START, completed_at: null };
+  const node = { status: "running", iter: 1, iterations: [working, waits, restarted] } as never;
+
+  it("tells the item that waits for its first slot, not the ones that started", () => {
+    expect([1, 2, 3].map((iter) => lapNeverStarted(node, iter))).toEqual([false, true, false]);
+  });
+
+  it("tells the current lap that opened no row, and no other", () => {
+    const loop = { status: "waiting", iter: 2, iterations: [working] } as never;
+    expect([1, 2, 3].map((iter) => lapNeverStarted(loop, iter))).toEqual([false, true, false]);
+  });
+});
+
 describe("nodeIterationTimings", () => {
   const row = { iter: 1, status: "running", started_at: START, completed_at: null };
 
@@ -167,6 +184,16 @@ describe("nodeIterationTimings", () => {
       iterations: [row],
     } as never);
     expect(it0.status).toBe("running");
+  });
+
+  // CORE-675: the times of the node are those of the item at work.
+  it("leaves an item that waits for a slot without dates", () => {
+    const working = { iter: 1, status: "running", started_at: START, completed_at: null };
+    const waits = { iter: 2, status: "waiting", started_at: null, completed_at: null };
+    const at = (iter: number, status: string) =>
+      nodeIterationTimings({ status, iter, started_at: START, completed_at: null, iterations: [working, waits] } as never);
+    expect(at(1, "running")).toEqual([working, waits]);
+    expect(at(2, "waiting")).toEqual([working, waits]);
   });
 
   // CORE-684: a launch that failed, or that waits for a slot, opens no row.

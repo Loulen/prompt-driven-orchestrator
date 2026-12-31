@@ -2,6 +2,7 @@ import type { useSurfaces } from "./useSurfaces";
 import type { ProjectsSource } from "../settings/components/settingsSurface/ProjectsSections";
 import type { AppearanceEntities } from "../settings/components/settingsSurface/surfaceProps";
 import { lazyView } from "../shared/lib/lazyView";
+import AppLayer from "./AppLayer";
 
 const StatsModal = lazyView(() => import("../stats/components/StatsModal"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
 const MarketplaceSurface = lazyView(() => import("../marketplace/components/MarketplaceSurface"), { shownWhen: (p) => p.open, closedBy: (p) => p.onClose });
@@ -9,6 +10,8 @@ const SettingsSurface = lazyView(() => import("../settings/components/SettingsSu
 
 interface Props {
   surfaces: ReturnType<typeof useSurfaces>;
+  /** Behind New Run, opened over it. */
+  behind: boolean;
   liveSessions: number;
   onSessionsSaved: () => void;
   onOpenChangelog: () => void;
@@ -24,6 +27,7 @@ interface Props {
 /** Settings, Stats (#690) and the Marketplace (CORE-456), opened under the top bar (CORE-183), one open at a time. */
 export default function AppSurfaces({
   surfaces,
+  behind,
   liveSessions,
   onSessionsSaved,
   onOpenChangelog,
@@ -35,7 +39,8 @@ export default function AppSurfaces({
 }: Props) {
   const intent = surfaces.statsEntry.intent;
   return (
-    <>
+    // Behind, still drawn: under the scrim of New Run (z-index 50), over the workbench.
+    <AppLayer behind={behind} behindClassName="relative z-[45]" data-testid="surfaces-layer">
       <SettingsSurface
         // #717: keys MUST be namespaced per sibling — two always-mounted siblings sharing a
         // bare numeric key (both started at 0) collide in React 19's mapRemainingChildren,
@@ -79,6 +84,6 @@ export default function AppSurfaces({
         initialPricingOpen={intent?.tab === "cost" ? intent.pricingOpen : undefined}
         initialExtensionTab={intent?.tab === "extension" ? { key: intent.key, path: intent.path } : undefined}
       />
-    </>
+    </AppLayer>
   );
 }

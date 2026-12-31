@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { BehindContext } from "../lib/behindLayer";
 import FullWindowShell, { type ShellDrawer } from "./FullWindowShell";
 
 function renderShell(drawer: ShellDrawer | null, onEscape = vi.fn()) {
@@ -231,5 +232,29 @@ describe("FullWindowShell — under the top bar (CORE-183)", () => {
     expect(screen.getByTestId("surface").className).toContain("_-_var(--h-topbar)_-_var(--h-appbanner,0px)");
     // The header keeps its ✕.
     expect(within(screen.getByTestId("surface-header")).getByRole("button", { name: "Close surface" })).toBeTruthy();
+  });
+});
+
+describe("FullWindowShell — behind New Run", () => {
+  function Host({ behind, onClose }: { behind: boolean; onClose: () => void }) {
+    return (
+      <BehindContext value={behind}>
+        <FullWindowShell title="Surface" testId="surface" onClose={onClose} closeLabel="Close surface">
+          Main
+        </FullWindowShell>
+      </BehindContext>
+    );
+  }
+
+  it("leaves Escape to what is in front, and takes it again once in front", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<Host behind onClose={onClose} />);
+    // `fireEvent` answers `true` when nobody cancelled the event.
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(<Host behind={false} onClose={onClose} />);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

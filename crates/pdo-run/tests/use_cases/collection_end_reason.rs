@@ -20,7 +20,7 @@ const STOP: &str = r#", reason: "stop: {verdict}""#;
 
 /// `list → item` (a collection over the `topics` of `list`), beside `slow`. Each
 /// of `exits` is what an edge `item → end` carries; `more` are other edges.
-fn fan(exits: &[&str], more: &str) -> String {
+pub fn fan(exits: &[&str], more: &str) -> String {
     let exits: String = exits
         .iter()
         .map(|exit| {

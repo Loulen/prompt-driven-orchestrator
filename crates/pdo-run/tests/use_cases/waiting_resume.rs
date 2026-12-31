@@ -38,7 +38,7 @@ fn reopen_run() -> serde_json::Value {
     serde_json::json!({ "kind": "reopen_run" })
 }
 
-fn cap(w: &World, session_cap: i64) {
+pub fn cap(w: &World, session_cap: i64) {
     *w.settings.defaults.lock().unwrap() = Some(InstanceDefaults {
         session_cap: Some(session_cap),
         ..InstanceDefaults::default()
@@ -50,12 +50,12 @@ async fn record(w: &World, run_id: &str, kind: EventKind, node: &str) {
     w.runs.append_event().execute(&recorded).await.unwrap();
 }
 
-async fn take_the_slot(w: &World) {
+pub async fn take_the_slot(w: &World) {
     seed_relay(w, "held").await;
     record(w, "held", EventKind::NodeStarted, "worker").await;
 }
 
-async fn free_the_slot(w: &World) {
+pub async fn free_the_slot(w: &World) {
     record(w, "held", EventKind::NodeCompleted, "worker").await;
 }
 

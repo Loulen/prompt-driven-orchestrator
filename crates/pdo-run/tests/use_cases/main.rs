@@ -10,6 +10,7 @@ mod append_event;
 mod at_rest;
 mod bump_region;
 mod collection_end_reason;
+mod collection_slots;
 mod command_answers;
 mod commands;
 mod cut_by_end;

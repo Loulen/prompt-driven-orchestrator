@@ -1,7 +1,6 @@
 //! The nodes a Run can spawn now, and the ones the session cap holds `waiting`.
 
 use crate::domain::graph_resolver;
-use crate::domain::state::NodeStatus;
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::PipelineDef;
 use std::collections::HashMap;
@@ -118,7 +117,8 @@ fn loop_exit_pending_into(
         })
 }
 
-/// Nodes currently throttled into the `Waiting` state for this run.
+/// Nodes currently throttled into the `Waiting` state for this run, one entry
+/// per item of a collection that waits for its slot, whatever its node reads.
 ///
 /// These already exist in the run state (so [`compute_ready_to_spawn`] skips
 /// them) but hold no session yet. The dispatcher retries them against the
@@ -127,10 +127,12 @@ pub fn waiting_nodes(run_state: &RunState) -> Vec<ReadySpawn> {
     let mut waiting: Vec<ReadySpawn> = run_state
         .nodes
         .values()
-        .filter(|n| n.status == NodeStatus::Waiting)
-        .map(|n| ReadySpawn {
-            node_id: n.node_id.clone(),
-            iter: n.iter,
+        .flat_map(|n| {
+            let laps = n.waiting_laps().into_iter();
+            laps.map(|iter| ReadySpawn {
+                node_id: n.node_id.clone(),
+                iter,
+            })
         })
         .collect();
     // Deterministic order so retries are reproducible regardless of HashMap
@@ -142,7 +144,7 @@ pub fn waiting_nodes(run_state: &RunState) -> Vec<ReadySpawn> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::state::NodeState;
+    use crate::domain::state::{NodeState, NodeStatus};
     use pdo_pipeline::domain::pipeline::{
         EdgeDef, EdgeEndpoint, EdgeSource, NodeDef, NodeType, Port, PortType,
     };
@@ -294,6 +296,19 @@ mod tests {
             ],
             "only Waiting nodes, sorted, with their preserved iter"
         );
+    }
+
+    /// CORE-675: each item waits for its own slot, whatever its node reads.
+    #[test]
+    fn every_item_that_waits_is_returned_in_order() {
+        let mut state = empty_run_state();
+        let mut item = running_node("item");
+        for iter in [4, 2, 3] {
+            item.item_waits(iter);
+        }
+        state.nodes.insert("item".into(), item);
+        let laps: Vec<i64> = waiting_nodes(&state).iter().map(|w| w.iter).collect();
+        assert_eq!(laps, [2, 3, 4]);
     }
 
     fn completed_node(id: &str) -> NodeState {

@@ -5,7 +5,7 @@ use tracing::warn;
 
 use crate::application::events::load_live_run_ids;
 use crate::application::events::reload_run_state;
-use crate::application::node::spawn::SpawnContext;
+use crate::application::node::spawn::{SpawnContext, SpawnOutcome};
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::resolve_run_pipeline_path;
@@ -369,5 +369,17 @@ pub(crate) async fn retry_waiting_nodes_of(
     };
     // Shares the spawn loop with `advance_run` but must stay out of
     // `maybe_complete_run`: only the per-run single-pass path ends a Run.
-    run_advance::spawn_each(state, &spawn_ctx, &waiting).await
+    let mut launches: Vec<run_advance::Launch> = Vec::new();
+    for lap in &waiting {
+        // An item refused its slot: the ones after it would be too, and each ask
+        // counts every live Run and writes its wait again.
+        let refused = |l: &run_advance::Launch| {
+            l.node_id == lap.node_id && matches!(l.outcome, SpawnOutcome::Throttled)
+        };
+        if !launches.iter().any(refused) {
+            let asked = std::slice::from_ref(lap);
+            launches.extend(run_advance::spawn_each(state, &spawn_ctx, asked).await);
+        }
+    }
+    launches
 }

@@ -8,9 +8,11 @@ pub(super) fn node_waiting(state: &mut RunState, event: &Event) {
     // Throttled by the session cap: the node is ready but holds no
     // session yet. Mark it `Waiting`; a later `NodeStarted` promotes
     // it to `Running`. No iteration row is opened — the node has not
-    // started executing.
+    // started executing. An item of a collection does open its own (CORE-675):
+    // its siblings run or wait beside it, and the node has one status.
     if let Some(ref node_id) = event.node_id {
         let iter = event.iter.unwrap_or(1);
+        let is_item = state.is_open_item(node_id, iter);
         let node = state
             .nodes
             .entry(node_id.clone())
@@ -39,11 +41,20 @@ pub(super) fn node_waiting(state: &mut RunState, event: &Event) {
                 awaiting: None,
                 set_aside: false,
             });
-        node.status = NodeStatus::Waiting;
-        node.iter = iter;
         // A pruned node launched by its ▶ runs its branch as if it was taken.
         node.pruned = false;
         state.pruned_laps.forget(node_id, iter);
+        if is_item {
+            node.item_waits(iter);
+            // The node goes on speaking for another item, at work or dead.
+            let speaks_for_another = node.status == NodeStatus::Interrupted
+                || node.laps_at_work().iter().any(|lap| lap.iter != iter);
+            if node.iter != iter && speaks_for_another {
+                return;
+            }
+        }
+        node.status = NodeStatus::Waiting;
+        node.iter = iter;
     }
 }
 

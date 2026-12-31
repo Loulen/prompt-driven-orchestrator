@@ -121,6 +121,8 @@ pub enum NodeStatus {
     /// Throttled by the global session cap: the node is ready to run but no
     /// admission slot is free, so it has *not* spawned a tmux session yet. It
     /// transitions to `Running` once a slot frees (admission control, #159).
+    /// An item of a collection says it in its own iteration, its node only when
+    /// no item is at work (CORE-675).
     Waiting,
     Running,
     AwaitingUser,

@@ -14,7 +14,8 @@ import { isRemoteUrl } from "../model/clone";
  *
  * `loadBranches` / `clearBranches` come from `useLaunchTargets`, which owns that list.
  * Since the list is no longer awaited, a late answer is checked against `requestSeq`: an
- * answer about a path the user has left writes nothing.
+ * answer about a path the user has left writes nothing. Every answer dropped that way is
+ * asked again (`revision`), and the path already in the field, chosen again, drops none.
  */
 export function useRepoValidation({
   open,
@@ -37,12 +38,23 @@ export function useRepoValidation({
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Bumped by every validation and every reset: an answer for an older one is dropped.
   const requestSeq = useRef(0);
+  // The path last asked for, ahead of the render that shows it.
+  const latestRepo = useRef("");
+  // Bumped with every answer dropped, so that the path is validated even when the field
+  // ends up on the one it already had.
+  const [revision, setRevision] = useState(0);
+
+  /** Point the field at `value`; an answer still in the air is about the path just left. */
+  const leaveFor = useCallback((value: string) => {
+    latestRepo.current = value;
+    setTargetRepo(value);
+    requestSeq.current += 1;
+    setRevision((n) => n + 1);
+    setRepoValidating(false);
+  }, []);
 
   const handleRepoChange = useCallback((value: string) => {
-    setTargetRepo(value);
-    // An answer still in the air is about the path just left.
-    requestSeq.current += 1;
-    setRepoValidating(false);
+    if (value !== latestRepo.current) leaveFor(value);
     // A URL is no repository yet (CORE-97): it has no verdict until cloned.
     if (!value.trim() || isRemoteUrl(value)) {
       setRepoValid(null);
@@ -50,7 +62,7 @@ export function useRepoValidation({
       setValidatedRepo(null);
       clearBranches();
     }
-  }, [clearBranches]);
+  }, [clearBranches, leaveFor]);
 
   /**
    * Point the field at `value` and throw the verdict away with it (#470). The modal stays
@@ -58,13 +70,11 @@ export function useRepoValidation({
    * otherwise survive next to a repo the user never validated.
    */
   const resetRepo = useCallback((value: string) => {
-    setTargetRepo(value);
-    requestSeq.current += 1;
-    setRepoValidating(false);
+    leaveFor(value);
     setRepoValid(null);
     setRepoError(null);
     setValidatedRepo(null);
-  }, []);
+  }, [leaveFor]);
 
   useEffect(() => {
     if (!open || !targetRepo.trim() || isRemoteUrl(targetRepo)) return;
@@ -109,9 +119,9 @@ export function useRepoValidation({
     }, 400);
 
     return () => clearTimeout(debounceRef.current);
-    // Keyed on the path alone: a new `loadBranches` identity (the Projet's fixed branch
-    // changed) is not a new path, and must not re-debounce, and re-validate, the field.
-  }, [targetRepo, open]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Keyed on the path and its `revision` alone: a new `loadBranches` identity (the Projet's
+    // fixed branch changed) is not a new path, and must not re-debounce, and re-validate, the field.
+  }, [targetRepo, revision, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     targetRepo,

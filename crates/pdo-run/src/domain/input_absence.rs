@@ -166,9 +166,10 @@ fn absence_of(
     // consumer that already ran was launched: its edge fired under the declared one
     // or the one in force.
     let nodes = &run_state.nodes;
-    let already_ran = nodes
-        .get(consumer)
-        .is_some_and(|n| n.iterations.iter().any(|i| i.iter == consumer_iter));
+    let already_ran = nodes.get(consumer).is_some_and(|n| {
+        n.iterations.iter().any(|i| i.iter == consumer_iter)
+            && !n.waits_for_its_first_start(consumer_iter)
+    });
     let in_force = scheduler::vars_read_by(pipeline, run_state, src, routing.vars);
     let fired = |vars| {
         let edges = edge_router::fired_edges(&outgoing, fm, vars, src_iter);

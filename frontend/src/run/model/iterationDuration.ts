@@ -48,11 +48,23 @@ export function currentLapNeverStarted(node: Pick<NodeState, "iterations" | "ite
 }
 
 /**
+ * Whether iteration `iter` of the node never started: its current lap without a
+ * row, or an item of a collection that waits for its first slot (CORE-675).
+ */
+export function lapNeverStarted(node: Pick<NodeState, "iterations" | "iter" | "status">, iter: number): boolean {
+  const row = (node.iterations ?? []).find((it) => it.iter === iter);
+  if (row) return row.status === "waiting" && !row.started_at;
+  return iter === node.iter && currentLapNeverStarted(node);
+}
+
+/**
  * The iterations of a node, each with what its durations are read from. The
  * current iteration's entry may lack its times (a projection racing the
  * node-level fields): the node carries them for it. The current iteration of
  * a node `waiting` for a session slot reads `waiting`: a Restart throttled at
  * the Cap leaves its row `running`, yet the node holds no session (CORE-527).
+ * An item of a collection that waits says so in its own row, without dates: the
+ * node's are another item's (CORE-675).
  *
  * A current lap that never started is added, without dates, so that the panel
  * can show it next to the ones before (CORE-684).
@@ -61,7 +73,7 @@ export function nodeIterationTimings(
   node: Pick<NodeState, "iterations" | "iter" | "started_at" | "completed_at" | "status">,
 ): IterationInfo[] {
   const rows = (node.iterations ?? []).map((it) => {
-    if (it.iter !== node.iter) return it;
+    if (it.iter !== node.iter || it.status === "waiting") return it;
     const timed = it.started_at ? it : { ...it, started_at: node.started_at, completed_at: node.completed_at };
     return node.status === "waiting" ? { ...timed, status: node.status } : timed;
   });

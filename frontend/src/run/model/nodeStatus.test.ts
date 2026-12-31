@@ -19,6 +19,11 @@ describe("terminalPlaceholder", () => {
     const node = { node_id: "asker", status: "pending", iter: 1 } as NodeState;
     expect(terminalPlaceholder(node)).toBe("Not started yet");
   });
+
+  it("says what the item on screen waits for, whatever its node does", () => {
+    const node = { node_id: "item", status: "running", iter: 1 } as NodeState;
+    expect(terminalPlaceholder(node, "waiting")).toBe("Waiting for a free session slot");
+  });
 });
 
 describe("iterationStatusOnShow", () => {
@@ -86,6 +91,13 @@ describe("terminalShown", () => {
 
   it("still reads an older iteration of a waiting node", () => {
     expect(terminalShown({ status: "waiting", iter: 2 }, 1)).toBe(true);
+  });
+
+  // CORE-675: its siblings work, it holds no session.
+  it("attaches no terminal to an item that waits for a slot", () => {
+    const row = (iter: number, status: string) => ({ iter, status, started_at: null, completed_at: null });
+    const node = { status: "running", iter: 1, iterations: [row(1, "running"), row(2, "waiting")] } as unknown as NodeState;
+    expect([1, 2].map((iter) => terminalShown(node, iter))).toEqual([true, false]);
   });
 
   it("attaches to a running node", () => {

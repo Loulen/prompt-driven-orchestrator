@@ -25,9 +25,11 @@ pub const SPAWN_STALL_GRACE_SECS: i64 = 120;
 pub const SANDBOX_PREP_STALL_GRACE_SECS: i64 = 900;
 
 /// Is something of this Run at work: a node, or an item of a collection, whose
-/// node may read another one that already ended (CORE-644)?
+/// node may read another one that already ended (CORE-644)? One that waits for a
+/// session slot is: it starts once a slot frees.
 pub fn is_at_work(run_state: &state::RunState) -> bool {
-    run_state.nodes.values().any(|n| n.status.can_progress())
+    let mut nodes = run_state.nodes.values();
+    nodes.any(|n| n.status.can_progress() || !n.waiting_laps().is_empty())
         || !run_state.laps_at_work().is_empty()
 }
 

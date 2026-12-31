@@ -137,6 +137,10 @@ describe("RepoCombobox — when its list opens (CORE-116)", () => {
     await user.click(screen.getByText("Recent"));
     expect(screen.getByTestId("target-repo-input")).toHaveFocus();
     expect(screen.getByTestId("recent-repos-dropdown")).toBeInTheDocument();
+    // The edge of its box, around the rows.
+    await user.click(screen.getByRole("listbox", { name: "Repositories" }));
+    expect(screen.getByTestId("target-repo-input")).toHaveFocus();
+    expect(screen.getByTestId("recent-repos-dropdown")).toBeInTheDocument();
   });
 
   it("steps aside once a listed path is typed whole", () => {

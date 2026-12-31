@@ -144,3 +144,20 @@ for (const [gesture, landing] of [
     await expect(page.getByTestId("target-repo-path-tail")).toHaveText(`/${NAME}`);
   });
 }
+
+for (const gesture of ["Tab", "a click"] as const) {
+  test(`${gesture} leaves "Clone into" for the control it aims at`, async ({ page }) => {
+    await openNewRun(page);
+    await page.getByTestId("target-repo-input").fill("https://example.com/acme/shop-web");
+    await page.getByTestId("remote-repo-change").click();
+    const folder = page.getByTestId("remote-repo-path");
+    await expect(folder).toBeFocused();
+
+    if (gesture === "a click") await page.getByTestId("input-textarea").click();
+    else await page.keyboard.press("Tab");
+    await expect(folder).toHaveCount(0);
+    if (gesture === "a click") await expect(page.getByTestId("input-textarea")).toBeFocused();
+    await expect(page.getByTestId("new-run-modal").locator(":focus")).toHaveCount(1);
+    await expect(page.getByTestId("auto-name-checkbox")).not.toBeFocused();
+  });
+}

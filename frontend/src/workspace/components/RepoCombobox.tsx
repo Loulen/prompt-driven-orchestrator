@@ -316,13 +316,10 @@ export default function RepoCombobox({
         className="ln-repo__pop"
         role="listbox"
         aria-label="Repositories"
+        // A click beside the rows (the box's edge, a group's name, a note) keeps the focus in the field, as on a row.
+        onMouseDown={(e) => e.preventDefault()}
       >
-        {/* A click beside the rows (a group's name, a note) keeps the focus in the field, as on a row. */}
-        <div
-          className="d-pop__list"
-          onMouseDown={(e) => e.preventDefault()}
-          data-testid={grouped ? "repo-groups-dropdown" : "recent-repos-dropdown"}
-        >
+        <div className="d-pop__list" data-testid={grouped ? "repo-groups-dropdown" : "recent-repos-dropdown"}>
           {shownGroups.map((group) => (
             <div key={group.projectId ?? group.label} role="group" aria-label={group.label} data-testid="repo-group" data-project-id={group.projectId}>
               <div className="d-caps d-pop__group ln-repo__group" title={group.label}>

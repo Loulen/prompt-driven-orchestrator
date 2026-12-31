@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Globe, LoaderCircle } from "lucide-react";
 import { tildify } from "../../../lib/homePath";
 import { progressLine, progressPercent } from "../../../workspace/model/clone";
@@ -13,6 +14,7 @@ import type { RepoClone } from "../../store/newRun/useRepoClone";
 export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home: string | null }) {
   const { cloneTarget, clonePath, setClonePath, cloneJob, cloneError, cloning, cancelClone } = clone;
   const [editing, setEditing] = useState(false);
+  const change = useRef<HTMLButtonElement>(null);
   const path = clonePath ?? cloneTarget?.path ?? null;
 
   if (cloning && cloneJob) {
@@ -45,13 +47,21 @@ export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home
               autoFocus
               value={clonePath ?? (path ? tildify(path, home) : "")}
               onChange={(e) => setClonePath(e.target.value)}
-              onBlur={() => setEditing(false)}
+              onBlur={(e) => {
+                // Removed once the focus has landed: gone before, the dialog would
+                // take the focus back from the control the user leaves for.
+                const input = e.currentTarget;
+                setTimeout(() => {
+                  if (document.activeElement !== input) setEditing(false);
+                });
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === "Escape") {
                   // Escape ends the edit, not the dialog.
                   e.preventDefault();
                   e.stopPropagation();
-                  setEditing(false);
+                  flushSync(() => setEditing(false));
+                  change.current?.focus();
                 }
               }}
               aria-label="Folder to clone into"
@@ -71,7 +81,13 @@ export default function RemoteRepoHint({ clone, home }: { clone: RepoClone; home
               Clone into
             </span>
             {path && <MidPath path={tildify(path, home)} className="ln-hint__path" />}
-            <button type="button" onClick={() => setEditing(true)} className="ln-link" data-testid="remote-repo-change">
+            <button
+              ref={change}
+              type="button"
+              onClick={() => setEditing(true)}
+              className="ln-link"
+              data-testid="remote-repo-change"
+            >
               change
             </button>
           </>

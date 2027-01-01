@@ -121,6 +121,19 @@ describe("the exported session terminal", () => {
     expect(fontScale()).toBe(1.5);
   });
 
+  // In full screen, the terminal alone shows the session.
+  it("goes on with the Run a session of an earlier version is relaunched as", async () => {
+    const old = { id: "pdo-hosted-former", extension: "test", key: "a", state: "ended" } as const;
+    const run = { ...old, id: "pdo-r1-__session__-iter-1", run_id: "r1", state: "running", terminal_zoom: 150 } as const;
+    fetchHosted.mockImplementation(async (id: string) => (id === old.id ? old : run));
+    fetchZoom.mockImplementation(async (id: string) => ({ zoom: id === old.id ? 125 : 150, hosted: true }));
+    render(<SessionTerminal session={old.id} />);
+    await waitFor(() => expect(terminalProps.at(-1)).toMatchObject({ session: old.id, unattached: undefined }));
+    emit({ type: "hosted_session_changed", session: run });
+    await waitFor(() => expect(terminalProps.at(-1)).toMatchObject({ session: run.id, unattached: undefined }));
+    await waitFor(() => expect(fontScale()).toBe(1.5));
+  });
+
   it("combines the zoom the host imposes with the session's", async () => {
     const { rerender } = render(<SessionTerminal session={HOSTED} zoom={0.5} />);
     await waitFor(() => expect(fontScale()).toBe(0.625));

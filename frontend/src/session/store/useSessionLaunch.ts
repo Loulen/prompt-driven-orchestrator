@@ -3,6 +3,7 @@ import { useDaemonSocket } from "../../run/store/useDaemonSocket";
 import { fetchHostedSession } from "../api/hostedSessions";
 import type { HostedSession, HostedState } from "../model/hostedSession";
 import type { Unattached } from "../model/terminalPane";
+import { noteSession } from "./useStandingSession";
 
 /** Where the process of a session is: set aside, it has none until it resumes,
  *  though its state stays `awaiting_user`. */
@@ -51,6 +52,7 @@ export function useSessionLaunch(session: string): { unattached?: Unattached; co
       const asked = ++latest;
       fetchHostedSession(session).then(
         (read) => {
+          noteSession(read);
           if (asked === latest) hear(processOf(read));
         },
         () => {

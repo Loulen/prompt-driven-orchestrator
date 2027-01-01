@@ -1004,7 +1004,9 @@ let session = host
   that is not `ended`. One a core before the contract 1.13 opened was stopped by the update (see
   [the runbook](runbook.md#sessions-an-earlier-version-left-open)): it keeps its key, its Projet, its
   configuration, its zoom and who started it, and its relaunch opens its Run, with a new `id` and a new
-  conversation.
+  conversation: find it again by its key (the shared module's bricks
+  [follow it](extension-ui.md#the-detail-of-a-session-hébergée) by themselves). When that Run does not
+  start, `hosted_session_changed` gives the session again as it was.
 - **Configuring** an agent session (`configure_session`, a whole `HostedConfig`) asks `session`
   × `configure` on it; the configuration replaces the whole previous one, is recorded and
   published at once, and applies at its next relaunch: a running agent keeps the one it was

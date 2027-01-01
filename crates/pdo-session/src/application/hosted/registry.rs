@@ -239,9 +239,15 @@ impl HostedRegistry {
             .retain(|e| e.record.run.is_some() || !e.record.is_live());
     }
 
-    /// Put back a record [`Self::take_ended`] took: no Run took it over.
+    /// Put back a record [`Self::take_ended`] took: no Run took it over. Said
+    /// as a change: a Run may have shown under its key, then been forgotten.
     pub fn put_back(&self, record: HostedRecord) {
-        self.lock().entries.push(Entry { record, seq: 0 });
+        let back = record.clone();
+        self.lock().entries.push(Entry {
+            record: back,
+            seq: 0,
+        });
+        self.publish(&record);
     }
 
     /// Forget the record `id`; nothing for a name not recorded.

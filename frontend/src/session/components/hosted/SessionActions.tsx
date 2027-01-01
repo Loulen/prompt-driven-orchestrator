@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RotateCcw, Square } from "lucide-react";
 import { Button, toast } from "../../../shared/ui/kit";
-import type { HostedSession } from "../../model/hostedSession";
+import { isLive, type HostedSession } from "../../model/hostedSession";
 import { useHostedSession } from "../../store/useHostedSession";
 import { errorAlreadyShown } from "../../../shared/http/operations";
 import "./hostedSession.css";
@@ -9,8 +9,9 @@ import "./hostedSession.css";
 /**
  * The gestures on a Session hébergée (CORE-125): what the host brings first
  * (`children`: « Full screen »…), then Terminate while it lives,
- * Relaunch once it ended. Each is the Opération its extension's would be; a
- * refusal shows under the buttons and in a toast.
+ * Relaunch once it ended (not a shell: none is opened any more). Each is the
+ * Opération its extension's would be; a refusal shows under the buttons and in
+ * a toast.
  */
 export default function SessionActions({ session: id, children }: { session: string; children?: ReactNode }) {
   const { session, terminate, relaunch } = useHostedSession(id);
@@ -38,27 +39,28 @@ export default function SessionActions({ session: id, children }: { session: str
       })
       .finally(() => setBusy(false));
   };
-  const ended = session?.state === "ended";
+  const live = session && isLive(session);
+  const relaunchable = session && !live && session.kind === "agent";
   return (
     <div className="hs-actions" data-testid="hosted-session-actions">
       {children}
       <span className="hs-actions__fill" />
-      {session &&
-        (ended ? (
-          <Button icon={RotateCcw} disabled={busy} onClick={() => run("Relaunch", relaunch)} data-testid="hosted-session-relaunch">
-            Relaunch
-          </Button>
-        ) : (
-          <Button
-            icon={Square}
-            tone="danger"
-            disabled={busy}
-            onClick={() => run("Terminate", terminate)}
-            data-testid="hosted-session-terminate"
-          >
-            Terminate
-          </Button>
-        ))}
+      {relaunchable && (
+        <Button icon={RotateCcw} disabled={busy} onClick={() => run("Relaunch", relaunch)} data-testid="hosted-session-relaunch">
+          Relaunch
+        </Button>
+      )}
+      {live && (
+        <Button
+          icon={Square}
+          tone="danger"
+          disabled={busy}
+          onClick={() => run("Terminate", terminate)}
+          data-testid="hosted-session-terminate"
+        >
+          Terminate
+        </Button>
+      )}
       {error && (
         <span className="hs-error" role="alert" data-testid="hosted-session-error">
           {error}

@@ -243,6 +243,10 @@ async fn a_stopped_session_relaunches_as_a_run_under_its_key() {
     let refused = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap_err();
     assert_eq!(refused.message, "no");
     assert_eq!(w.session("a").id, WORKS, "it stays as it was");
+    // And is said again: a Run that does not start shows under its key first.
+    let said = w.host.events();
+    let said = HostedSessionChanged::from_event(&said.last().unwrap().1).unwrap();
+    assert_eq!(said.session, w.session("a"));
 
     let taken = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap();
     assert!(taken.run_id.is_some());

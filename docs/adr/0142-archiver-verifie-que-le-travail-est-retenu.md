@@ -37,6 +37,8 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
    Un Run mis de côté (ADR-0133) n'est sur aucun Runner : son travail non commité et ses commits
    non poussés sont dans son Point de reprise, que l'archivage supprime. Le daemon le lit sur le
    dépôt distant, sans dépendre du Runner quitté, et le refus les nomme avec la raison `set_aside`.
+   Un commit que l'agent a poussé lui-même n'est pas perdu : le daemon, qui n'apprend pas ce push,
+   lit les branches du dépôt distant avant de refuser.
    Ses dépôts secondaires en écriture, absents du Point de reprise, se demandent au Runner quitté,
    qui garde sa copie.
 4. **Illisible = non retenu.** On ne supprime jamais ce qu'on n'a pas pu vérifier.

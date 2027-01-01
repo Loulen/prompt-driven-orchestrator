@@ -282,3 +282,41 @@ fn an_older_resume_point_of_the_worktree_counts_only_when_a_relaunch_would_resto
         ["worktree/untracked.txt"]
     );
 }
+
+/// The daemon learns no push of an agent: its remote's branches say it.
+#[test]
+fn a_commit_the_agent_pushed_itself_is_held_by_the_branch_it_pushed() {
+    let remote = Remote::new();
+    let git_ref = resume_point_ref("r", "w", None);
+    let query = AsideQuery {
+        held: vec![git_ref.clone()],
+        ..AsideQuery::default()
+    };
+    let (daemon, a) = (remote.clone("daemon"), remote.clone("a"));
+    let refs = run(&daemon, &["for-each-ref"]);
+    work_in(&a);
+    let commit = commit_work(&a, "resume point").unwrap();
+    push(&a, &remote.url, &commit, &git_ref, &[]).unwrap();
+    assert_eq!(held_by(&remote, &daemon, &query).1.len(), 1);
+
+    // Under another name than the Run's branch, moved on since.
+    run(&a, &["push", "-q", &remote.url, "HEAD:refs/heads/topic"]);
+    let b = remote.clone("b");
+    run(&b, &["checkout", "-q", "topic"]);
+    run(&b, &["commit", "-q", "--allow-empty", "-m", "moved on"]);
+    run(&b, &["push", "-q", &remote.url, "topic"]);
+    let (files, commits) = held_by(&remote, &daemon, &query);
+    assert_eq!(commits, [""; 0]);
+    assert_eq!(files.len(), 3, "what it did not commit is still named");
+
+    // Another commit, never pushed, is named alone.
+    run(&a, &["commit", "-q", "--allow-empty", "-m", "never pushed"]);
+    let commit = commit_work(&a, "resume point").unwrap();
+    push(&a, &remote.url, &commit, &git_ref, &[]).unwrap();
+    assert_eq!(held_by(&remote, &daemon, &query).1, ["never pushed"]);
+    assert_eq!(run(&daemon, &["for-each-ref"]), refs, "its refs stay");
+    assert!(
+        !daemon.join(".git/FETCH_HEAD").exists(),
+        "nor its last fetch"
+    );
+}

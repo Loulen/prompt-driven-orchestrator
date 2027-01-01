@@ -192,7 +192,8 @@ pub fn restore(
 /// What the Points de reprise of Run `run_id` on `url` hold that no branch
 /// does, among those `query` names: the files their nodes had not committed,
 /// from the run dir, and the commits they had not pushed. Read in `repo`, the
-/// objects of those refs fetched there. One no longer on `url` holds nothing.
+/// objects of those refs fetched there, its own refs left as they are. One no
+/// longer on `url` holds nothing.
 pub fn held_work(
     repo: &Path,
     url: &str,
@@ -209,9 +210,8 @@ pub fn held_work(
     if points.is_empty() {
         return Ok(state);
     }
-    let mut fetch = vec!["fetch", "--quiet", "--no-tags", url];
-    fetch.extend(points.iter().map(|(name, _)| name.as_str()));
-    git(repo, &fetch, env).context("fetch the Points de reprise")?;
+    let names: Vec<&str> = points.iter().map(|(name, _)| name.as_str()).collect();
+    fetch_objects(repo, url, &names, env).context("fetch the Points de reprise")?;
     let (mut counted, older): (Vec<_>, Vec<_>) = points
         .into_iter()
         .partition(|(name, _)| query.held.contains(name));
@@ -226,6 +226,7 @@ pub fn held_work(
         }
     }
     counted.extend(newest.map(|(_, point)| point));
+    let mut bases = Vec::new();
     for (name, sha) in counted {
         let folder = folder_of_ref(run_id, &name).unwrap_or_default();
         let base = git(repo, &["rev-parse", &format!("{sha}^")], &[])?;
@@ -241,15 +242,64 @@ pub fn held_work(
                 state.files.push(file);
             }
         }
-        let commits = unheld_commits(repo, &base, &query.pushed)
+        bases.push((name, base));
+    }
+    state.commits = commits_held_nowhere(repo, &bases, &query.pushed)?;
+    if !state.commits.is_empty() {
+        // An agent pushes its commits itself, to the branch it wants: only the
+        // remote knows it, asked when something looks lost.
+        let heads = branch_heads(repo, url, env).context("read the branches of the remote")?;
+        let pushed = [&query.pushed[..], &heads].concat();
+        state.commits = commits_held_nowhere(repo, &bases, &pushed)?;
+    }
+    Ok(state)
+}
+
+/// The commits of `bases`, the heads the Points de reprise named beside them
+/// were taken on, that neither `repo` nor `pushed` holds, each once.
+fn commits_held_nowhere(
+    repo: &Path,
+    bases: &[(String, String)],
+    pushed: &[String],
+) -> anyhow::Result<Vec<CloneCommit>> {
+    let mut found: Vec<CloneCommit> = Vec::new();
+    for (name, base) in bases {
+        let commits = unheld_commits(repo, base, pushed)
             .map_err(|why| anyhow::anyhow!("the commits of {name}: {}", why.trim()))?;
         for (sha, subject) in commits {
-            if !state.commits.iter().any(|c| c.sha == sha) {
-                state.commits.push(CloneCommit { sha, subject });
+            if !found.iter().any(|c| c.sha == sha) {
+                found.push(CloneCommit { sha, subject });
             }
         }
     }
-    Ok(state)
+    Ok(found)
+}
+
+/// The commit of every branch of `url`, fetched into `repo`.
+fn branch_heads(repo: &Path, url: &str, env: &[(String, String)]) -> anyhow::Result<Vec<String>> {
+    let heads = listed(repo, url, &["refs/heads/*".to_string()], env)?;
+    let mut heads: Vec<String> = heads.into_iter().map(|(_, sha)| sha).collect();
+    heads.sort();
+    heads.dedup();
+    if !heads.is_empty() {
+        // By commit: thousands of branches asked by name take git seconds.
+        let commits: Vec<&str> = heads.iter().map(String::as_str).collect();
+        fetch_objects(repo, url, &commits, env)?;
+    }
+    Ok(heads)
+}
+
+/// Fetch what `refs` of `url`, names or commits, hold into `repo`: no ref of
+/// it is written, nor the date of its last fetch.
+fn fetch_objects(
+    repo: &Path,
+    url: &str,
+    refs: &[&str],
+    env: &[(String, String)],
+) -> anyhow::Result<()> {
+    let quietly = ["--quiet", "--no-tags", "--no-write-fetch-head"];
+    let args = [&["fetch"], &quietly[..], &[url], refs].concat();
+    git(repo, &args, env).map(|_| ())
 }
 
 /// Delete every hidden ref of Run `run_id` from `url`, pushing from `repo`.

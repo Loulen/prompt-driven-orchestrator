@@ -117,15 +117,10 @@ fn commits_outside(
     held: &[&str],
     pushed: &[String],
 ) -> Result<Vec<(String, String)>, String> {
-    let known: Vec<&str> = pushed
-        .iter()
-        .map(String::as_str)
-        .filter(|sha| is_safe_ref(sha))
-        .filter(|sha| run_git(dir, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok())
-        .collect();
+    let known = known_commits(dir, pushed)?;
     let mut args = vec!["log", "--format=%H%x1f%s", head, "--not"];
     args.extend(held);
-    args.extend(known);
+    args.extend(known.iter().map(String::as_str));
     args.push("--");
     let out = run_git(dir, &args).map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&out)
@@ -133,4 +128,21 @@ fn commits_outside(
         .filter_map(|line| line.split_once('\u{1f}'))
         .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
         .collect())
+}
+
+/// The commits of `shas` the repository of `dir` knows, asked in one git: they
+/// may be every branch of a remote.
+fn known_commits(dir: &Path, shas: &[String]) -> Result<Vec<String>, String> {
+    let safe: Vec<&str> = shas
+        .iter()
+        .map(String::as_str)
+        .filter(|sha| is_safe_ref(sha))
+        .collect();
+    if safe.is_empty() {
+        return Ok(Vec::new());
+    }
+    let args = [&["rev-list", "--no-walk", "--ignore-missing"], &safe[..]].concat();
+    let out = run_git(dir, &args).map_err(|e| e.to_string())?;
+    let known = String::from_utf8_lossy(&out);
+    Ok(known.lines().map(str::to_string).collect())
 }

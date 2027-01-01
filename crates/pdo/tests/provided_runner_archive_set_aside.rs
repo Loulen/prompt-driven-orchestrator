@@ -6,6 +6,7 @@
 //!   Run ended since or not; nothing is touched, and `force` archives it;
 //! - the Runner it left has no say: gone, the archive still names the work;
 //! - but for its secondary repositories, whose work only its copy there holds;
+//! - a commit its agent pushed itself is not lost, whatever branch holds it;
 //! - its remote out of reach, nobody can tell: refused, `unreadable`;
 //! - without any work, it archives as ever.
 
@@ -110,6 +111,33 @@ async fn its_commit_never_pushed_refuses_its_archive() {
     let run_id = set_aside(&f, false, true, |dir| sha = commits_it(dir)).await;
     let commits = json!([{ "sha": sha, "subject": "never pushed" }]);
     is_refused(&f, &run_id, commits, json!([])).await;
+}
+
+/// The daemon never learned that push: it asks the remote.
+#[tokio::test]
+async fn its_commit_the_agent_pushed_itself_refuses_nothing() {
+    let f = fixture(AGENT_YAML, RUNNER, false).await;
+    for (ended, to) in [(false, "HEAD"), (true, "HEAD:refs/heads/topic")] {
+        let run_id = set_aside(&f, false, ended, |dir| {
+            commits_it(dir);
+            git(dir, &["push", "-q", "origin", to]);
+        })
+        .await;
+        assert!(hidden_ref(&f.daemon, &run_id).is_some());
+        let (status, body) = archive(&f, &run_id, json!({})).await;
+        assert_eq!(
+            (status, &body["status"]),
+            (200, &json!("archived")),
+            "{body}"
+        );
+    }
+    let run_id = set_aside(&f, false, true, |dir| {
+        commits_it(dir);
+        git(dir, &["push", "-q", "origin", "HEAD"]);
+        std::fs::write(dir.join("later.txt"), "not committed\n").unwrap();
+    })
+    .await;
+    is_refused(&f, &run_id, json!([]), json!(["worktree/later.txt"])).await;
 }
 
 #[tokio::test]

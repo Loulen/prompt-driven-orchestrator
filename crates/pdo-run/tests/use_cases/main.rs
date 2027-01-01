@@ -21,6 +21,7 @@ mod forced_route;
 mod gestures;
 mod halt_at_end;
 mod import_files;
+mod late_unrouted;
 mod late_verdicts;
 mod loop_laps;
 mod manual_start;

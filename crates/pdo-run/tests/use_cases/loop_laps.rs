@@ -105,6 +105,15 @@ pub fn starts(w: &World) -> Vec<String> {
 /// `pdo complete`, or of a « Mark done » (`sweep_first`). What that started.
 pub async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &str) -> Vec<String> {
     let before = starts(w).len();
+    log_end(w, node, lap, verdict).await;
+    route(w, sweep_first, node).await;
+    let mut started = starts(w).split_off(before);
+    started.sort();
+    started
+}
+
+/// The first half of [`end`]: the end of `node` is in the log, nothing follows yet.
+pub async fn log_end(w: &World, node: &str, lap: i64, verdict: &str) {
     let dir = worktree(w, "r1").join(format!(".pdo/artifacts/{node}/iter-{lap}/out"));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -115,15 +124,16 @@ pub async fn end(w: &World, sweep_first: bool, node: &str, lap: i64, verdict: &s
     let mut ended = event("r1", EventKind::NodeCompleted, Some(node));
     ended.iter = Some(lap);
     w.runs.append_event().execute(&ended).await.unwrap();
+}
+
+/// The second half of [`end`]: what follows the end of `node`.
+pub async fn route(w: &World, sweep_first: bool, node: &str) {
     let order = if sweep_first {
         CompletionOrder::SweepFirst
     } else {
         CompletionOrder::CompletionFirst
     };
     complete_node(&w.runs, "r1", node, order, false).await;
-    let mut started = starts(w).split_off(before);
-    started.sort();
-    started
 }
 
 const NOTHING: [&str; 0] = [];

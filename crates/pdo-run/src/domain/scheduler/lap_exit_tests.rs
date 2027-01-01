@@ -2,6 +2,7 @@
 //! last lap, unless they no longer can.
 
 use super::convergence_tests::node;
+use super::end_is_dead;
 use super::lap_play_tests::{play, Play, NOTHING, TRIANGLE};
 use crate::domain::state::NodeStatus;
 
@@ -223,4 +224,53 @@ fn the_sweep_holds_a_node_after_the_loop_until_its_feeder_ran_the_lap() {
     assert_eq!(p.log, NOTHING, "b ran lap 1 and is due at lap 2");
     assert_eq!(p.done("a", "x"), ["b2"]);
     assert_eq!(p.done("b", "x"), ["c2", "ship1"]);
+}
+
+/// `c` leads to `End` on PASS, `d` (run when `a` says GO) asks for another lap on
+/// FAIL. Both are at work on lap 1.
+fn one_exits_one_loops(max_iter: i64) -> Play {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "d", "GO"),
+        ("c", "end", "PASS"),
+        ("c", "a", "REDO"),
+        ("d", "a", "FAIL"),
+    ];
+    let mut p = play(&edges, &["a", "c", "d"], max_iter, &[]);
+    assert_eq!(p.done("a", "GO"), ["c1", "d1"]);
+    p
+}
+
+fn end_dead(p: &Play) -> bool {
+    end_is_dead(&p.pipeline, &p.run, &p.fields, &p.vars)
+}
+
+/// `d` ended and its edge back is not routed yet: the next lap may still lead
+/// `c` to `End`.
+#[test]
+fn a_lap_another_member_asked_for_keeps_end_alive() {
+    let mut p = one_exits_one_loops(3);
+    p.settle("c", "FAIL");
+    p.settle("d", "FAIL");
+    assert!(!end_dead(&p));
+}
+
+#[test]
+fn a_lap_asked_for_past_the_bound_does_not_keep_end_alive() {
+    let mut p = one_exits_one_loops(1);
+    p.settle("c", "FAIL");
+    p.settle("d", "FAIL");
+    assert!(end_dead(&p));
+}
+
+/// `d` asked for lap 2, which did not take it: its edge back says nothing of lap 3.
+#[test]
+fn a_lap_already_taken_does_not_keep_end_alive() {
+    let mut p = one_exits_one_loops(3);
+    p.settle("c", "FAIL");
+    assert_eq!(p.done("d", "FAIL"), ["a2"]);
+    assert_eq!(p.done("a", "NO"), ["c2"]);
+    p.settle("c", "FAIL");
+    assert!(end_dead(&p));
 }

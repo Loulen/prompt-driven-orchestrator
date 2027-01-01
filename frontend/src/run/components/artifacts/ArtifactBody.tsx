@@ -3,7 +3,6 @@ import Markdown from "react-markdown";
 import { REMARK_PLUGINS } from "../../../shared/markdown/plugins";
 import type { Components } from "react-markdown";
 import type { FileInfo } from "../../api/nodes";
-import type { PortType } from "../../../shared/generated/PortType";
 import { artifactDownloadUrl, artifactUrl } from "../../api/artifacts";
 import { frontmatterEntries } from "../../model/frontmatter";
 import FrontmatterView from "./FrontmatterView";
@@ -16,7 +15,6 @@ import { hasInjectedBlock } from "../../model/injectedBlocks";
 export default function ArtifactBody({
   runId,
   portName,
-  portType,
   isImage,
   isHtml,
   isInline,
@@ -35,7 +33,6 @@ export default function ArtifactBody({
 }: {
   runId: string;
   portName: string;
-  portType: PortType;
   isImage: boolean;
   isHtml: boolean;
   isInline: boolean;
@@ -100,7 +97,6 @@ export default function ArtifactBody({
           files={files}
           filesLoading={filesLoading}
           fileIndex={fileIndex}
-          portType={portType}
           onZoom={onZoom}
         />
       ) : isHtml ? (

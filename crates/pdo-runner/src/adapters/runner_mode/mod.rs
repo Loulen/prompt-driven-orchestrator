@@ -63,6 +63,7 @@ use drain::{Drain, Next};
 pub(crate) use link::CurrentLink;
 use link::{reconnect, Inbound, LinkSink};
 pub use options::RunnerModeOptions;
+pub(crate) use reference::redact;
 
 /// One Run the Runner holds.
 #[derive(Debug, Clone)]

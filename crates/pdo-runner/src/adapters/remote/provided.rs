@@ -79,11 +79,11 @@ impl ProvidedRunner for RemoteRunner {
         let Some(address) = self.run_address(run_id) else {
             return;
         };
-        let branch = format!("pdo/run-{run_id}");
         let (url, env) = self.daemon_push(run_id, &address);
+        let (branch, shown) = (format!("pdo/run-{run_id}"), shown_remote(&url));
         match files::delete_remote_branch(daemon_root, &url, &branch, &env) {
-            Ok(()) => info!("run {run_id}: not created; its branch {branch} deleted from {url}"),
-            Err(e) => warn!("run {run_id}: not created; its branch {branch} left on {url}: {e:#}"),
+            Ok(()) => info!("run {run_id}: not created; its branch {branch} deleted from {shown}"),
+            Err(e) => warn!("run {run_id}: not created; {branch} left on {shown}: {e:#}"),
         }
     }
 

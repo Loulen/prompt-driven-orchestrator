@@ -226,11 +226,14 @@ impl Holding {
 
     /// The daemon asks for lap 2 of the node of `run`.
     fn launch_again(&self, run: &str) {
+        let mut harness = pdo_harness::registry::claude();
+        // A resume is refused without its harness: one every machine has.
+        harness.binary = "sh".into();
         let command = crate::domain::contract::ResumeCommand {
             key: crate::domain::contract::AttemptKey::new(run, "w", 2, 1),
             session: session(run, 2),
             working_dir: self.root.path().join(run),
-            harness: Box::new(pdo_harness::registry::claude()),
+            harness: Box::new(harness),
             effort: None,
             session_id: None,
             sandbox: None,

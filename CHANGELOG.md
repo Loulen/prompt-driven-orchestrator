@@ -15,6 +15,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.148.6
+
+- An image list opened from a Run shows one image at a time, the one the header names: "Next file",
+  "Previous file" and the arrow keys now change the image, where only the file number moved.
+
 ## 2.148.5
 
 - "Edit project" scrolls to the reason when it refuses a Save, a variable or a local folder: with

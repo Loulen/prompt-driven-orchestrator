@@ -36,6 +36,8 @@ pub struct FakeRuns {
     pub runner: Mutex<Option<String>>,
     /// Why no Runner takes an agent that opens.
     pub nowhere: Mutex<Option<AssignmentRefusal>>,
+    /// Another gesture brings a session back just before the next resume.
+    pub back_already: Mutex<bool>,
     /// A Run that opens stays in preparation.
     pub preparing: Mutex<bool>,
     /// Runs once, when a Run is next asked where it is.
@@ -57,6 +59,7 @@ impl FakeRuns {
             freed: Mutex::default(),
             runner: Mutex::default(),
             nowhere: Mutex::default(),
+            back_already: Mutex::default(),
             preparing: Mutex::default(),
             on_next_place: Mutex::default(),
             root: tempfile::tempdir().unwrap(),
@@ -185,11 +188,19 @@ impl HostedRuns for FakeRuns {
         answer: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), HostedRefusal>> {
         Box::pin(async move {
-            let gesture = answer.map_or("resume".into(), |said| format!("resume `{said}`"));
+            let back = std::mem::take(&mut *self.back_already.lock().unwrap());
+            let gesture = match answer {
+                Some(said) if !back => format!("resume `{said}`"),
+                _ => "resume".into(),
+            };
             self.on(&gesture, run_id, |record| {
                 record.come_back("t");
                 self.start(record);
-            })
+            })?;
+            match back {
+                true => Err(HostedRefusal::new(409, "the session is not set aside")),
+                false => Ok(()),
+            }
         })
     }
 

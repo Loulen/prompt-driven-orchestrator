@@ -16,8 +16,10 @@ api: minor
   machine of the daemon or not.
 - It is a Run of its own, without a Project: the Runs list hides it, its "Sessions" filter shows it, and the Stats count
   its cost with the sessions.
-- `pdo support resume` resumes the one set aside without a question; `pdo support status` also says `preparing` and
-  `set aside`; `pdo support source`, run on a Runner, clones the core's code there.
+- **A question asked while the agent starts or resumes reaches it**: it is sent once the agent reads its input, and
+  refused, with nothing sent, when it does not (the code `support_agent_not_reading`).
+- `pdo support resume` resumes the one set aside without a question; `pdo support status` also says `preparing`,
+  `set aside` and `resuming`; `pdo support source`, run on a Runner, clones the core's code there.
 - A support agent opened by an earlier version is closed when the daemon starts; your last choice is kept.
 - Extension API: contract 1.18. `AssignmentRequest::holds_no_place` says that a Run takes no place: count it nowhere, and
   refuse it with a reason instead of having it wait. `RunnerProvider::would_assign` is asked where a Run would go without

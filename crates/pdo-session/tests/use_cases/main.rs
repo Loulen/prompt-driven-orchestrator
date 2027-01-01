@@ -19,6 +19,7 @@ mod status;
 mod support;
 mod support_idle;
 mod support_sources;
+mod support_typing;
 mod sweep;
 mod terminal;
 mod terminal_text;

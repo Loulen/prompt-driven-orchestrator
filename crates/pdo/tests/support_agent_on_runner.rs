@@ -269,6 +269,9 @@ async fn idle_it_is_set_aside_and_a_question_resumes_its_conversation() {
     agent_when(&f, "alice", |s| s["phase"] == "set_aside").await;
     let (status, resumed) = post_as(&url, "/sessions/support/resume", "alice", None).await;
     assert_eq!(status, 200, "{resumed}");
+    // Asked twice: the second finds it resuming, or back.
+    let (status, again) = post_as(&url, "/sessions/support/resume", "alice", None).await;
+    assert_eq!(status, 200, "{again}");
     let back = agent_when(&f, "alice", |s| s["phase"] == "ready").await;
     assert_eq!(back["run_id"], run_id, "{back:#}");
 }

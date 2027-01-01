@@ -152,6 +152,38 @@ pub struct FakeTmux {
     /// Runs once, inside the next `list_pdo_sessions`, after the list is taken.
     #[allow(clippy::type_complexity)]
     pub on_next_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The harness every session runs, its screen in place of `sessions`'.
+    pub harness: Mutex<Option<FakeHarness>>,
+}
+
+/// Claude Code in a terminal: slow to read its input, it shows no input box
+/// for its first `starting` screens, and takes no Enter before.
+#[derive(Default)]
+pub struct FakeHarness {
+    pub starting: usize,
+    /// How many Enters it does not take once it reads.
+    pub deaf_to: usize,
+    /// What its input holds.
+    pub input: String,
+    /// The messages it received.
+    pub received: Vec<String>,
+}
+
+impl FakeHarness {
+    fn screen(&mut self) -> String {
+        if self.starting > 0 {
+            self.starting -= 1;
+            return "Starting...".into();
+        }
+        claude_screen(&self.input.lines().collect::<Vec<_>>())
+    }
+
+    fn enter(&mut self) {
+        if self.starting == 0 && self.deaf_to == 0 {
+            self.received.push(std::mem::take(&mut self.input));
+        }
+        self.deaf_to = self.deaf_to.saturating_sub(1);
+    }
 }
 
 impl FakeTmux {
@@ -270,6 +302,9 @@ impl Tmux for FakeTmux {
     }
 
     fn capture(&self, name: &str) -> Option<String> {
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            return Some(harness.screen());
+        }
         self.sessions.lock().unwrap().get(name).cloned()
     }
 
@@ -290,6 +325,9 @@ impl Tmux for FakeTmux {
             .lock()
             .unwrap()
             .push((name.into(), text.into()));
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            harness.input.push_str(text);
+        }
         true
     }
 
@@ -298,6 +336,9 @@ impl Tmux for FakeTmux {
             return false;
         }
         self.entered.lock().unwrap().push(name.into());
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            harness.enter();
+        }
         true
     }
 
@@ -309,6 +350,11 @@ impl Tmux for FakeTmux {
             .lock()
             .unwrap()
             .push((name.into(), key.clone()));
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            if *key == pdo_harness::probes::Keystroke::Key("C-u") {
+                harness.input.clear();
+            }
+        }
         true
     }
 

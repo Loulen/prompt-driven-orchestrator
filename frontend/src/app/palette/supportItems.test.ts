@@ -53,8 +53,10 @@ describe("the Support group of the palette", () => {
     expect(sections[1].title).toBe("Support");
   });
 
-  it("says the open agent is set aside", () => {
+  it("says the open agent is set aside, or resuming", () => {
     const [show] = supportItems("", asideSupportAgent, gestures());
     expect(show.hint).toBe("claude · opus · set aside");
+    const resuming = { ...asideSupportAgent, set_aside: { ...asideSupportAgent.set_aside!, resuming: true } };
+    expect(supportItems("", resuming, gestures())[0].hint).toBe("claude · opus · resuming");
   });
 });

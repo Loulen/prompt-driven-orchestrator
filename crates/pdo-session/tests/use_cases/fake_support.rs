@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pdo_extension_api::{
     AssignmentRefusal, EndReason, HostedConfig, HostedRefusal, HostedSetAside, OpenSession,
@@ -11,14 +12,15 @@ use pdo_session::application::hosted::{HostedRegistry, HostedRuns};
 use pdo_session::application::ports::BoxFuture;
 use pdo_session::application::session_ledger::SessionLedger;
 use pdo_session::application::support::{
-    NotOpened, Support, SupportAgents, SupportOpening, SupportPlace, SupportRuns, SupportSessions,
+    NotOpened, Patience, Support, SupportAgents, SupportOpening, SupportPlace, SupportRuns,
+    SupportSessions,
 };
 use pdo_session::domain::hosted::HostedRecord;
 use pdo_session::domain::names::session_run_session_name;
 use pdo_session::domain::support::SUPPORT_OPENER;
 
 use crate::fake_runs::FakeRuns;
-use crate::fakes::{FakeTmux, Host, HostedRecords, Waits};
+use crate::fakes::{FakeHarness, FakeTmux, Host, HostedRecords, Inputs, Questions, Waits};
 
 impl FakeRuns {
     fn place_now(&self) -> SupportPlace {
@@ -148,6 +150,9 @@ pub(crate) struct Around {
     pub(crate) runs: Arc<FakeRuns>,
     pub(crate) waits: Arc<Waits>,
     pub(crate) registry: Arc<HostedRegistry>,
+    /// Whether its harness declares its input box: only then it is read.
+    pub(crate) inputs: Arc<Inputs>,
+    pub(crate) questions: Arc<Questions>,
     pub(crate) root: tempfile::TempDir,
 }
 
@@ -165,8 +170,24 @@ impl Around {
             runs,
             waits: Arc::default(),
             registry,
+            inputs: Inputs::none(),
+            questions: Questions::read("claude", None),
             root: tempfile::tempdir().unwrap(),
         }
+    }
+
+    /// The same, its agents on `harness`, which shows its input box.
+    pub(crate) fn on_harness(mut self, harness: FakeHarness) -> Self {
+        *self.tmux.harness.lock().unwrap() = Some(harness);
+        self.inputs = Inputs::claude();
+        self
+    }
+
+    /// What its harness received, and what its input still holds.
+    pub(crate) fn received(&self) -> (Vec<String>, String) {
+        let harness = self.tmux.harness.lock().unwrap();
+        let harness = harness.as_ref().expect("on a harness");
+        (harness.received.clone(), harness.input.clone())
     }
 
     /// The use cases over it, choosing among `agents`; a second one is the
@@ -178,11 +199,19 @@ impl Around {
                 runs: self.runs.clone(),
                 records: self.registry.clone(),
                 waits: self.waits.clone(),
+                inputs: self.inputs.clone(),
+                questions: self.questions.clone(),
+                typing: Arc::default(),
             },
             agents,
             self.host.clone(),
             self.root.path().join("support"),
         )
+        .with_patience(Patience {
+            reads_within: Duration::from_millis(500),
+            follows_within: Duration::from_millis(20),
+            look_every: Duration::from_millis(1),
+        })
     }
 
     /// The Run opened last, and the session its terminal is known by.

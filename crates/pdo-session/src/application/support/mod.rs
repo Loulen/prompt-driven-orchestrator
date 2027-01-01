@@ -18,6 +18,7 @@ mod open;
 mod ports;
 mod sources;
 mod status;
+mod typing;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,11 +39,13 @@ pub use ports::{
 };
 pub use sources::{CoreSourceAt, SupportSources, SOURCE};
 pub use status::{StillThere, SupportAside, SupportPhase, SupportStatus};
+pub use typing::Patience;
 
 pub use crate::domain::support_run::{NotOpened, SupportOpening, SupportPlace};
 
+use crate::application::agent_input::TypingLocks;
 use crate::application::hosted::HostedRegistry;
-use crate::application::ports::{NodeWaits, Tmux};
+use crate::application::ports::{NodeInputs, NodeQuestions, NodeWaits, Tmux};
 use crate::domain::support::{support_dir, support_record_path, SupportAgent, SupportRecord};
 use crate::domain::support_sources::CoreSourceRefusal;
 
@@ -65,9 +68,12 @@ pub enum SupportError {
     Preparing,
     /// It is set aside, and was not resumed: why.
     NotResumed(String),
+    /// It reads no input: its harness starts, or a dialog holds its terminal.
+    /// Nothing was typed.
+    NotReading,
     /// The question is empty.
     EmptyQuestion,
-    /// tmux refused the question: it did not reach the agent.
+    /// The question did not leave the agent's input, or tmux refused it.
     NotDelivered,
     /// The agent did not start, or did not end.
     Failed(String),
@@ -84,6 +90,12 @@ pub struct SupportSessions {
     pub records: Arc<HostedRegistry>,
     /// The wait of their agent for its person.
     pub waits: Arc<dyn NodeWaits>,
+    /// The Profil de saisie of their harness.
+    pub inputs: Arc<dyn NodeInputs>,
+    /// The native question their agent asks.
+    pub questions: Arc<dyn NodeQuestions>,
+    /// One writer at a time in a terminal, with the other gestures that type.
+    pub typing: Arc<TypingLocks>,
 }
 
 /// The Agents de support of the daemon, one per Actor.
@@ -95,6 +107,8 @@ pub struct Support {
     /// Actor under it, for what is remembered of theirs.
     root: PathBuf,
     clock: Arc<dyn SupportClock>,
+    /// How long a question waits for an agent to read it.
+    patience: Patience,
     /// Where the changes of an agent go: the bus, hence `/ws`.
     events: Arc<dyn EventBus>,
     /// The clock of every live agent, by session.
@@ -121,6 +135,7 @@ impl Support {
             host,
             root,
             clock: Arc::new(SystemClock),
+            patience: Patience::default(),
             events: Arc::new(BroadcastEventBus::new(1)),
             idle: Mutex::default(),
             starts: AtomicU64::new(0),
@@ -145,6 +160,12 @@ impl Support {
     /// The same, on `clock`.
     pub fn with_clock(mut self, clock: Arc<dyn SupportClock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// The same, a question waiting `patience` for its agent.
+    pub fn with_patience(mut self, patience: Patience) -> Self {
+        self.patience = patience;
         self
     }
 

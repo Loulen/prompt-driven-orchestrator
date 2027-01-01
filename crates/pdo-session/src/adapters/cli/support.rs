@@ -37,8 +37,9 @@ pub enum SupportAction {
         json: bool,
     },
     /// Ask your open support agent a question: typed into its terminal and
-    /// submitted. Set aside on its Runner, it resumes its conversation and
-    /// reads the question first.
+    /// submitted once it reads its input (refused when it does not, a few
+    /// seconds later). Set aside on its Runner, it resumes its conversation
+    /// and reads the question first.
     Ask {
         question: String,
         #[arg(long)]
@@ -188,6 +189,7 @@ fn status_line(status: &Value) -> String {
     }
     let phase = match status["phase"].as_str() {
         Some("preparing") => "preparing",
+        Some("set_aside") if status["set_aside"]["resuming"] == true => "resuming",
         Some("set_aside") => "set aside",
         _ => "open",
     };
@@ -220,7 +222,10 @@ mod tests {
         );
         let mut aside = open.clone();
         aside["phase"] = json!("set_aside");
+        aside["set_aside"] = json!({ "resuming": false });
         assert!(status_line(&aside).starts_with("pdo-support-operator\tset aside\t"));
+        aside["set_aside"]["resuming"] = json!(true);
+        assert!(status_line(&aside).starts_with("pdo-support-operator\tresuming\t"));
         let closed = json!({ "session": "pdo-support-operator", "alive": false, "agent": null });
         assert_eq!(status_line(&closed), "pdo-support-operator\tclosed");
     }

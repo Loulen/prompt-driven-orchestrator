@@ -66,6 +66,13 @@ pub(super) fn refused(e: SupportError) -> Response {
             "support_agent_not_resumed",
             format!("your support agent is set aside and did not resume: {why}"),
         ),
+        SupportError::NotReading => (
+            StatusCode::CONFLICT,
+            "support_agent_not_reading",
+            "your support agent does not read questions now, and yours was not sent: it is still \
+             starting, or its terminal waits for an answer. Look at its terminal, then ask again"
+                .into(),
+        ),
         SupportError::NotDelivered => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "question_not_delivered",

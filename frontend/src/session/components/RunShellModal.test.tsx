@@ -124,7 +124,7 @@ describe("RunShellModal", () => {
     expect(consumeTerminalFocus()).toBe(false);
   });
 
-  it("keeps Tab in the window, from the frame and from a focus left on the page", () => {
+  it("keeps Tab in the window, from its last control and from a focus left on the page", () => {
     late.on = true;
     openFromThePage();
     const close = screen.getByTestId("run-shell-close");

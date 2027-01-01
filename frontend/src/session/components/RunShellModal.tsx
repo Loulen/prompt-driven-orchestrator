@@ -35,7 +35,8 @@ export default function RunShellModal({ session, runName, onClose }: Props) {
   // The keyboard comes in at the opening, however the shell was opened: to the
   // frame, then to the terminal once it opens (its code may still be loading),
   // unless the user moved the focus meanwhile. Closing gives it back to the
-  // opener. A layout effect: it runs before the terminal's own effect, which
+  // control it was on, when that one is still there (an entry of a row's menu,
+  // closed since, is not). A layout effect: it runs before the terminal's own effect, which
   // consumes the intent.
   useLayoutEffect(() => {
     const opener = document.activeElement as HTMLElement | null;

@@ -1,7 +1,8 @@
 /**
  * CORE-494: a mouse click that shows a terminal gives it the keyboard focus.
  * The click arms an intent; the terminal that opens next consumes it. A
- * keyboard activation never arms one (nobody's focus is stolen), and an
+ * keyboard activation never arms one (nobody's focus is stolen), but the Run
+ * shell window, a modal, which arms it however it was opened. An
  * intent that nobody consumed soon enough lapses, so a later remount with no
  * click (a refetch) never takes the focus.
  */

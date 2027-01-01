@@ -102,13 +102,16 @@ impl<'a> Tidier<'a> {
     /// Stop what `tidy` stops of `run_id`: its sessions (each through
     /// `stop_session`, which the caller untracks first), then the processes
     /// whose working directory is under `dirs`, its Pipeline Manager's and
-    /// Run shell's trees aside for a Run ended.
+    /// Run shell's trees aside for a Run ended. `signalled` is called once all
+    /// that stops is chosen and asked to: what the Run launches from then on is
+    /// out of this tidy, whatever time its processes take to end.
     pub fn tidy(
         &self,
         run_id: &str,
         dirs: &[PathBuf],
         tidy: RunTidy,
         stop_session: &dyn Fn(&str),
+        signalled: impl FnOnce(),
     ) -> Stopped {
         let sessions = self.tmux.list_pdo_sessions();
         let mut stopped = Stopped {
@@ -129,9 +132,10 @@ impl<'a> Tidier<'a> {
             .flat_map(|s| self.tmux.pane_pids(s))
             .collect(),
         };
-        let (processes, killed) = self.stop_processes(dirs, Some(run_id), &spared);
-        stopped.processes = processes;
-        stopped.killed = killed;
+        let dirs = with_canonical(dirs);
+        let targets = self.signal_processes(&dirs, Some(run_id), &spared);
+        signalled();
+        (stopped.processes, stopped.killed) = self.wait_processes(&dirs, &targets);
         stopped
     }
 
@@ -147,25 +151,39 @@ impl<'a> Tidier<'a> {
         spared: &[u32],
     ) -> (Vec<String>, usize) {
         let dirs = with_canonical(dirs);
+        let targets = self.signal_processes(&dirs, run_id, spared);
+        self.wait_processes(&dirs, &targets)
+    }
+
+    /// Ask every process [`Self::stop_processes`] stops to end: which ones.
+    fn signal_processes(
+        &self,
+        dirs: &[PathBuf],
+        run_id: Option<&str>,
+        spared: &[u32],
+    ) -> Vec<ProcessEntry> {
         let census = census(self.proc_root);
         let me = std::process::id();
         let mut never = ancestors(&census, me);
         never.extend(descendants(&census, &[me]));
         never.extend(self.tmux.server_pid());
-        let targets: Vec<ProcessEntry> = processes_to_stop(&census, &dirs, run_id, spared, &never)
+        let targets: Vec<ProcessEntry> = processes_to_stop(&census, dirs, run_id, spared, &never)
             .into_iter()
             .cloned()
             .collect();
-        if targets.is_empty() {
-            return (Vec::new(), 0);
-        }
         for target in &targets {
             signal(target.pid, Signal::Term);
         }
+        targets
+    }
+
+    /// Give `targets` their time to end, then kill those that still run:
+    /// `pid (name)` of each, and how many were killed.
+    fn wait_processes(&self, dirs: &[PathBuf], targets: &[ProcessEntry]) -> (Vec<String>, usize) {
         let deadline = Instant::now() + self.grace;
         let mut running: Vec<&ProcessEntry> = targets.iter().collect();
         loop {
-            running.retain(|p| self.still_runs(p, &dirs));
+            running.retain(|p| self.still_runs(p, dirs));
             if running.is_empty() || Instant::now() >= deadline {
                 break;
             }

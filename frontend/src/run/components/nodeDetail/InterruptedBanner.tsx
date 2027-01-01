@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
+import ValidationEvidence from "./ValidationEvidence";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import {
   abnormalSessionEnd,
@@ -23,6 +24,10 @@ const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
 const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
 // The prefix of a harness PDO does not know (`harness_unknown: <detail>`).
 const HARNESS_UNKNOWN_PREFIX = "harness_unknown: ";
+// The prefix of a launch that failed (`spawn_aborted: <detail>`).
+const LAUNCH_FAILED_PREFIX = "spawn_aborted: ";
+// The prefix of a launch the Runner did not answer (`runner_unreachable: <detail>`).
+const LAUNCH_UNANSWERED_PREFIX = "runner_unreachable: ";
 // The prefix of a node whose delivery failed (`delivery_failed: <detail>`, #654).
 const DELIVERY_FAILED_PREFIX = "delivery_failed: ";
 // The prefixes of a node interrupted because its outputs did not validate: a
@@ -60,35 +65,6 @@ function LastLines({ text }: { text: string }) {
     <pre ref={ref} className="ri-banner__lines" data-testid="interrupted-banner-lines">
       {text}
     </pre>
-  );
-}
-
-/**
- * Why a node's outputs were refused, one line each: its frontmatter violations,
- * then its missing outputs (#490). Nothing when the node carries neither.
- */
-export function ValidationEvidence({ node }: { node: NodeState }) {
-  return (
-    <>
-      {node.frontmatter_violations && node.frontmatter_violations.length > 0 && (
-        <ul className="ri-banner__list" data-testid="frontmatter-violation-list">
-          {node.frontmatter_violations.map((v, i) => (
-            <li key={i}>
-              {v.port}.{v.field}: {v.reason}
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* #490: a `script` node failing on a MISSING output used to paint the
-          banner with an empty list. */}
-      {node.missing_outputs && node.missing_outputs.length > 0 && (
-        <ul className="ri-banner__list" data-testid="missing-output-list">
-          {node.missing_outputs.map((m) => (
-            <li key={m}>Missing outputs: {m}</li>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }
 
@@ -152,6 +128,23 @@ function interruptedBanner(node: NodeState): {
       text: "pick another, then Reopen",
       tip: "Unknown harness · no session started · give it a known harness in Edit › Edit for this run, Save, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_UNKNOWN_PREFIX.length)),
+    };
+  }
+  // Nor did one when the launch itself failed (FP of CORE-776).
+  if (reason?.startsWith(LAUNCH_FAILED_PREFIX)) {
+    return {
+      title: "Launch failed",
+      text: "fix the cause, then Reopen",
+      tip: "Launch failed · no session started · fix the cause below, then Reopen",
+      children: reasonDetail(reason.slice(LAUNCH_FAILED_PREFIX.length)),
+    };
+  }
+  // Its Runner may have opened the session all the same: nothing says it ran or not.
+  if (reason?.startsWith(LAUNCH_UNANSWERED_PREFIX)) {
+    return {
+      title: "Launch unanswered",
+      text: "its Runner did not answer",
+      children: reasonDetail(reason.slice(LAUNCH_UNANSWERED_PREFIX.length)),
     };
   }
   // A delivery that failed is no dead session (CORE-405): its push, refused by

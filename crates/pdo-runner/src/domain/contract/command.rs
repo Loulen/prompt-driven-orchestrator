@@ -57,6 +57,11 @@ pub struct NodeCommand {
     /// side: only earlier attempts of its own iteration.
     #[serde(default)]
     pub iterations: Iterations,
+    /// The file that says this session never opened, on the daemon's disk:
+    /// the session deletes it before anything else. Never sent to a provided
+    /// Runner, whose answer deletes it.
+    #[serde(skip)]
+    pub unopened: Option<PathBuf>,
 }
 
 /// What runs in a node's session.
@@ -178,6 +183,7 @@ mod tests {
             interactive: true,
             session_env: vec![],
             iterations: Iterations::InSequence,
+            unopened: None,
         }
     }
 

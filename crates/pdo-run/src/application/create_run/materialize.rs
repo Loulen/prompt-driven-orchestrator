@@ -1,7 +1,9 @@
 //! A new Run on disk: its worktree cut from the source ref, provisioned, its
-//! skills delivered, its secondary snapshots, its `RunStarted` appended, its
-//! pipeline copied beside it and its `_input/`. Each failure before the append
-//! takes back what was already made: a refused Run leaves nothing behind.
+//! skills delivered, its secondary snapshots, its pipeline copied beside it,
+//! its `_input/`, its variables, then its `RunStarted` appended. The append
+//! comes last: whatever stops the daemon after it, the Run has all it needs to
+//! start (`cut_creation`). Each failure before it takes back what was already
+//! made: a refused Run leaves nothing behind, no secret either.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,6 +14,7 @@ use pdo_kernel::extension_host::GitRefusal;
 use pdo_runner::application::registry::refused_by_runner;
 use pdo_runner::application::workspaces::Workspaces;
 use pdo_runner::application::Runner;
+use pdo_workspace::domain::declared_env::DeclaredVar;
 use pdo_workspace::domain::provisioning::ProvisioningPlan;
 use pdo_workspace::domain::worktree_layout::{
     default_run_dir, secondary_snapshot_in, work_dir_in, worktree_in,
@@ -19,7 +22,7 @@ use pdo_workspace::domain::worktree_layout::{
 use tracing::{error, warn};
 
 use super::payload::Started;
-use super::pipeline_copy::copy_pipeline_to_run;
+use super::pipeline_copy::{copy_pipeline_to_run, remove_pipeline_copy};
 use super::request::InputFile;
 use super::target::{Launchable, Refusal, Target};
 use crate::application::events::append_event;
@@ -38,6 +41,8 @@ pub(super) struct Materials<'a> {
     /// The prompt, written to `_input/output.md`.
     pub input: &'a str,
     pub attachments: &'a [InputFile],
+    /// Its own variables, their secrets included.
+    pub env: Vec<DeclaredVar>,
 }
 
 fn internal(message: String) -> Refusal {
@@ -59,48 +64,76 @@ pub(super) async fn materialize(
         Some(target) => make_worktree(state, run_id, started, target, &materials).await?,
         None => make_work_dir(state, run_id, started, &materials).await?,
     };
-    let Materials {
-        target,
-        run_dir,
-        launchable,
-        input,
-        attachments,
-        ..
-    } = materials;
+    let run_dir = materials.run_dir;
+    if materials.target.is_some() && run_dir == default_run_dir(&state.repo_root, run_id) {
+        // Run dirs are watched individually and non-recursively, so each new one must
+        // be registered. Runs elsewhere (another target repo, the Racine des Runs)
+        // stay unwatched — the watcher's run-id detection is rooted at
+        // `state.repo_root/.pdo/runs`.
+        state.run_dirs.watch(run_dir);
+    }
+    Ok(tree)
+}
 
+/// The last step, once `tree` is made: the Run's own pipeline, its `_input/`
+/// and its variables, then its `RunStarted`. On a refusal, takes back what it
+/// wrote outside `tree`.
+async fn seal(
+    state: &Runs,
+    run_id: &str,
+    started: &Started,
+    tree: &Path,
+    materials: &Materials<'_>,
+) -> Result<(), Refusal> {
+    let run_dir = materials.run_dir;
+    let launchable = materials.launchable;
     if let Err(e) = copy_pipeline_to_run(run_dir, &launchable.pipeline_path, &launchable.pipeline) {
         error!("failed to copy pipeline to run dir: {e}");
     } else {
         // ADR-0085: remember which shared pipeline the Run came from and what
         // it looked like, so the overwrite warning can say whether it changed.
         record_launch_source(state, run_dir, run_id, &launchable.pipeline_path);
-        if target.is_some() && run_dir == default_run_dir(&state.repo_root, run_id) {
-            // Run dirs are watched individually and non-recursively, so each new one must
-            // be registered. Runs elsewhere (another target repo, the Racine des Runs)
-            // stay unwatched — the watcher's run-id detection is rooted at
-            // `state.repo_root/.pdo/runs`.
-            state.run_dirs.watch(run_dir);
+    }
+    write_input(tree, materials);
+
+    let env = &materials.env;
+    if !env.is_empty() {
+        if let Err(e) = state.projects.save_run_env(run_id, env.clone()).await {
+            error!("failed to store the variables of run {run_id}: {e}");
+            remove_pipeline_copy(run_dir);
+            return Err(internal("variables store unavailable".to_string()));
         }
     }
+    if let Err(e) = append_event(state, &started.event).await {
+        error!("failed to append run_started: {e:#}");
+        remove_pipeline_copy(run_dir);
+        if !env.is_empty() {
+            if let Err(e) = state.projects.save_run_env(run_id, Vec::new()).await {
+                error!("the variables of run {run_id}, not created, stay stored: {e}");
+            }
+        }
+        return Err(internal("event log error".to_string()));
+    }
+    Ok(())
+}
 
+/// The prompt and the attachments, in the `_input` artifact of `tree`.
+fn write_input(tree: &Path, materials: &Materials<'_>) {
     // Directory-based artifact (ADR-0010).
-    let artifacts_dir = tree.join(".pdo").join("artifacts");
-    let input_dir = artifacts_dir.join("_input");
+    let input_dir = tree.join(".pdo").join("artifacts").join("_input");
     if let Err(e) = std::fs::create_dir_all(&input_dir) {
         error!("failed to create _input artifact dir: {e}");
     }
     let input_path = input_dir.join("output.md");
-    if let Err(e) = std::fs::write(&input_path, input) {
+    if let Err(e) = std::fs::write(&input_path, materials.input) {
         error!("failed to write _input/output.md: {e}");
     }
-
-    for attachment in attachments {
+    for attachment in materials.attachments {
         let path = input_dir.join(&attachment.filename);
         if let Err(e) = std::fs::write(&path, &attachment.data) {
             error!("failed to write attachment {}: {e}", attachment.filename);
         }
     }
-    Ok(tree)
 }
 
 /// A Run on a repository: its worktree cut from the source ref in its run
@@ -244,11 +277,10 @@ async fn make_worktree(
         created_secondary_snapshots.push((pin.repo.clone(), dest));
     }
 
-    if let Err(e) = append_event(state, &started.event).await {
-        error!("failed to append run_started: {e:#}");
+    if let Err(refusal) = seal(state, run_id, started, &worktree_dir, materials).await {
         remove_snapshots(created_secondary_snapshots).await;
         reap().await;
-        return Err(internal("event log error".to_string()));
+        return Err(refusal);
     }
     Ok(worktree_dir)
 }
@@ -284,10 +316,9 @@ async fn make_work_dir(
         take_back();
         return Err(e);
     }
-    if let Err(e) = append_event(state, &started.event).await {
-        error!("failed to append run_started: {e}");
+    if let Err(refusal) = seal(state, run_id, started, &work_dir, materials).await {
         take_back();
-        return Err(internal("event log error".to_string()));
+        return Err(refusal);
     }
     Ok(work_dir)
 }

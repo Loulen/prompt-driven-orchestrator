@@ -2,8 +2,10 @@
 //! fact, typed by its [`EventKind`]. The wire shape of an event is the one `/ws`
 //! and `GET /runs/{id}/events` serve (frozen contract).
 
+mod given_back;
 mod graph;
 
+pub use given_back::SESSION_OPENED;
 pub use graph::{
     edge_info_from_pipeline, node_def_from_pipeline, EdgeInfo, NodeDefInfo, PortBrief,
 };

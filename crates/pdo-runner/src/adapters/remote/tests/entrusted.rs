@@ -8,7 +8,7 @@ use std::path::Path;
 use pdo_extension_api::RunnerId;
 
 use super::fake::*;
-use crate::application::Runner;
+use crate::application::{Runner, RunnerRegistry};
 use crate::domain::contract::{RunnerRequest, ENTRUSTED_RUNS_REVISION};
 use crate::domain::end_of_run::{EntrustedRun, RunTidy};
 
@@ -27,6 +27,12 @@ fn lists(w: &World) -> Vec<Vec<EntrustedRun>> {
             _ => None,
         })
         .collect()
+}
+
+/// The end of `run`, tidied.
+fn ends(registry: &RunnerRegistry, run: &str) {
+    let stopping = registry.launch_gate().stop(run);
+    registry.end_of_run(run, Path::new("/daemon/run"), RunTidy::Ended, stopping);
 }
 
 /// Open the link to `r1` (its inventory asks it).
@@ -65,7 +71,7 @@ async fn a_runner_that_links_is_handed_to_the_decision_side_which_tells_it_its_r
     // B ends, then A is archived: told each time.
     let registry = w.registry.clone();
     tokio::task::spawn_blocking(move || {
-        registry.end_of_run(B, Path::new("/daemon/b"), RunTidy::Ended);
+        ends(&registry, B);
         registry.forget_run(A);
     })
     .await
@@ -87,7 +93,7 @@ async fn a_run_that_launches_again_is_live_again() {
     let wt = w.repo.path().join(".pdo/runs").join(A).join("worktree");
     let registry = w.registry.clone();
     tokio::task::spawn_blocking(move || {
-        registry.end_of_run(A, Path::new("/daemon/a"), RunTidy::Ended);
+        ends(&registry, A);
         // Reopened: a node launches again.
         registry
             .launch_node(&command(A, wt, String::new()))
@@ -175,7 +181,7 @@ async fn a_run_set_aside_stays_live_on_the_runner_it_left_until_it_is_gone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_runner_a_run_left_is_told_when_it_ends_or_is_set_aside_elsewhere() {
     let r2 = RunnerId::new("r2");
-    for ends in [true, false] {
+    for ended in [true, false] {
         let w = world();
         *w.end.revision.lock().unwrap() = ENTRUSTED_RUNS_REVISION;
         assigned(&w, A);
@@ -185,13 +191,34 @@ async fn the_runner_a_run_left_is_told_when_it_ends_or_is_set_aside_elsewhere() 
         // Resumed on another one: `r1` still holds its workspace.
         w.registry.record(A, Some(r2.clone()));
         let (registry, elsewhere) = (w.registry.clone(), r2.clone());
-        tokio::task::spawn_blocking(move || match ends {
-            true => registry.end_of_run(A, Path::new("/daemon/a"), RunTidy::Ended),
+        tokio::task::spawn_blocking(move || match ended {
+            true => ends(&registry, A),
             false => registry.set_aside_from(A, &elsewhere),
         })
         .await
         .unwrap();
-        assert_eq!(lists(&w).last(), Some(&vec![]), "ends: {ends}");
+        assert_eq!(lists(&w).last(), Some(&vec![]), "ended: {ended}");
         assert_eq!(lists(&w).len(), 2, "told once more");
     }
+}
+
+/// A node launched after the end of its Run was read: that end stops nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_a_run_launched_again_since_is_not_tidied() {
+    let w = world();
+    assigned(&w, A);
+    let gate = w.registry.launch_gate();
+    let ended_at = gate.moment();
+    let wt = w.repo.path().join(".pdo/runs").join(A).join("worktree");
+    let registry = w.registry.clone();
+    tokio::task::spawn_blocking(move || {
+        registry
+            .launch_node(&command(A, wt, String::new()))
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    assert!(gate.stop_unless_launched(A, ended_at).is_none());
+    assert!(gate.stop_unless_launched(B, ended_at).is_some());
+    assert!(gate.stop_unless_launched(A, gate.moment()).is_some());
 }

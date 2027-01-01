@@ -384,6 +384,7 @@ mod tests {
             interactive: false,
             session_env: vec![],
             iterations: crate::domain::contract::Iterations::InSequence,
+            unopened: None,
         };
         vec![
             RunnerRequest::Hello(Hello::current()),

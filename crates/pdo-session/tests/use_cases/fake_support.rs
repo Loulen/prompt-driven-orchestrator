@@ -186,8 +186,12 @@ impl Around {
 
     /// The same, its agents on `harness`, which shows its input box.
     pub(crate) fn on_harness(mut self, harness: FakeHarness) -> Self {
+        self.inputs = if harness.pi_at_work {
+            Inputs::pi()
+        } else {
+            Inputs::claude()
+        };
         *self.tmux.harness.lock().unwrap() = Some(harness);
-        self.inputs = Inputs::claude();
         self
     }
 

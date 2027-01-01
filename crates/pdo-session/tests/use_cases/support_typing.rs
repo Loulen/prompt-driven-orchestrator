@@ -38,6 +38,17 @@ async fn a_question_waits_for_a_harness_slow_to_read_its_input() {
 }
 
 #[tokio::test]
+async fn a_question_goes_to_pi_while_it_works() {
+    let (around, uc) = open_on(FakeHarness {
+        pi_at_work: true,
+        ..FakeHarness::default()
+    })
+    .await;
+    uc.ask(&alice(), "which Runs wait?").await.unwrap();
+    assert_eq!(around.received(), received("which Runs wait?"));
+}
+
+#[tokio::test]
 async fn an_enter_the_harness_did_not_take_is_pressed_again_and_the_text_is_not() {
     let (around, uc) = open_on(FakeHarness {
         deaf_to: 1,

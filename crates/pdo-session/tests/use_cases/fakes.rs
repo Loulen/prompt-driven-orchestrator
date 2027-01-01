@@ -163,6 +163,8 @@ pub struct FakeHarness {
     pub starting: usize,
     /// How many Enters it does not take once it reads.
     pub deaf_to: usize,
+    /// Whether it is pi during a turn, and not Claude Code.
+    pub pi_at_work: bool,
     /// What its input holds.
     pub input: String,
     /// The messages it received.
@@ -177,6 +179,10 @@ impl FakeHarness {
         if self.starting > 0 {
             self.starting -= 1;
             return "Starting...".into();
+        }
+        if self.pi_at_work {
+            let (top, rule) = (format!("{:─<60}", "── ⠹ Working "), "─".repeat(60));
+            return format!("Looking.\n{top}\n{}\n{rule}\n~/work", self.input);
         }
         claude_screen(&self.input.lines().collect::<Vec<_>>())
     }
@@ -751,6 +757,11 @@ impl Inputs {
     /// Claude Code's profile.
     pub fn claude() -> Arc<Self> {
         Arc::new(Self(Some(pdo_harness::registry::prompt_box())))
+    }
+
+    /// pi's.
+    pub fn pi() -> Arc<Self> {
+        Arc::new(Self(Some(pdo_harness::registry::bare_box())))
     }
 
     pub fn none() -> Arc<Self> {

@@ -1919,6 +1919,20 @@ describe("UnifiedLeftPanel — the focus after a row's menu", () => {
     expect(screen.getByTestId("run-row-menu")).toHaveFocus();
   });
 
+  it("comes back to a Trigger's button once its deletion is cancelled", async () => {
+    const trigger: TriggerListEntry = {
+      effective_repo: "", id: "trg-1", name: "Nightly", pipeline_id: "p", pipeline_name: "p", input_template: "",
+      variables: {}, cron: "0 9 * * *", overlap_policy: "skip", auto_name: true, enabled: true,
+    };
+    renderPanel({ triggers: [trigger] });
+    fireEvent.click(screen.getByRole("tab", { name: "Triggers" }));
+    const user = await openMenu("trigger-row-menu");
+    await user.click(screen.getByTestId("trigger-menu-delete"));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await menuGone("trigger-row-menu");
+    expect(screen.getByTestId("trigger-row-menu")).toHaveFocus();
+  });
+
   it("stays in the input of a Run's Rename", async () => {
     renderPanel({ runs: [run] });
     const user = await openMenu("run-row-menu");

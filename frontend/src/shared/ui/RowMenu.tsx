@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState, type ComponentProps, type ReactNo
 import { MenuReasonsContext } from "./menuReasons";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
+import { giveFocusBack } from "./kit/focusGivenBack";
 import { MenuReasons } from "./kit/menu";
 import {
   DropdownMenu,
@@ -12,6 +13,9 @@ import {
 
 /** The menu's clicks and keys stay in it: the row is neither selected nor driven. */
 const stop = (event: SyntheticEvent) => event.stopPropagation();
+
+/** Nothing has the focus: the next Tab would start from the top of the page. */
+const focusDropped = () => !document.activeElement || document.activeElement === document.body;
 
 /**
  * The « ⋯ » menu of a list row (#30): a `MoreHorizontal` trigger, the last
@@ -50,17 +54,23 @@ export default function RowMenu({
   const content = useRef<HTMLDivElement>(null);
   // Closing gives the focus back to the button at once, before what the picked
   // entry opens is rendered: a dialog then finds the button as its opener, and
-  // the input of Rename takes the focus after it. A focus already elsewhere (a
-  // field clicked, Tab) stays there.
-  const giveFocusBack = (open: boolean) => {
-    const active = document.activeElement;
-    if (open || (active && active !== document.body && !content.current?.contains(active))) return;
-    trigger.current?.focus({ preventScroll: true });
+  // the input of Rename takes the focus after it. A focus already elsewhere
+  // (Tab) stays there.
+  const onOpenChange = (open: boolean) => {
+    if (!open && (focusDropped() || content.current?.contains(document.activeElement))) giveFocusBack(trigger.current);
+  };
+  // A click outside drops the focus to the page after that: it is given back
+  // once the menu has left. Never Base UI's own return, which knows nothing of
+  // a button hidden with its row's bar.
+  const onClosed = () => {
+    if (focusDropped()) giveFocusBack(trigger.current);
+    return false;
   };
   return (
-    <DropdownMenu onOpenChange={giveFocusBack}>
-      {/* Its keys go up: the row ignores those not aimed at it, and the app's
-          shortcuts (Ctrl+K) must work from the button the focus comes back to. */}
+    <DropdownMenu onOpenChange={onOpenChange}>
+      {/* Its keys go up, as the row's own do: the app's shortcuts (Ctrl+K) and
+          the list's (Ctrl+A, Escape, Delete on a selection) must work from the
+          button the focus comes back to. The row ignores a key not aimed at it. */}
       <DropdownMenuTrigger
         ref={trigger}
         aria-label={label}
@@ -75,9 +85,7 @@ export default function RowMenu({
         ref={content}
         align="end"
         className="w-56"
-        // `giveFocusBack` did it: a second return, once the menu has left the
-        // page, would blur the input of Rename.
-        finalFocus={false}
+        finalFocus={onClosed}
         onClick={stop}
         onKeyDown={stop}
         aria-describedby={all.length > 0 ? reasonsId : undefined}

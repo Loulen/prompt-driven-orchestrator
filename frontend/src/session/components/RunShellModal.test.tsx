@@ -1,7 +1,8 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import RunShellModal from "./RunShellModal";
+import RowMenu, { RowMenuItem } from "../../shared/ui/RowMenu";
 import { clickBackdrop } from "../../test/clickBackdrop";
 import { consumeTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
 
@@ -41,6 +42,19 @@ function Page() {
   );
 }
 
+/** A Run's row: its menu opens the shell once the daemon answered. */
+function Row() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <RowMenu label="More actions" testId="menu">
+        <RowMenuItem onClick={() => void Promise.resolve().then(() => setOpen(true))}>Open shell</RowMenuItem>
+      </RowMenu>
+      {open && <RunShellModal session="pdo-shell-x" onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 function openFromThePage(page = <Page />) {
   render(page);
   const opener = screen.getByText("Open shell in worktree");
@@ -63,6 +77,16 @@ describe("RunShellModal", () => {
     expect(term.getAttribute("data-session")).toBe("pdo-shell-20260704-100029-abc1234");
     // Rendered expanded (full-modal), per the plan.
     expect(term.getAttribute("data-expanded")).toBe("true");
+  });
+
+  it("gives the focus back to the button of the row's menu that opened it", async () => {
+    render(<Row />);
+    fireEvent.click(screen.getByTestId("menu"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open shell" }));
+    await waitFor(() => expect(screen.getByTestId("shell-input")).toHaveFocus());
+    await waitFor(() => expect(screen.queryByTestId("menu-content")).toBeNull());
+    fireEvent.click(screen.getByTestId("run-shell-close"));
+    expect(screen.getByTestId("menu")).toHaveFocus();
   });
 
   // « Identité du terminal »: the shell says whose worktree it is in.

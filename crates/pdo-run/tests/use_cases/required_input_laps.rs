@@ -13,7 +13,7 @@ use pdo_run::domain::state::{NodeStatus, RunStatus};
 
 use crate::end_race::{command, send};
 use crate::fakes::*;
-use crate::loop_laps::{end, ends_in_the_log, launch, starts, yaml_of, Edge};
+use crate::loop_laps::{end, launch, log_end, starts, yaml_of, Edge};
 
 /// `pick` says whether `build` gets its required input; `side` feeds its
 /// optional one, and `check`, which closes the lap with or without `build`.
@@ -459,7 +459,7 @@ async fn two_nodes_that_end_together_park_the_run_once_with_its_final_reason() {
     ] {
         let w = build_holds_the_exit().await;
         end(&w, false, "pick", 1, "NO").await;
-        ends_in_the_log(&w, "side", 1, "x").await;
+        log_end(&w, "side", 1, "x").await;
 
         reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
         assert_parked_once_for_build(&w);
@@ -481,8 +481,8 @@ async fn two_branches_that_end_nowhere_together_park_the_run_once() {
     for first in ["one", "two"] {
         let last = if first == "one" { "two" } else { "one" };
         let w = launch(&yaml_of(&edges, "one, two", "")).await;
-        ends_in_the_log(&w, first, 1, "NO").await;
-        ends_in_the_log(&w, last, 1, "NO").await;
+        log_end(&w, first, 1, "NO").await;
+        log_end(&w, last, 1, "NO").await;
 
         reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
         for node in [first, last] {
@@ -510,8 +510,8 @@ const SIDE_BY_SIDE: [Edge; 4] = [
 async fn both_end_together(rest: &[Edge], nodes: &str, first: &str, last: &str) -> World {
     let edges = [&SIDE_BY_SIDE[..], rest].concat();
     let w = launch(&requiring(&yaml_of(&edges, nodes, ""), "build", "pick")).await;
-    ends_in_the_log(&w, first, 1, "NO").await;
-    ends_in_the_log(&w, last, 1, "NO").await;
+    log_end(&w, first, 1, "NO").await;
+    log_end(&w, last, 1, "NO").await;
     w
 }
 

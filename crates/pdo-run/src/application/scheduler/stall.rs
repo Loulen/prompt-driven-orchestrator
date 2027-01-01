@@ -5,12 +5,15 @@
 use tracing::{error, warn};
 
 use crate::application::events::{append_event, load_events, reload_run_state};
-use crate::application::paths::{resolve_run_pipeline_path, run_worktree};
+use crate::application::node::spawn::SpawnContext;
+use crate::application::paths::{effective_repo_root, resolve_run_pipeline_path, run_worktree};
 use crate::application::scheduler::advance::ready_to_spawn;
 use crate::application::scheduler::frontmatter::{
     resolve_completed_frontmatter, resolve_run_variables,
 };
+use crate::application::scheduler::interpreter::{interpret, SpawnDedup};
 use crate::application::scheduler::node_completion::{reevaluate_end, retry_waiting_nodes};
+use crate::application::scheduler::with_loop_costs_for_caps;
 use crate::domain::scheduler::{LeftToRoute, SchedulerAction};
 use crate::domain::stall_cause::{rest_reason, stall_cause};
 use crate::domain::{event, projection, run_stall, scheduler, state};
@@ -133,6 +136,57 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
         // Freed slots: re-drive throttled `waiting` nodes in other runs.
         retry_waiting_nodes(state).await;
     }
+}
+
+/// Put a Run at rest back on the wait of a loop its cost cap stops
+/// ([`scheduler::refused_loop_at_rest`]), rather than leave it `Running` with nobody
+/// at work until the stall is seen. After a completion, its advance released: while
+/// another pass still routes the Run, that one looks when it is over.
+pub(super) async fn wait_for_a_refused_lap(state: &Runs, run_id: &str) {
+    let Some(_still) = state.hold_still(run_id) else {
+        return;
+    };
+    let Some((events, run_state)) = reload_run_state(state, run_id).await else {
+        return;
+    };
+    if run_state.status != state::RunStatus::Running || run_stall::is_at_work(&run_state) {
+        return;
+    }
+    let pipeline_path = resolve_run_pipeline_path(state, &run_state);
+    let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
+        return;
+    };
+    let Ok(pipeline) = pipeline::parse_pipeline(&yaml).map(|parsed| parsed.pipeline) else {
+        return;
+    };
+    let mut loops = pipeline.loops.iter();
+    if !loops.any(|region| scheduler::region_has_cost_cap(&run_state, region)) {
+        return;
+    }
+    let vars = resolve_run_variables(&pipeline, &events);
+    let worktree_dir = run_worktree(state, &run_state);
+    let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
+    let ready = ready_to_spawn(&pipeline, &run_state, &vars, &artifacts_dir);
+    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &frontmatter, &vars);
+    if !run_stall::nothing_moves(&run_state, &ready, &loop_seed) {
+        return;
+    }
+    let with_costs = with_loop_costs_for_caps(state, &run_state, &events, &pipeline).await;
+    let Some(wait) = scheduler::refused_loop_at_rest(&pipeline, &with_costs, &frontmatter, &vars)
+    else {
+        return;
+    };
+    let ctx = SpawnContext {
+        pipeline: &pipeline,
+        run_id,
+        pipeline_path: &pipeline_path,
+        worktree_dir: &worktree_dir,
+        artifacts_dir: &artifacts_dir,
+        resolved_vars: &vars,
+        repo_root: &effective_repo_root(state, &run_state),
+    };
+    interpret(state, &ctx, &run_state, SpawnDedup::InternalOnly, 1, &wait).await;
 }
 
 /// Park the Run on `payload`, unless its log moved on since `last_seen`, its

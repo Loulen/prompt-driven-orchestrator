@@ -99,7 +99,7 @@ pub use closed_loop::{closed_loop_reason, is_closed_loop};
 pub use collection_entry::*;
 pub use collections::*;
 use diagnostics::*;
-pub use diagnostics::{is_park_of_a_loop, loops_first, waits_with_its_loop};
+pub use diagnostics::{end_is_dead, is_park_of_a_loop, loops_first, waits_with_its_loop};
 pub use edges::*;
 pub use end_wait::*;
 pub use forced_route::*;

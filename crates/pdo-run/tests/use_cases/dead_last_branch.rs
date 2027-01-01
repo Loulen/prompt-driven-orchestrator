@@ -7,7 +7,7 @@ use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
 
 use crate::fakes::*;
-use crate::loop_laps::{end, ends_in_the_log, launch, starts, yaml_of, Edge};
+use crate::loop_laps::{end, launch, log_end, starts, yaml_of, Edge};
 
 /// `left` ends with GO and `right` with NO, in both orders and both completion
 /// orders: `join` starts with the last one, at lap 1, and the Run completes
@@ -73,8 +73,8 @@ async fn two_branches_that_end_together_start_their_join_once_and_never_wait() {
     for sweep_first in [false, true] {
         for routed in [["left", "right"], ["right", "left"]] {
             let w = launch(&yaml).await;
-            ends_in_the_log(&w, "left", 1, "GO").await;
-            ends_in_the_log(&w, "right", 1, "NO").await;
+            log_end(&w, "left", 1, "GO").await;
+            log_end(&w, "right", 1, "NO").await;
 
             reconcile_run_level_stall(&w.runs, "r1", StallPass::Routed).await;
             for node in routed {

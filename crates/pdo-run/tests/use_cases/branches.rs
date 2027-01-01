@@ -6,7 +6,7 @@ use pdo_run::domain::state::RunStatus;
 
 use crate::end_race::command;
 use crate::fakes::*;
-use crate::loop_laps::{end, ends_in_the_log, launch, yaml_of, Edge};
+use crate::loop_laps::{end, launch, log_end, yaml_of, Edge};
 
 /// `tester` sends `coder` back on FAIL and leads to `ship` on PASS.
 const REVIEW: [Edge; 5] = [
@@ -485,7 +485,7 @@ async fn a_lap_played_again_is_judged_on_what_it_said_last() {
     let w = review(3).await;
     lap(&w, 1, "FAIL").await;
     end(&w, false, "coder", 2, "x").await;
-    ends_in_the_log(&w, "tester", 2, "PASS").await;
+    log_end(&w, "tester", 2, "PASS").await;
     assert_eq!(laps(&w, "tester", "ship").await[0], "2 taken verdict=PASS");
 }
 
@@ -500,10 +500,10 @@ async fn failed_lap_in_the_log(w: &World, n: i64) {
     opened.payload = Some(serde_json::json!({
         "loop_node_id": "l", "iter": n + 1, "max_iter": MANY
     }));
-    ends_in_the_log(w, "coder", n, "x").await;
+    log_end(w, "coder", n, "x").await;
     let append = w.runs.append_event();
     append.execute(&started("tester", n)).await.unwrap();
-    ends_in_the_log(w, "tester", n, "FAIL").await;
+    log_end(w, "tester", n, "FAIL").await;
     append.execute(&opened).await.unwrap();
     append.execute(&started("coder", n + 1)).await.unwrap();
 }

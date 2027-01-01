@@ -32,6 +32,7 @@ mod gestures;
 mod halt_at_end;
 mod import_files;
 mod laps_past_a_stop;
+mod late_unrouted;
 mod late_verdicts;
 mod limit_reached;
 mod loop_laps;

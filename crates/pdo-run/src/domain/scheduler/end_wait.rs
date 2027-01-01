@@ -171,6 +171,27 @@ pub fn left_to_route(
     }
 }
 
+/// The park of the loop a Run at rest still waits for: a member asked for a lap the
+/// caps refuse, and the wait it wrote was lifted, by a Retry of another node, which
+/// led nowhere. `None` when the Run reached its `End`, or when a member still has to
+/// start in the lap in progress.
+///
+/// The costs of `run_state` are an input, as for [`refused_loop`].
+pub fn refused_loop_at_rest(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> Option<SchedulerAction> {
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
+    let goes_on = pipeline.loops.iter().any(|l| laps.a_member_is_due(l))
+        || end_reached_action(pipeline, run_state, frontmatter_by_node, vars).is_some();
+    if goes_on {
+        return None;
+    }
+    refused_loop(pipeline, run_state, frontmatter_by_node, vars)
+}
+
 /// How the routing of each settled producer of `End`, the exit of each bounded
 /// loop that left, the barrier of each closed collection and the `done` port of
 /// each legacy loop, replayed as they ran, end the Run: one `Halt` or

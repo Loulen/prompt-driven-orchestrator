@@ -37,7 +37,8 @@ use crate::domain::event::EventKind;
 use crate::domain::on_demand::started_nodes_alive;
 use crate::domain::projection::park_payload;
 use crate::domain::scheduler::{
-    reopened_by_a_lap, unreachable_nodes, waits_with_its_loop, SchedulerAction, Unreachable,
+    end_is_dead, reopened_by_a_lap, unreachable_nodes, waits_with_its_loop, SchedulerAction,
+    Unreachable,
 };
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
@@ -236,6 +237,9 @@ pub(super) struct Park<'a> {
 /// a loop keeps that reason when a node that does not follow the loop finds no
 /// way on, or a pruning decided before that wait ([`waits_with_its_loop`]).
 ///
+/// Nor for want of a way to `End` when there is one now ([`end_is_dead`]): a lap
+/// opened, a node started or a route was forced since `decided_on`.
+///
 /// The payload carries both a machine `reason_code` and a human `reason`
 /// (#601), and the region a region park is about (`awaiting_region_id`).
 pub(super) async fn park(
@@ -265,6 +269,10 @@ pub(super) async fn park(
             return ActionOutcome::Interrupted {
                 message: run.awaiting_reason.clone().unwrap_or_default(),
             };
+        }
+        let frontmatter = resolve_completed_frontmatter(ctx.pipeline, run, ctx.artifacts_dir);
+        if !end_is_dead(ctx.pipeline, run, &frontmatter, ctx.resolved_vars) {
+            return ActionOutcome::Progressed;
         }
     }
     let parked = run.is_some_and(|run| {

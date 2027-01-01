@@ -1959,6 +1959,124 @@ describe("UnifiedLeftPanel — the focus after a row's menu", () => {
   });
 });
 
+// Ending a Rename with the keyboard leaves it on the row, whose keys go on answering.
+describe("UnifiedLeftPanel — the focus after a Rename", () => {
+  const run: RunListEntry = {
+    stalled: false, effective_repo: "", run_id: "run-1", pipeline_name: "p", status: "completed", started_at: null, name: "R",
+  };
+  const pipeline = (id: string, name: string): PipelineListEntry => ({
+    prompt_required: true, validation: { kind: "all" }, id, name, scope: "instance",
+    path: `/home/u/.pdo/pipelines/${id}.yaml`, node_count: 3, modified: null, variables: {},
+  });
+  beforeEach(() => {
+    mockRenameRun.mockClear();
+    mockRenamePipeline.mockClear();
+  });
+  const runRow = () => document.querySelector<HTMLElement>('[data-run-row="run-1"]')!;
+
+  /** F2 on a focused row, then a new name typed. */
+  async function rename(row: HTMLElement, input: string) {
+    const user = userEvent.setup();
+    row.focus();
+    await user.keyboard("{F2}");
+    await waitFor(() => expect(screen.getByTestId(input)).toHaveFocus());
+    await user.clear(screen.getByTestId(input));
+    await user.keyboard("New name");
+    return user;
+  }
+
+  it.each([["Enter", 1], ["Escape", 0]])("on a Run's row after %s, F2 opening the input again", async (key, calls) => {
+    renderPanel({ runs: [run] });
+    const user = await rename(runRow(), "rename-input");
+    await user.keyboard(`{${key}}`);
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(runRow()).toHaveFocus();
+    expect(mockRenameRun).toHaveBeenCalledTimes(calls);
+    await user.keyboard("{F2}");
+    await waitFor(() => expect(screen.getByTestId("rename-input")).toHaveFocus());
+  });
+
+  it("where a click put it, the Run renamed once", async () => {
+    renderPanel({ runs: [run] });
+    const user = await rename(runRow(), "rename-input");
+    const tab = screen.getByRole("tab", { name: "Runs" });
+    await user.click(tab);
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(tab).toHaveFocus();
+    expect(mockRenameRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves open a second Rename started before the daemon answered the first", async () => {
+    let answer = () => {};
+    mockRenameRun.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    renderPanel({ runs: [run] });
+    const user = await rename(runRow(), "rename-input");
+    await user.keyboard("{Enter}{F2}");
+    await act(async () => answer());
+    expect(screen.getByTestId("rename-input")).toBeInTheDocument();
+  });
+
+  async function openPipelines() {
+    mockFetchPipelines.mockResolvedValueOnce([pipeline("old", "old"), pipeline("other", "other")]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: "Pipelines" }));
+    return screen.findByTestId("library-row-old");
+  }
+
+  it("on a pipeline's row after Escape, nothing renamed", async () => {
+    const user = await rename(await openPipelines(), "library-rename-input");
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("library-row-old")).toHaveFocus();
+    expect(mockRenamePipeline).not.toHaveBeenCalled();
+    await user.keyboard("{F2}");
+    expect(screen.getByTestId("library-rename-input")).toHaveFocus();
+  });
+
+  /** The daemon gives the renamed pipeline a new id, thus a new row. */
+  const renamedByDaemon = () => {
+    mockRenamePipeline.mockResolvedValueOnce({ ok: true, id: "new-name", name: "New name" });
+    mockFetchPipelines.mockResolvedValueOnce([pipeline("new-name", "New name"), pipeline("other", "other")]);
+  };
+
+  it("on a pipeline's row after Enter, its id changed with its name", async () => {
+    const user = await rename(await openPipelines(), "library-rename-input");
+    renamedByDaemon();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByTestId("library-row-new-name")).toHaveFocus());
+    expect(mockRenamePipeline).toHaveBeenCalledTimes(1);
+    await user.keyboard("{F2}");
+    expect(screen.getByTestId("library-rename-input")).toHaveFocus();
+  });
+
+  it("where a click put it, a pipeline renamed once", async () => {
+    const user = await rename(await openPipelines(), "library-rename-input");
+    renamedByDaemon();
+    await user.click(document.body);
+    await screen.findByTestId("library-row-new-name");
+    await act(async () => {});
+    expect(document.body).toHaveFocus();
+    expect(mockRenamePipeline).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The bulk confirmation opened with Delete from a row: its Escape is its own.
+it("keeps the selection when Escape closes the bulk confirmation, the focus back on the row", async () => {
+  const run: RunListEntry = {
+    stalled: false, effective_repo: "", run_id: "run-1", pipeline_name: "p", status: "completed", started_at: null, name: "R",
+  };
+  renderPanel({ runs: [run] });
+  act(() => useSelectionStore.getState().selectVisible("runs", ["run-1"]));
+  const row = document.querySelector<HTMLElement>('[data-run-row="run-1"]')!;
+  row.focus();
+  const user = userEvent.setup();
+  await user.keyboard("{Delete}");
+  expect(await screen.findByTestId("bulk-cancel")).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
+  expect(useSelectionStore.getState().runs).toEqual(["run-1"]);
+  expect(row).toHaveFocus();
+});
+
 // #110 — run rows expose status-gated lifecycle controls: Pause (live), Resume
 // (paused), Retry-all (terminal, non-archived → confirm → archive + fresh run).
 // Gating is on EXPLICIT statuses, never isLiveRun/isTerminalRun (which mis-include

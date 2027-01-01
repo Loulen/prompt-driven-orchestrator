@@ -335,7 +335,8 @@ export interface EditState {
    * rekeys the open tab (and its undo history / last-saved stamp) when the
    * stem changed.
    */
-  renamePipeline: (id: string, name: string) => Promise<void>;
+  /** Resolves to the pipeline's id once renamed: the new name's slug. */
+  renamePipeline: (id: string, name: string) => Promise<string>;
 
   /**
    * Save the tab `id`. A tab with a shared draft freezes it as the version

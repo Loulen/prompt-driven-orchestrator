@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { runBulk, type BulkItem, type BulkItemResult, type BulkOutcome } from "../../lib/bulk";
+import { escapeForALayer } from "../../shared/ui/escapeForALayer";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { giveFocusBack } from "../../shared/ui/kit/focusGivenBack";
+import { keepTabInside } from "../../shared/ui/kit/focusTrap";
 import FramedDialog from "../../shared/ui/FramedDialog";
 import { Button } from "../../shared/ui/kit";
 
@@ -67,6 +70,12 @@ function resultTitle(outcome: BulkOutcome, refused: BulkItemResult[], refusal: B
 
 type Phase = "confirm" | "running" | "result";
 
+/** Whether `target` is in a dialog opened over `box` (the command palette), whose focus and keys are its own. */
+const inAnotherDialog = (target: EventTarget | null, box: HTMLElement) => {
+  const dialog = target instanceof Element ? target.closest('dialog, [role="dialog"]') : null;
+  return dialog !== null && !dialog.contains(box);
+};
+
 /**
  * The confirm → progress → result modal for one bulk action (#577). A single
  * component covers both flows: destructive actions open on "confirm"; reversible
@@ -76,6 +85,11 @@ type Phase = "confirm" | "running" | "result";
  * (mount == active), so no `open` prop is needed. A `refusal` keeps the
  * failures the user may override apart (« 2 archived, 2 refused »), with an
  * override acting on them only.
+ *
+ * The keyboard is the window's while it is open: the focus comes in at the
+ * opening, on Cancel (never on the action), Tab stays inside, Escape never
+ * reaches the list behind, whose selection it would clear. Closing gives the
+ * focus back to what opened it.
  */
 export default function BulkActionModal({
   title,
@@ -168,13 +182,37 @@ export default function BulkActionModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const boxRef = useRef<HTMLDivElement>(null);
+  /** The button that closes: Cancel, then the result's Close. None mid-run. */
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const box = boxRef.current;
+    return () => {
+      const active = document.activeElement;
+      if (!active || active === document.body || box?.contains(active)) giveFocusBack(opener);
+    };
+  }, []);
+  // Each phase replaces the buttons, the focused one with them.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (box && !inAnotherDialog(document.activeElement, box)) (closeRef.current ?? box).focus({ preventScroll: true });
+  }, [phase]);
+
+  // In the capture phase: before the list, wherever the focus is.
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
+      const box = boxRef.current;
+      if (!box || inAnotherDialog(e.target, box)) return;
+      if (e.key === "Tab") keepTabInside(e, box);
+      if (e.key !== "Escape" || escapeForALayer(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
       // Escape aborts the confirm and dismisses the result — never mid-run.
-      if (e.key === "Escape" && phase !== "running") onClose();
+      if (phase !== "running") onClose();
     }
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
+    document.addEventListener("keydown", handleKey, true);
+    return () => document.removeEventListener("keydown", handleKey, true);
   }, [phase, onClose]);
 
   const shownTitle =
@@ -193,7 +231,10 @@ export default function BulkActionModal({
       <FramedDialog
         size={refusal ? "m" : "s"}
         frameKey="bulk-action"
+        boxRef={boxRef}
+        tabIndex={-1}
         role="dialog"
+        aria-modal="true"
         aria-label={shownTitle}
         onClick={(e) => e.stopPropagation()}
         data-testid="bulk-action-modal"
@@ -206,6 +247,7 @@ export default function BulkActionModal({
           phase === "confirm" ? (
             <>
               <button
+                ref={closeRef}
                 onClick={onClose}
                 data-testid="bulk-cancel"
                 className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
@@ -224,7 +266,7 @@ export default function BulkActionModal({
             </>
           ) : phase === "result" && outcome ? (
             <>
-              <Button size="sm" onClick={onClose} data-testid="bulk-result-close">
+              <Button ref={closeRef} size="sm" onClick={onClose} data-testid="bulk-result-close">
                 Close
               </Button>
               {refusal && refused.length > 0 && !overriding && (

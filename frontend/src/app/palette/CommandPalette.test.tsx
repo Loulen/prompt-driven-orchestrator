@@ -141,6 +141,29 @@ describe("CommandPalette", () => {
     expect(document.activeElement).toBe(screen.getByTestId("command-field"));
   });
 
+  // A row's button is hidden with its bar once the row has lost the focus: the browser refuses it.
+  it("gives the focus back to a list row's button, hidden meanwhile with its row's bar", () => {
+    render(
+      <>
+        <div tabIndex={0} data-testid="row">
+          <button>More actions</button>
+        </div>
+        <CommandField />
+        <CommandPalette />
+      </>,
+    );
+    const more = screen.getByText("More actions");
+    more.focus();
+    more.focus = () => {
+      if (screen.getByTestId("row").contains(document.activeElement)) HTMLElement.prototype.focus.call(more);
+    };
+    act(() => {
+      fireEvent.keyDown(more, { key: "k", ctrlKey: true });
+    });
+    fireEvent.keyDown(screen.getByTestId("command-palette-input"), { key: "Escape" });
+    expect(more).toHaveFocus();
+  });
+
   it("keeps Tab in the box", () => {
     renderPalette();
     fireEvent.click(screen.getByTestId("command-field"));

@@ -178,11 +178,12 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
     const result = await apiRenamePipeline(id, name);
     await get().loadPipelines();
     const newId = result?.id && result.id !== id ? result.id : null;
-    if (!newId) return;
+    if (!newId) return id;
     const tab = get().openTabs.find((t) => t.id === id);
     set((s) =>
       rekeyTab(s, id, newId, tab ? { pipeline: { ...tab.pipeline, name: result.name ?? name } } : undefined),
     );
+    return newId;
   },
 
   save: async (id: string, version?: SaveAs) => {

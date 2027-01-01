@@ -14,7 +14,6 @@
 //! nothing: it never lists tmux.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,9 +47,6 @@ pub struct SessionLedger {
     tmux: Arc<dyn Tmux>,
     host: Arc<dyn ExtensionHost>,
     live: Mutex<Live>,
-    /// The live Sessions hébergées (ADR-0092), as their registry counts
-    /// them: the Cap de sessions concurrentes counts them with the Nodes.
-    hosted_live: AtomicUsize,
 }
 
 impl SessionLedger {
@@ -59,18 +55,7 @@ impl SessionLedger {
             tmux,
             host,
             live: Mutex::new(Live::default()),
-            hosted_live: AtomicUsize::new(0),
         }
-    }
-
-    /// How many Sessions hébergées are live: what they take of the Cap.
-    pub fn hosted_live(&self) -> usize {
-        self.hosted_live.load(Ordering::Relaxed)
-    }
-
-    /// The registry of the Sessions hébergées counted `live` of them.
-    pub fn set_hosted_live(&self, live: usize) {
-        self.hosted_live.store(live, Ordering::Relaxed);
     }
 
     /// Know `session`, alive since a previous daemon, as started by

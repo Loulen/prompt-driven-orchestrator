@@ -89,8 +89,8 @@ impl Hosted {
             .remove(id);
     }
 
-    /// Where the agent of `record` publishes: in its Run, or in the state
-    /// folder of a session recorded before the Runs de session.
+    /// Where the agent of `record` publishes: in its Run; what one left before
+    /// the Runs de session is in its state folder.
     fn live_dir_of(&self, record: &HostedRecord) -> PathBuf {
         match &record.run {
             Some(run) => run.live_dir.clone(),

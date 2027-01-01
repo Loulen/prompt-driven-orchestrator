@@ -3,8 +3,6 @@
 //!
 //! None is reentrant. The admission lock is always taken first.
 
-use std::sync::Arc;
-
 use tokio::sync::{Mutex, MutexGuard};
 
 use crate::Runs;
@@ -19,12 +17,6 @@ impl Runs {
     /// Serializes admission (see the field): the create path holds it too.
     pub fn admission_lock(&self) -> &Mutex<()> {
         &self.admission_lock
-    }
-
-    /// The admission lock, owned: what a Session hébergée holds from its
-    /// count until it is recorded (ADR-0092).
-    pub fn admission_lock_owned(&self) -> Arc<Mutex<()>> {
-        self.admission_lock.clone()
     }
 
     /// Held from the last read of a Run to the write of its end: meanwhile no

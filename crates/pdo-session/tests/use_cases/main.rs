@@ -7,6 +7,7 @@ mod declared_wait;
 mod fake_runs;
 mod fake_support;
 mod fakes;
+mod former;
 mod hosted;
 mod ledger;
 mod pane;

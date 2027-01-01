@@ -39,11 +39,6 @@ pub enum KillReason {
         session_name: String,
         age_secs: i64,
     },
-    /// A name with the prefix of the Sessions hébergées that no live record
-    /// holds (ADR-0092): an absence verdict, like an unrecognised name.
-    HostedUnregistered {
-        session_name: String,
-    },
 }
 
 impl std::fmt::Display for KillReason {
@@ -98,10 +93,6 @@ impl std::fmt::Display for KillReason {
                 f,
                 "Orphan sweep: killing stale session {session_name} (completed {age_secs}s ago)"
             ),
-            KillReason::HostedUnregistered { session_name } => write!(
-                f,
-                "Orphan sweep: killing hosted session {session_name} (no live record)"
-            ),
         }
     }
 }
@@ -122,7 +113,6 @@ impl KillReason {
                 | KillReason::ManagerRunAbsent { .. }
                 | KillReason::ShellRunAbsent { .. }
                 | KillReason::NodeRunAbsent { .. }
-                | KillReason::HostedUnregistered { .. }
         )
     }
 }

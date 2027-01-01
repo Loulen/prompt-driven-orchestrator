@@ -2,7 +2,7 @@
 //! snapshot extended (additively) with what is new, then the copy + link +
 //! exclusion of each skill. A transition of the scheduler, not an actor's
 //! gesture: no Autorisation d'opération (D10). And the skills PDO manages
-//! delivered into a folder outside any Run (the Agent de support's).
+//! delivered into a folder of its own (the Agent de support's).
 
 use std::path::Path;
 
@@ -42,8 +42,7 @@ impl Skills {
 
     /// Deliver the skills PDO manages, its own and its extensions' (the
     /// locked ones of the bank, except `pdo-starter-pipelines`), into `folder`, a folder PDO owns outside any
-    /// repository: an agent working outside any Run (the Agent de support)
-    /// learns PDO and the extensions from them. What an earlier delivery left
+    /// repository: an agent no Pipeline holds (the Agent de support) learns PDO and the extensions from them. What an earlier delivery left
     /// there is replaced. An I/O failure is an error.
     pub async fn deliver_managed(&self, folder: &Path) -> anyhow::Result<DeliveryReport> {
         let managed: Vec<ActiveSkill> = self

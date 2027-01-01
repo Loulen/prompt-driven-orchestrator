@@ -108,12 +108,7 @@ pub fn stays_until_archived(session: &str) -> bool {
 /// The Run a session belongs to: a node's, a Pipeline Manager's, a Run
 /// shell's.
 fn run_of(session: &str) -> Option<String> {
-    match parse_session_name(session)? {
-        ParsedSession::NodeRun { run_id, .. }
-        | ParsedSession::Manager { run_id }
-        | ParsedSession::Shell { run_id } => Some(run_id),
-        _ => None,
-    }
+    Some(parse_session_name(session)?.run_id().to_string())
 }
 
 /// The sessions of `run_id` among `sessions` that its tidy stops: every one

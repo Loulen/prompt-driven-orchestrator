@@ -29,8 +29,6 @@ pub struct FakeRuns {
     /// What refuses the next gesture.
     pub refuse_next: Mutex<Option<HostedRefusal>>,
     pub path_refused: Mutex<Option<String>>,
-    /// The places the records without a Run gave back.
-    pub freed: Mutex<usize>,
     /// The provided Runner that takes every Run, by its name; `None`: the
     /// daemon's machine does.
     pub runner: Mutex<Option<String>>,
@@ -58,7 +56,6 @@ impl FakeRuns {
             full: Mutex::default(),
             refuse_next: Mutex::default(),
             path_refused: Mutex::default(),
-            freed: Mutex::default(),
             runner: Mutex::default(),
             nowhere: Mutex::default(),
             back_already: Mutex::default(),
@@ -297,9 +294,5 @@ impl HostedRuns for FakeRuns {
 
     fn knows_harness<'a>(&'a self, name: &'a str) -> BoxFuture<'a, bool> {
         Box::pin(async move { name == "claude" })
-    }
-
-    fn place_freed(&self) {
-        *self.freed.lock().unwrap() += 1;
     }
 }

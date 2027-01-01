@@ -112,7 +112,7 @@ pub(crate) fn tmux(socket: &str, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-fn tmux_has(socket: &str, name: &str) -> bool {
+pub(crate) fn tmux_has(socket: &str, name: &str) -> bool {
     tmux(socket, &["has-session", "-t", name]).status.success()
 }
 

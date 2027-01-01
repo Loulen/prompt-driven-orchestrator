@@ -12,6 +12,7 @@
 
 mod ask;
 mod close;
+mod former;
 mod idle;
 mod live;
 mod open;
@@ -46,6 +47,7 @@ pub use crate::domain::support_run::{NotOpened, SupportOpening, SupportPlace};
 use crate::application::agent_input::TypingLocks;
 use crate::application::hosted::HostedRegistry;
 use crate::application::ports::{NodeInputs, NodeQuestions, NodeWaits, Tmux};
+use crate::application::session_ledger::SessionLedger;
 use crate::domain::support::{support_dir, support_record_path, SupportAgent, SupportRecord};
 use crate::domain::support_sources::CoreSourceRefusal;
 
@@ -103,6 +105,7 @@ pub struct Support {
     sessions: SupportSessions,
     agents: Arc<dyn SupportAgents>,
     host: Arc<dyn ExtensionHost>,
+    ledger: Arc<SessionLedger>,
     /// The daemon's state folder for the Agents de support: one folder per
     /// Actor under it, for what is remembered of theirs.
     root: PathBuf,
@@ -129,12 +132,14 @@ impl Support {
         sessions: SupportSessions,
         agents: Arc<dyn SupportAgents>,
         host: Arc<dyn ExtensionHost>,
+        ledger: Arc<SessionLedger>,
         root: PathBuf,
     ) -> Self {
         Self {
             sessions,
             agents,
             host,
+            ledger,
             root,
             clock: Arc::new(SystemClock),
             patience: Patience::default(),

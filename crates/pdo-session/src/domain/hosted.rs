@@ -247,20 +247,21 @@ impl HostedRecord {
     }
 
     /// Its agent declared it waits for a person, saying `message`: a running
-    /// session is `awaiting_user`. `None` when nothing changed (not running,
-    /// or already waiting on the same message).
-    pub fn await_user(&mut self, message: Option<String>, now: &str) -> Option<WaitDeclared> {
-        let declared = match self.session.state {
-            HostedState::Running => WaitDeclared::Declared,
-            HostedState::AwaitingUser if self.session.wait_message != message => {
-                WaitDeclared::Refreshed
-            }
-            _ => return None,
+    /// session is `awaiting_user`. Whether it changed: not when it does not run,
+    /// nor when it waits already on the same message.
+    pub fn await_user(&mut self, message: Option<String>, now: &str) -> bool {
+        let changes = match self.session.state {
+            HostedState::Running => true,
+            HostedState::AwaitingUser => self.session.wait_message != message,
+            _ => false,
         };
+        if !changes {
+            return false;
+        }
         self.set(HostedState::AwaitingUser, None, now);
         self.session.wait_message = message.clone();
         self.note(HostedSessionEventKind::AwaitingUser, None, message, now);
-        Some(declared)
+        true
     }
 
     /// Its Run gave its place back: it holds no process until
@@ -358,15 +359,6 @@ pub fn terminal_zoom(zoom: u16) -> Result<u16, ZoomOutOfRange> {
     } else {
         Err(ZoomOutOfRange(zoom))
     }
-}
-
-/// What a declared wait did to a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitDeclared {
-    /// It was running: it now waits.
-    Declared,
-    /// It waited already: its message changed.
-    Refreshed,
 }
 
 /// The `PDO_LIVE_DIR` of a session recorded before the Runs de session, in its
@@ -496,16 +488,13 @@ mod tests {
             Path::new("/w"),
             "t0",
         );
-        assert_eq!(record.await_user(None, "t1"), None, "not running yet");
+        assert!(!record.await_user(None, "t1"), "not running yet");
         record.run("t1");
-        assert_eq!(
-            record.await_user(Some("Which DB?".into()), "t2"),
-            Some(WaitDeclared::Declared)
-        );
+        assert!(record.await_user(Some("Which DB?".into()), "t2"));
         assert_eq!(record.session.state, HostedState::AwaitingUser);
         assert_eq!(record.session.wait_message.as_deref(), Some("Which DB?"));
-        assert_eq!(record.await_user(Some("Which DB?".into()), "t3"), None);
-        assert_eq!(record.await_user(None, "t3"), Some(WaitDeclared::Refreshed));
+        assert!(!record.await_user(Some("Which DB?".into()), "t3"));
+        assert!(record.await_user(None, "t3"), "its message changed");
         assert!(record.resume("t4"));
         assert_eq!(record.session.state, HostedState::Running);
         assert!(!record.resume("t5"), "it runs already");

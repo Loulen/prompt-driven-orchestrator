@@ -32,19 +32,18 @@ function after(known: Launch, session: string, state: Launch["state"]): Launch {
  * Whether the terminal of the Session hébergée `session` may connect, read
  * from the daemon then followed on `/ws`: while it is `starting` it has no
  * terminal to open, and a connection made then ends for good; nor has it while
- * it is set aside, until its resume is done. From `running` on, the daemon holds the connection until the terminal exists. `count` goes
- * up each time it comes up (CORE-125): its terminal connects anew instead of
- * staying on the closed one.
+ * it is set aside, until its resume is done. From `running` on, the daemon holds the
+ * connection until the terminal exists. `count` goes up each time it comes up
+ * (CORE-125): its terminal connects anew instead of staying on the closed one.
  *
- * `hosted` false: another session, always to connect to. So is one whose state
- * cannot be read.
+ * A session whose state cannot be read, any other than a Session hébergée, is
+ * always to connect to.
  */
-export function useSessionLaunch(session: string, hosted: boolean): { unattached?: Unattached; count: number } {
+export function useSessionLaunch(session: string): { unattached?: Unattached; count: number } {
   const { subscribe } = useDaemonSocket();
   const [known, setKnown] = useState<Launch>({ session, state: null, count: 0 });
 
   useEffect(() => {
-    if (!hosted) return;
     // The last thing asked or heard: an answer older than it says nothing.
     let latest = 0;
     const hear = (state: Process) => setKnown((current) => after(current, session, state));
@@ -74,9 +73,8 @@ export function useSessionLaunch(session: string, hosted: boolean): { unattached
       latest = -1;
       unsubscribe();
     };
-  }, [session, hosted, subscribe]);
+  }, [session, subscribe]);
 
-  if (!hosted) return { count: 0 };
   const { state, count } = known.session === session ? known : { state: null, count: 0 };
   if (state === null) return { unattached: "probing", count };
   return { unattached: state === "starting" || state === "set_aside" ? state : undefined, count };

@@ -3,20 +3,15 @@
 //! session is still in launch.
 
 use pdo_session::application::ports::{RemoteTerminal, RemoteTerminals};
-use pdo_session::domain::names::{parse_session_name, ParsedSession};
+use pdo_session::domain::names::parse_session_name;
 
 use super::RunnerRegistry;
 use crate::application::sessions::Sessions;
 
 /// The Run a session belongs to: a node's, a Pipeline Manager's, a Run
-/// shell's. `None` for the sessions outside any Run.
+/// shell's. `None` for a name PDO does not give.
 pub fn run_of_session(session: &str) -> Option<String> {
-    match parse_session_name(session)? {
-        ParsedSession::NodeRun { run_id, .. }
-        | ParsedSession::Manager { run_id }
-        | ParsedSession::Shell { run_id } => Some(run_id),
-        _ => None,
-    }
+    Some(parse_session_name(session)?.run_id().to_string())
 }
 
 impl RemoteTerminals for RunnerRegistry {

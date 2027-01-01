@@ -456,24 +456,6 @@ async fn the_time_it_is_prepared_is_no_idleness() {
     assert_eq!(w.changes()[0]["change"], "set_aside");
 }
 
-#[tokio::test]
-async fn the_agents_an_earlier_version_left_are_closed() {
-    let w = Watch::new(true).await;
-    let terminal = w.last().1;
-    {
-        let mut sessions = w.around.tmux.sessions.lock().unwrap();
-        sessions.insert("pdo-support-operator".into(), "pane".into());
-        sessions.insert(
-            "pdo-20260101-000000-abc123-node-iter-1".into(),
-            "pane".into(),
-        );
-    }
-    w.uc.close_former();
-    let killed = w.around.tmux.killed.lock().unwrap().clone();
-    assert_eq!(killed, ["pdo-support-operator"]);
-    assert!(w.around.tmux.has(&terminal));
-}
-
 /// A bus that reads, as each change is told, whether the record names an
 /// agent: what a tab reading the agent then would find.
 struct RecordAtTelling {

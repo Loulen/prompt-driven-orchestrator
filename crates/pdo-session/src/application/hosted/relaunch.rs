@@ -4,7 +4,7 @@
 use pdo_extension_api::{HostedConfig, HostedRefusal, HostedSession, OpenSession};
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::{Actor, Verb};
-use tracing::info;
+use tracing::{info, warn};
 
 use super::open::agent_only;
 use super::Hosted;
@@ -87,12 +87,15 @@ impl Hosted {
                 return Err(refusal);
             }
         };
-        if let (Some(run_id), true) = (&opened.run_id, opened.terminal_zoom != old.terminal_zoom) {
-            self.runs.zoom(run_id, actor, old.terminal_zoom).await?;
-        }
-        info!("Hosted session {} is now {}", record.id(), opened.id);
-        self.forget_live(record.id());
+        // At once: the key is the Run's from here on, whatever follows.
         self.registry.store().remove(record.id());
+        self.forget_live(record.id());
+        info!("Hosted session {} is now {}", record.id(), opened.id);
+        if let (Some(run_id), true) = (&opened.run_id, opened.terminal_zoom != old.terminal_zoom) {
+            if let Err(e) = self.runs.zoom(run_id, actor, old.terminal_zoom).await {
+                warn!("hosted session {}: its zoom is lost: {e}", opened.id);
+            }
+        }
         self.standing(&opened.id)
     }
 

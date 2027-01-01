@@ -53,8 +53,7 @@ pub fn shell_session_name(run_id: &str) -> String {
 }
 
 /// The prefix of every Agent de support's name, one per Actor: what its Actor
-/// and the extensions know it by. Its tmux session is that of its Run; one of
-/// this prefix was left by an earlier version.
+/// and the extensions know it by. Its tmux session is that of its Run.
 pub const SUPPORT_SESSION_PREFIX: &str = "pdo-support-";
 
 /// The Agent de support of `actor`: one per Actor, so `POST /sessions/support`
@@ -74,16 +73,24 @@ fn actor_digest(actor: &Actor) -> String {
     format!("a{:016x}", fnv1a(key.as_bytes()))
 }
 
-/// The prefix of the sessions a daemon before the Runs de session opened for
-/// the extensions: the sweep keeps a name with it only while a live session of
-/// that name is recorded, and kills any other.
-pub const HOSTED_SESSION_PREFIX: &str = "pdo-hosted-";
+/// Whether `name` is one a daemon before the Runs de session gave to a
+/// session it held for an extension, and to its state folder: `pdo-hosted-`
+/// then 12 hex digits. No session has such a name any more.
+pub fn is_former_hosted_name(name: &str) -> bool {
+    name.strip_prefix("pdo-hosted-")
+        .is_some_and(|id| is_hex(id, 12))
+}
 
-/// The name of the Session hébergée `suffix` (a random id the session context
-/// draws): the extension's key never enters it, so it holds only what tmux
-/// accepts.
-pub fn hosted_session_name(suffix: &str) -> String {
-    format!("{HOSTED_SESSION_PREFIX}{suffix}")
+/// Whether `name` is that of an Agent de support
+/// ([`support_session_name_of`]). A daemon before the Runs de session gave it
+/// to its tmux session too, and to its working folder.
+pub fn is_support_name(name: &str) -> bool {
+    name.strip_prefix(SUPPORT_SESSION_PREFIX)
+        .is_some_and(|of| of == "operator" || of.strip_prefix('a').is_some_and(|id| is_hex(id, 16)))
+}
+
+fn is_hex(text: &str, length: usize) -> bool {
+    text.len() == length && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The one node of a Run de session: reserved, so that a session's name says
@@ -107,10 +114,9 @@ pub fn session_run_of(session: &str) -> Option<String> {
     }
 }
 
-/// Whether `session` is a session an extension opened: that of a Run de
-/// session, or one a daemon before them held outside any Run.
+/// Whether `session` is that of a Run de session.
 pub fn is_hosted_session(session: &str) -> bool {
-    session.starts_with(HOSTED_SESSION_PREFIX) || session_run_of(session).is_some()
+    session_run_of(session).is_some()
 }
 
 /// FNV-1a, 64 bits: a digest that stays the same from one build to the next,
@@ -137,8 +143,6 @@ pub fn session_ref(name: &str) -> Option<SessionRef> {
             SessionRef::new(name, SessionKind::Manager).in_run(run_id)
         }
         ParsedSession::Shell { run_id } => SessionRef::new(name, SessionKind::Shell).in_run(run_id),
-        ParsedSession::Hosted => SessionRef::new(name, SessionKind::Hosted),
-        ParsedSession::Support => SessionRef::new(name, SessionKind::SupportAgent),
     })
 }
 
@@ -157,22 +161,15 @@ pub enum ParsedSession {
     Shell {
         run_id: String,
     },
-    /// A Session hébergée (ADR-0092, [`hosted_session_name`]). Owns no Run:
-    /// its record, not its name, says whether it should be alive.
-    Hosted,
-    /// An Agent de support of an earlier version
-    /// ([`support_session_name_of`]), outside any Run: closed at the boot.
-    Support,
 }
 
 impl ParsedSession {
-    /// The Run the session belongs to; `None` for a session outside any Run.
-    pub fn run_id(&self) -> Option<&str> {
+    /// The Run the session belongs to.
+    pub fn run_id(&self) -> &str {
         match self {
             ParsedSession::NodeRun { run_id, .. }
             | ParsedSession::Manager { run_id }
-            | ParsedSession::Shell { run_id } => Some(run_id),
-            ParsedSession::Hosted | ParsedSession::Support => None,
+            | ParsedSession::Shell { run_id } => run_id,
         }
     }
 }
@@ -199,24 +196,6 @@ pub fn parse_session_name(name: &str) -> Option<ParsedSession> {
             return Some(ParsedSession::Shell {
                 run_id: run_id.to_string(),
             });
-        }
-        return None;
-    }
-
-    // ADR-0092: a Session hébergée, parsed before the `-iter-` split like the
-    // other names without a Run. Its suffix must be non-empty.
-    if let Some(suffix) = rest.strip_prefix("hosted-") {
-        if !suffix.is_empty() {
-            return Some(ParsedSession::Hosted);
-        }
-        return None;
-    }
-
-    // An Agent de support, parsed before the `-iter-` split like the other
-    // names without a Run. Its suffix must be non-empty.
-    if let Some(suffix) = rest.strip_prefix("support-") {
-        if !suffix.is_empty() {
-            return Some(ParsedSession::Support);
         }
         return None;
     }
@@ -307,8 +286,6 @@ mod tests {
             session_ref(&name),
             Some(SessionRef::new(&name, SessionKind::Hosted))
         );
-        assert!(is_hosted_session("pdo-hosted-1a2b"));
-        assert_eq!(session_run_of("pdo-hosted-1a2b"), None);
         let node = node_session_name(run, "solo", 1);
         assert!(!is_hosted_session(&node));
         assert_eq!(session_run_of(&node), None);
@@ -435,24 +412,33 @@ mod tests {
         assert_eq!(session_ref("pdo-"), None);
     }
 
+    /// CORE-748: a session held outside any Run is no session PDO gives any
+    /// more. One left in tmux reads as unrecognised: the orphan sweep kills it.
     #[test]
-    fn a_hosted_session_name_reads_back_as_a_hosted_session_without_a_run() {
-        let name = hosted_session_name("1a2b3c4d5e6f");
-        assert_eq!(name, "pdo-hosted-1a2b3c4d5e6f");
-        assert!(name.starts_with(HOSTED_SESSION_PREFIX));
-        assert_eq!(parse_session_name(&name), Some(ParsedSession::Hosted));
-        assert_eq!(ParsedSession::Hosted.run_id(), None);
-        assert_eq!(parse_session_name("pdo-hosted-"), None);
-        assert_eq!(
-            session_ref(&name),
-            Some(SessionRef::new(&name, SessionKind::Hosted))
-        );
+    fn the_names_of_an_earlier_version_are_known_for_what_they_were_and_parse_no_more() {
+        let run = session_run_session_name("20260506-143000-a3f1b2c");
+        for name in ["pdo-hosted-1a2b3c4d5e6f", "pdo-support-operator"] {
+            assert_eq!(parse_session_name(name), None, "{name}");
+            assert_eq!(session_ref(name), None, "{name}");
+            assert!(!is_hosted_session(name), "{name}");
+        }
+        assert!(is_former_hosted_name("pdo-hosted-1a2b3c4d5e6f"));
+        for other in [
+            "pdo-hosted-",
+            "pdo-hosted-1a2b",
+            "pdo-hosted-1a2b3c4d5e6g",
+            "pdo-support-operator",
+            &run,
+        ] {
+            assert!(!is_former_hosted_name(other), "{other}");
+        }
     }
 
     #[test]
-    fn each_actor_has_its_support_agent_which_reads_back_without_a_run() {
+    fn each_actor_has_its_support_agent_by_a_name_of_its_own() {
         let operator = support_session_name_of(&Actor::LocalOperator);
         assert_eq!(operator, "pdo-support-operator");
+        assert!(is_support_name(&operator));
         let alice = Actor::Identified {
             namespace: "test".into(),
             id: "alice".into(),
@@ -465,13 +451,10 @@ mod tests {
         assert!(name.starts_with(SUPPORT_SESSION_PREFIX), "{name}");
         assert_eq!(name, support_session_name_of(&alice), "stable");
         assert_ne!(name, support_session_name_of(&bob));
-        assert_eq!(parse_session_name(&name), Some(ParsedSession::Support));
-        assert_eq!(ParsedSession::Support.run_id(), None);
-        assert_eq!(parse_session_name("pdo-support-"), None);
-        assert_eq!(
-            session_ref(&operator),
-            Some(SessionRef::new(&operator, SessionKind::SupportAgent))
-        );
+        assert!(is_support_name(&name), "{name}");
+        for other in ["pdo-support-", "pdo-support-a12", "pdo-support-operator-2"] {
+            assert!(!is_support_name(other), "{other}");
+        }
     }
 
     #[test]

@@ -13,8 +13,7 @@ use std::path::PathBuf;
 /// or inside a path (`{run_private_dir}/config`). The Runner that carries the
 /// Run replaces it by the folder's absolute path at every launch, resume and
 /// Retry included, on the host and in a Sandbox: the extension never knows the
-/// path, which only means something on that Runner. A session outside a Run
-/// has no such folder: the text stays as it is.
+/// path, which only means something on that Runner.
 pub const RUN_PRIVATE_DIR: &str = "{run_private_dir}";
 
 /// Where the Secrets confiés of a Run are, in its Dossier privé (contract 1.8): a folder

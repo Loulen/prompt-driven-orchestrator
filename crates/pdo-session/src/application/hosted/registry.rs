@@ -1,6 +1,6 @@
 //! The Sessions hébergées the core holds: their records, those of the Runs de
-//! session followed from their logs, those of a daemon before them kept in the
-//! [`HostedStore`], and the publication of every change of their state.
+//! session followed from their logs, the ended ones a daemon before them left
+//! in the [`HostedStore`], and the publication of every change of their state.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -12,18 +12,15 @@ use pdo_kernel::{Operation, ResourceKind, Verb};
 use tracing::warn;
 
 use super::ports::HostedStore;
-use crate::application::session_ledger::SessionLedger;
 use crate::domain::hosted::HostedRecord;
 
 /// The records, in the order the sessions were opened. Every change is
 /// published: to every extension and, on `/ws`, to the connections that may
-/// read the session. A session without a Run is also written to the store and
-/// counted for the Cap (through the ledger the Runs read); one with a Run is
-/// recorded and counted there.
+/// read the session. A session with a Run is recorded there; one without, left
+/// by a daemon before the Runs de session, is written to the store.
 pub struct HostedRegistry {
     store: Arc<dyn HostedStore>,
     host: Arc<dyn ExtensionHost>,
-    ledger: Arc<SessionLedger>,
     held: Mutex<Held>,
 }
 
@@ -67,24 +64,17 @@ impl Drop for KeyBeingOpened {
 
 impl HostedRegistry {
     /// The registry over what `store` holds.
-    pub fn load(
-        store: Arc<dyn HostedStore>,
-        host: Arc<dyn ExtensionHost>,
-        ledger: Arc<SessionLedger>,
-    ) -> Self {
+    pub fn load(store: Arc<dyn HostedStore>, host: Arc<dyn ExtensionHost>) -> Self {
         let entries = store.load().into_iter();
         let held = Held {
             entries: entries.map(|record| Entry { record, seq: 0 }).collect(),
             ..Held::default()
         };
-        let registry = Self {
+        Self {
             store,
             host,
-            ledger,
             held: Mutex::new(held),
-        };
-        registry.count();
-        registry
+        }
     }
 
     pub fn store(&self) -> &Arc<dyn HostedStore> {
@@ -116,12 +106,6 @@ impl HostedRegistry {
     /// Every record, in order.
     pub fn all(&self) -> Vec<HostedRecord> {
         self.lock().records().cloned().collect()
-    }
-
-    /// Whether a live session named `id` is recorded: what keeps it from the
-    /// sweep.
-    pub fn holds_live(&self, id: &str) -> bool {
-        self.lock().record(id).is_some_and(HostedRecord::is_live)
     }
 
     /// `verb` on the session `id`, as its record has it asked; on that name,
@@ -232,7 +216,6 @@ impl HostedRegistry {
             (entry.record.clone(), changed)
         };
         if changed {
-            self.count();
             self.publish(&record);
         }
         Some((record, changed))
@@ -247,6 +230,13 @@ impl HostedRegistry {
             .iter()
             .position(|e| e.record.id() == id && e.record.run.is_none() && !e.record.is_live())?;
         Some(held.entries.remove(at).record)
+    }
+
+    /// Know no more of the live records without a Run; the store keeps them.
+    pub(super) fn drop_live_former(&self) {
+        let mut held = self.lock();
+        held.entries
+            .retain(|e| e.record.run.is_some() || !e.record.is_live());
     }
 
     /// Put back a record [`Self::take_ended`] took: no Run took it over.
@@ -275,7 +265,6 @@ impl HostedRegistry {
     pub fn gone(&self, forgotten: HostedRecord) {
         if forgotten.run.is_none() {
             self.store.remove(forgotten.id());
-            self.count();
         }
         self.announce(
             &forgotten,
@@ -295,17 +284,6 @@ impl HostedRegistry {
     pub fn announce(&self, record: &HostedRecord, event: serde_json::Value) {
         let read = record.target().operation(Verb::Read);
         self.host.announce(guarded(event, &read));
-    }
-
-    /// The places taken by the live sessions without a Run: a Run counts its
-    /// own.
-    fn count(&self) {
-        let live = self
-            .lock()
-            .records()
-            .filter(|r| r.run.is_none() && r.is_live())
-            .count();
-        self.ledger.set_hosted_live(live);
     }
 
     fn lock(&self) -> MutexGuard<'_, Held> {

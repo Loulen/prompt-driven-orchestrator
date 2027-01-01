@@ -24,9 +24,6 @@ export interface SessionTerminalProps {
   /** At the very end of the toolbar, after a separator. The core's own (the
    *  support agent's « End session »): not in the extensions' contract. */
   toolbarEnd?: ReactNode;
-  /** `false`: the caller knows it is no Session hébergée, so its state is not
-   *  asked. The core's own as well. */
-  hosted?: boolean;
   /** Shows the « collapse » button instead of « expand ». */
   expanded?: boolean;
   /** Adds the expand button to the toolbar. */
@@ -45,9 +42,9 @@ export interface SessionTerminalProps {
  * Session hébergée is connected to once it is started, and anew when it is
  * relaunched after it ended or resumes after it was set aside.
  */
-export default function SessionTerminal({ session, zoom = 1, hosted = true, ...rest }: SessionTerminalProps) {
+export default function SessionTerminal({ session, zoom = 1, ...rest }: SessionTerminalProps) {
   const { zoom: sessionZoom } = useTerminalZoom(session);
-  const { unattached, count } = useSessionLaunch(session, hosted);
+  const { unattached, count } = useSessionLaunch(session);
   return (
     <TmuxTerminal
       key={`${session}:${count}`}

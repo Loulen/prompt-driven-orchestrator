@@ -9,8 +9,7 @@ use tracing::info;
 
 use super::Hosted;
 use crate::application::declared_wait::DeclareWaitError;
-use crate::domain::declared_wait::{truncate_message, DeclareOutcome};
-use crate::domain::hosted::{HostedRecord, WaitDeclared};
+use crate::domain::declared_wait::DeclareOutcome;
 use crate::domain::names::HOSTED_NODE;
 use crate::domain::set_aside::RESUME;
 
@@ -70,17 +69,14 @@ impl Hosted {
             record.session.state,
             HostedState::Running | HostedState::AwaitingUser
         );
-        if !holds_agent || !self.tmux.session_exists(id) {
+        let run = record.run.filter(|_| holds_agent);
+        let Some(run) = run.filter(|_| self.tmux.session_exists(id)) else {
             return Err(HostedWaitError::NotRunning);
-        }
-        if let Some(run) = &record.run {
-            return self
-                .declare
-                .on_session_run(&run.run_id, message)
-                .await
-                .map_err(|_| HostedWaitError::NotRunning);
-        }
-        self.declare_without_run(id, message)
+        };
+        self.declare
+            .on_session_run(&run.run_id, message)
+            .await
+            .map_err(|_| HostedWaitError::NotRunning)
     }
 
     /// The turn of the agent of the session `id` ended, as its harness tells:
@@ -97,7 +93,6 @@ impl Hosted {
             .operation_on(id, Verb::Action(WAIT_USER.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
         let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
-        // No hook was armed in a session recorded before the Runs de session.
         let Some(run) = &record.run else {
             return Ok(DeclareOutcome::Noop);
         };
@@ -107,39 +102,6 @@ impl Hosted {
             .map_err(|_| HostedWaitError::NotRunning)
     }
 
-    /// The wait of a session recorded before the Runs de session.
-    fn declare_without_run(
-        &self,
-        id: &str,
-        message: Option<&str>,
-    ) -> Result<DeclareOutcome, HostedWaitError> {
-        let message = message.map(truncate_message).filter(|m| !m.is_empty());
-        let now = pdo_kernel::clock::now_iso();
-        let mut declared = None;
-        let updated = self.registry.update(id, |r| {
-            declared = r.await_user(message.clone(), &now);
-            declared.is_some()
-        });
-        match (updated, declared) {
-            (None, _) => Err(HostedWaitError::NotFound),
-            (Some((record, _)), None) if record.session.state == HostedState::AwaitingUser => {
-                Ok(DeclareOutcome::Noop)
-            }
-            (Some(_), None) => Err(HostedWaitError::NotRunning),
-            (Some(_), Some(declared)) => {
-                self.typed.forget(id);
-                info!(
-                    "Hosted session {id} declared a wait{}",
-                    message.map(|m| format!(": {m}")).unwrap_or_default()
-                );
-                Ok(match declared {
-                    WaitDeclared::Declared => DeclareOutcome::Declared,
-                    WaitDeclared::Refreshed => DeclareOutcome::Refreshed,
-                })
-            }
-        }
-    }
-
     /// A person's Enter reached the session `id`: if it waits, the Operation
     /// `session` × `resume` on it is asked for `actor`, and it runs again,
     /// published. Whether the wait was lifted.
@@ -147,29 +109,18 @@ impl Hosted {
         let Some(record) = self.registry.by_id(id) else {
             return Ok(false);
         };
-        if record.session.state != HostedState::AwaitingUser {
+        let waits = record.session.state == HostedState::AwaitingUser;
+        let Some(run) = record.run.as_ref().filter(|_| waits) else {
             return Ok(false);
-        }
+        };
         self.authorize(actor, RESUME, &record)
             .map_err(|refusal| refusal.message)?;
-        let lifted = self.resume(actor, &record).await?;
-        if lifted {
-            info!("Hosted session {id} resumed on the user's Enter");
-        }
-        Ok(lifted)
-    }
-
-    async fn resume(&self, actor: &Actor, record: &HostedRecord) -> Result<bool, String> {
-        if let Some(run) = &record.run {
-            let payload = serde_json::json!({ "source": "pty_enter", "actor": actor });
-            self.waits
-                .record_resumed(&run.run_id, HOSTED_NODE, 1, payload)
-                .await?;
-            return Ok(true);
-        }
-        let now = pdo_kernel::clock::now_iso();
-        let resumed = self.registry.update(record.id(), |r| r.resume(&now));
-        Ok(matches!(resumed, Some((_, true))))
+        let payload = serde_json::json!({ "source": "pty_enter", "actor": actor });
+        self.waits
+            .record_resumed(&run.run_id, HOSTED_NODE, 1, payload)
+            .await?;
+        info!("Hosted session {id} resumed on the user's Enter");
+        Ok(true)
     }
 
     /// The user answered in the dialog of the harness of the session `id`: the
@@ -182,7 +133,6 @@ impl Hosted {
             .operation_on(id, Verb::Action(WAIT_USER.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
         let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
-        // No hook was armed in a session recorded before the Runs de session.
         let Some(run) = &record.run else {
             return Ok(false);
         };

@@ -34,14 +34,20 @@ compte un Run vaut pour elle, par le même chemin de code.
    besoin.
 6. **On ne la voit pas sans la chercher** : la liste des Runs la cache, un filtre « Sessions » la
    montre, et les Stats donnent son coût à part.
+7. **Aucun agent hors d'un Run, y compris ceux d'avant.** Les convertir en place demanderait au
+   contrat runner d'adopter un processus qu'il n'a pas lancé. Au premier démarrage qui suit la mise à
+   jour, le daemon arrête donc ceux que la version d'avant tenait encore, reconnus par leur nom et
+   leur enregistrement ; celui-ci devient une session terminée, que sa relance ouvre en Run sous la
+   même clé. Un contrôle de structure (`crates/tidy/tests/session_launches.rs`) refuse tout lancement
+   d'agent hors du contrat runner ; seul le shell d'un Run ouvre une session tmux sans agent.
 
 ## Limites connues
 
 - Sur le Runner embarqué, une session n'est pas mise de côté (ADR-0133) : elle tient sa place, et
   l'Agent de support s'y ferme encore après son délai d'inactivité.
 - Un harnais qui ne reprend pas une conversation par son identifiant garde sa place.
-- Les sessions ouvertes par une version d'avant s'arrêtent à la mise à jour ; relancées, elles
-  commencent une nouvelle conversation.
+- Les sessions ouvertes par une version d'avant s'arrêtent à la mise à jour, un agent au travail
+  compris ; relancées, elles commencent une nouvelle conversation. Un shell d'avant ne se relance pas.
 
 ## Options écartées
 

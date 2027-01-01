@@ -257,17 +257,11 @@ describe("the exported session terminal", () => {
       expect(mounts.count).toBe(2);
     });
 
-    it("connects at once to a session it cannot read, or that is not hosted", async () => {
+    it("connects at once to a session whose state it cannot read", async () => {
       fetchHosted.mockRejectedValue(new ApiError("no such session", { status: 404 }));
-      const { unmount } = render(<SessionTerminal session="pdo-run1-impl-iter-1" />);
-      await waitFor(() => expect(unattached()).toBeUndefined());
-      unmount();
-      fetchHosted.mockClear();
-      render(<SessionTerminal session="pdo-support-1" hosted={false} />);
+      render(<SessionTerminal session="pdo-run1-impl-iter-1" />);
       await waitFor(() => expect(screen.getByTestId("core-terminal")).toBeInTheDocument());
-      expect(unattached()).toBeUndefined();
-      emit({ type: "resync" });
-      expect(fetchHosted).not.toHaveBeenCalled();
+      await waitFor(() => expect(unattached()).toBeUndefined());
     });
   });
 

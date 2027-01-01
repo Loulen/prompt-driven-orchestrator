@@ -241,8 +241,7 @@ pub fn resumed_after_lost_runner(
 
 /// What a node that ended on the Runner `runner` reads first when its Run was
 /// set aside since and runs again on `now_on`: another one (CORE-737), or the
-/// same when the Run ended set aside. Its machine was not lost, the Run left
-/// it.
+/// same when the Run ended set aside. The Run left its machine, never lost.
 pub fn resumed_after_set_aside(
     runner: &str,
     now_on: Option<&str>,

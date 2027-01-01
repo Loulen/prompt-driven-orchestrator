@@ -10,6 +10,7 @@ import { fetchRunPipeline, saveRunPipeline } from "../../run/api/runPipeline";
 import { appliedCostCaps, applyCostCaps, keepFollowed, type CostCapsApplied } from "./runCostCapSave";
 import type { RunCostCapBaseline } from "../model/runCostCaps";
 import { fetchPipeline, savePipeline, deletePipeline as apiDeletePipeline, renamePipeline as apiRenamePipeline } from "../api/pipelines";
+import { renamingRow } from "./pipelineRows";
 import { serializePipeline } from "../../lib/serializePipeline";
 import type { EditState, OpenPipeline } from "./editState";
 import { isRunTabLocked } from "./editState";
@@ -175,7 +176,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
   // with its undo history intact: a rename is an identity change, not a
   // content change, so the user's work follows.
   renamePipeline: async (id: string, name: string) => {
-    const result = await apiRenamePipeline(id, name);
+    const result = await renamingRow(id, () => get().pipelines.map((p) => p.id), apiRenamePipeline(id, name));
     await get().loadPipelines();
     const newId = result?.id && result.id !== id ? result.id : null;
     if (!newId) return id;

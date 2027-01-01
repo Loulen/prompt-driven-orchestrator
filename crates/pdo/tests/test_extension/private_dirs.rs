@@ -28,7 +28,10 @@ impl Under {
             .append(true)
             .open(self.0.join("calls"))
             .unwrap();
-        writeln!(calls, "{call} {run_id}").unwrap();
+        // One write for the whole line: two threads of the Runner log at the
+        // same time, and `writeln!` on a file writes each piece on its own.
+        let line = format!("{call} {run_id}\n");
+        calls.write_all(line.as_bytes()).unwrap();
     }
 }
 

@@ -226,5 +226,11 @@ async fn told_its_runs_the_runner_tidies_every_other_one_from_its_disk() {
         .expect("stopped")
         .unwrap()
         .unwrap();
+    // Its directory is released before it is a zombie: the Runner may see it
+    // stopped just before `alive` does.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while alive(pids[2]) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     assert!(!alive(pids[2]), "a stopping Runner stops what ran there");
 }

@@ -17,6 +17,18 @@ pub(super) fn done(project: &Value, json: bool, verb: &str) {
     }
 }
 
+/// The repository `path` added to `project`, or removed from it.
+pub(super) fn member_done(project: &Value, path: &str, verb: &str, json: bool) {
+    if json {
+        print_json(project);
+    } else if project.is_null() {
+        // The member was a path no Projet kept: nothing left to show.
+        println!("{path} {verb}");
+    } else {
+        println!("{path} {verb}: {}", members_line(project));
+    }
+}
+
 pub(super) fn show(project: &Value, json: bool) {
     if json {
         print_json(project);

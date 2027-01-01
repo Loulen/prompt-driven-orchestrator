@@ -13,7 +13,7 @@ fn seed(repo: &Path) -> anyhow::Result<()> {
 }
 
 /// A repository with two commits, to clone by its `file://` URL.
-fn origin(dir: &Path) -> String {
+pub fn origin(dir: &Path) -> String {
     flow::git_init(dir).unwrap();
     std::fs::write(dir.join("second.txt"), "2\n").unwrap();
     flow::git(dir, &["add", "."]);
@@ -21,7 +21,7 @@ fn origin(dir: &Path) -> String {
     format!("file://{}", dir.display())
 }
 
-async fn set_clones_folder(daemon: &TestDaemon, folder: &str) {
+pub async fn set_clones_folder(daemon: &TestDaemon, folder: &str) {
     let resp = reqwest::Client::new()
         .put(format!("{}/settings", daemon.url()))
         .json(&serde_json::json!({ "clones_folder": folder }))

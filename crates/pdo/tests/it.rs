@@ -60,6 +60,9 @@ mod actor_appearance;
 #[path = "actor_agent_default.rs"]
 mod actor_agent_default;
 
+#[path = "cli_clone.rs"]
+mod cli_clone;
+
 #[path = "cli_hook.rs"]
 mod cli_hook;
 

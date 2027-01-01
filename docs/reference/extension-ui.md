@@ -1595,7 +1595,7 @@ import { SessionTerminal, TerminalZoom } from "@pdo/extension-ui";
 
 | Export | What it does |
 | --- | --- |
-| `SessionTerminal({ session, zoom?, toolbarIdentity?, toolbarActions?, expanded?, onExpand?, onLiveSocketChange?, onSpectatingChange? })` | The terminal of the session `session` (its tmux session's name: a Session hébergée's `id`, or any session the daemon holds), filling its parent. Its text is the core's size times the session's Zoom du terminal, live, times `zoom`, the factor the host imposes (`1` by default: a surface it scales, a thumbnail). The toolbar slots and callbacks are those of the core's terminal. A Session hébergée is connected to once it is started (until then its screen says « The terminal opens once the session starts »), and anew when it is relaunched after it ended |
+| `SessionTerminal({ session, zoom?, toolbarIdentity?, toolbarActions?, expanded?, onExpand?, onLiveSocketChange?, onSpectatingChange? })` | The terminal of the session `session` (its tmux session's name: a Session hébergée's `id`, or any session the daemon holds), filling its parent. Its text is the core's size times the session's Zoom du terminal, live, times `zoom`, the factor the host imposes (`1` by default: a surface it scales, a thumbnail). The toolbar slots and callbacks are those of the core's terminal. A Session hébergée is connected to once it is started (until then its screen says « The terminal opens once the session starts »), and anew when it is relaunched after it ended or resumes after it was set aside (until then, « The terminal opens once the session resumes ») |
 | `TerminalZoom({ session })` | The control of the Zoom du terminal: 50, 75, 100, 125, 150 and 200 % between − and +, « same for everyone watching ». A refused change shows an error toast and goes back. Off for a session that carries none |
 | `useTerminalZoom(session)` | `{ zoom, hosted, setZoom }`: the Zoom du terminal in percent (100 for a session that carries none), followed live; `hosted` is `null` until the daemon answered; `setZoom(zoom)` sets it for every Poste and rejects with the refusal |
 
@@ -1656,7 +1656,7 @@ import {
 | `LiveArtifacts({ session })` | Its Artefacts live, live, the newest change in the head: a Markdown file rendered and open, an image or a text file on its name, each with its size and a download |
 | `SessionInfo({ session })` | Its kind, its folder (what it holds when it is one of its own: a copy of a repository, or nothing), its Projet, who started it (who opened or last relaunched it: it acts on their behalf) and who drives its terminal |
 | `SessionConfig({ session })` | The agent (harness, model, effort; a profile is stored as its combination) and the initial prompt of an agent session, « applies at next relaunch »; a prompt typed and not saved is kept for the page's life, the brick unmounted and back; a shell says it has none |
-| `SessionEvents({ session })` | Its journal, newest first: opened, running, waiting for you (and the question), answered, terminated, exited, relaunched, configuration changed; who did it, when |
+| `SessionEvents({ session })` | Its journal, newest first: opened, running, waiting for you (and the question), set aside, resumed, terminated, exited, relaunched, configuration changed; who did it, when |
 
 The bricks reach the daemon through the routes of a Session hébergée by its id, each guarded by
 the Opération on the Ressource `session`, in its Projet; terminating, relaunching and configuring

@@ -90,26 +90,59 @@ pub fn unpushed_commits(
     worktree: &Path,
     pushed: &[String],
 ) -> Result<Vec<(String, String)>, String> {
-    let known: Vec<&str> = pushed
-        .iter()
-        .map(String::as_str)
-        .filter(|sha| is_safe_ref(sha))
-        .filter(|sha| run_git(worktree, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok())
-        .collect();
-    let mut args = vec![
-        "log",
-        "--format=%H%x1f%s",
-        "HEAD",
-        "--not",
-        "--remotes",
-        "--tags",
-    ];
-    args.extend(known);
+    commits_outside(worktree, "HEAD", &["--remotes", "--tags"], pushed)
+}
+
+/// The commits of `head` that no branch of `repo`, local or remote-tracking,
+/// nor tag holds, nor any of `pushed`, as [`unpushed_commits`] tells them. The
+/// branch of an isolated node (`pdo/sub-…`) holds nothing: it goes with its
+/// Run.
+pub fn unheld_commits(
+    repo: &Path,
+    head: &str,
+    pushed: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    if !is_safe_ref(head) {
+        return Err(format!("`{head}` is not a ref git can read"));
+    }
+    let held = ["--exclude=pdo/sub-*", "--branches", "--remotes", "--tags"];
+    commits_outside(repo, head, &held, pushed)
+}
+
+/// The commits of `head` in `dir` that neither the refs `held` selects nor
+/// `pushed` hold.
+fn commits_outside(
+    dir: &Path,
+    head: &str,
+    held: &[&str],
+    pushed: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    let known = known_commits(dir, pushed)?;
+    let mut args = vec!["log", "--format=%H%x1f%s", head, "--not"];
+    args.extend(held);
+    args.extend(known.iter().map(String::as_str));
     args.push("--");
-    let out = run_git(worktree, &args).map_err(|e| e.to_string())?;
+    let out = run_git(dir, &args).map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&out)
         .lines()
         .filter_map(|line| line.split_once('\u{1f}'))
         .map(|(sha, subject)| (sha.to_string(), subject.to_string()))
         .collect())
+}
+
+/// The commits of `shas` the repository of `dir` knows, asked in one git: they
+/// may be every branch of a remote.
+fn known_commits(dir: &Path, shas: &[String]) -> Result<Vec<String>, String> {
+    let safe: Vec<&str> = shas
+        .iter()
+        .map(String::as_str)
+        .filter(|sha| is_safe_ref(sha))
+        .collect();
+    if safe.is_empty() {
+        return Ok(Vec::new());
+    }
+    let args = [&["rev-list", "--no-walk", "--ignore-missing"], &safe[..]].concat();
+    let out = run_git(dir, &args).map_err(|e| e.to_string())?;
+    let known = String::from_utf8_lossy(&out);
+    Ok(known.lines().map(str::to_string).collect())
 }

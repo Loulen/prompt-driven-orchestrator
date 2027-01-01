@@ -197,4 +197,19 @@ impl RemoteRunner {
             &env,
         )
     }
+
+    /// Reset the mirror of the Run under `daemon_root` to its remote branch.
+    pub(super) fn reset_mirror_of(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+    ) -> anyhow::Result<Option<String>> {
+        let Some(address) = run_origin(daemon_root, run_id) else {
+            return Ok(None);
+        };
+        let (url, env) = self.daemon_fetch(run_id, &address);
+        let worktree = run_tree_at(daemon_root, run_id);
+        let branch = format!("pdo/run-{run_id}");
+        files::follow_branch(&worktree, &url, &branch, &env).map(Some)
+    }
 }

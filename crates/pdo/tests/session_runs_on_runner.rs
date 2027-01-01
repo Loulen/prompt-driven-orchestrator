@@ -25,15 +25,17 @@ use crate::provided_runner_resume_point::{project_dir, until, RUNNER_B};
 use crate::session_runs::{press, QUESTION};
 use crate::test_extension::runners::{Answer, RunnerSetup, REFUSAL_CODE, RUNNER};
 
-/// The agent says where it works in a live artifact, then answers as a shell.
-const AGENT: &str = "mkdir -p \"$PDO_LIVE_DIR\"; \
-     { pwd; if [ -e .git ]; then git rev-parse HEAD; else echo none; fi; ls; } > \"$PDO_LIVE_DIR/where.md\"; \
-     PS1='$ ' exec bash --norc --noprofile -i";
+/// The agent says where it works in a live artifact.
+pub(crate) const SAYS_WHERE: &str = "mkdir -p \"$PDO_LIVE_DIR\"; \
+     { pwd; if [ -e .git ]; then git rev-parse HEAD; else echo none; fi; ls; } > \"$PDO_LIVE_DIR/where.md\"";
+
+/// It answers as a shell.
+pub(crate) const SHELL: &str = "PS1='$ ' exec bash --norc --noprofile -i";
 
 /// A daemon under the floor, its Runs on the Runners of the test extension.
-async fn under_a_floor(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
+pub(crate) async fn under_a_floor(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
     let f = agent_fixture_with(|setup| {
-        setup.tmux_cmd = Some(AGENT.to_string());
+        setup.tmux_cmd = Some(format!("{SAYS_WHERE}; {SHELL}"));
         setup.completion_wait_ms = 1_500;
         tweak(setup);
     })
@@ -49,7 +51,7 @@ async fn under_a_floor(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
 }
 
 /// Open `key` in `folder`, in `project`: the session once it runs.
-async fn opened(f: &Fixture, key: &str, folder: Value, project: Option<&str>) -> Value {
+pub(crate) async fn opened(f: &Fixture, key: &str, folder: Value, project: Option<&str>) -> Value {
     let body = json!({ "key": key, "kind": "agent", "folder": folder, "project": project });
     let (status, session) = open_as(&f.daemon.url(), "alice", body).await;
     assert_eq!(status, 201, "{session}");
@@ -57,7 +59,7 @@ async fn opened(f: &Fixture, key: &str, folder: Value, project: Option<&str>) ->
 }
 
 /// The live artifact `path` of the session `key`, once it reads.
-async fn live(f: &Fixture, key: &str, path: &str) -> String {
+pub(crate) async fn live(f: &Fixture, key: &str, path: &str) -> String {
     let url = format!("{}/ext/test/sessions/{key}/live/{path}", f.daemon.url());
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     loop {
@@ -75,7 +77,7 @@ async fn live(f: &Fixture, key: &str, path: &str) -> String {
 }
 
 /// Where the agent says it works, on its Runner.
-fn folder_of(said: &str) -> PathBuf {
+pub(crate) fn folder_of(said: &str) -> PathBuf {
     PathBuf::from(said.lines().next().unwrap())
 }
 
@@ -229,9 +231,36 @@ async fn a_runner_too_old_for_a_session_is_not_chosen() {
 }
 
 /// Its conversation where its harness wrote it on the Runner, for `folder`.
-async fn conversation(f: &Fixture, run_id: &str, folder: &Path) -> PathBuf {
+pub(crate) async fn conversation(f: &Fixture, run_id: &str, folder: &Path) -> PathBuf {
     let sid = f.daemon.pinned_session_id(run_id, "__session__").await;
     project_dir(f, folder).join(format!("{sid}.jsonl"))
+}
+
+/// Its conversation holds a code word on its Runner, in `folder`, and the
+/// daemon keeps it.
+pub(crate) async fn speaks(f: &Fixture, run_id: &str, folder: &Path) -> PathBuf {
+    let spoken = conversation(f, run_id, folder).await;
+    std::fs::create_dir_all(spoken.parent().unwrap()).unwrap();
+    std::fs::write(
+        &spoken,
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"AUBERGINE\"}}\n",
+    )
+    .unwrap();
+    let name = spoken.file_name().unwrap().to_owned();
+    // In its Run on the daemon's side: under the repository, or the home folder.
+    let root = f.daemon.repo_root();
+    until("the daemon to keep it", Duration::from_secs(20), || {
+        let found = std::process::Command::new("find")
+            .arg(root)
+            .args(["-path", "*/runner-*", "-prune", "-o", "-name"])
+            .arg(&name)
+            .arg("-print")
+            .output()
+            .unwrap();
+        !found.stdout.is_empty()
+    })
+    .await;
+    spoken
 }
 
 #[tokio::test]
@@ -241,31 +270,13 @@ async fn relaunched_it_resumes_its_conversation_even_once_its_runner_is_lost() {
     let session = opened(&f, "k", json!({ "kind": "empty" }), None).await;
     let run_id = session["run_id"].as_str().unwrap().to_string();
     let folder = folder_of(&live(&f, "k", "where.md").await);
-    let spoken = conversation(&f, &run_id, &folder).await;
-    std::fs::create_dir_all(spoken.parent().unwrap()).unwrap();
-    std::fs::write(
-        &spoken,
-        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"AUBERGINE\"}}\n",
-    )
-    .unwrap();
+    let spoken = speaks(&f, &run_id, &folder).await;
     let name = spoken.file_name().unwrap().to_owned();
-    let home = f.daemon.home();
-    until("the daemon to keep it", Duration::from_secs(20), || {
-        let found = std::process::Command::new("find")
-            .arg(&home)
-            .args(["-path", "*/runner-*", "-prune", "-o", "-name"])
-            .arg(&name)
-            .arg("-print")
-            .output()
-            .unwrap();
-        !found.stdout.is_empty()
-    })
-    .await;
-
     delete_as(&url, "/ext/test/sessions/k", "alice").await;
     let (status, back) = post_as(&url, "/ext/test/sessions/k/relaunch", "alice", None).await;
     assert_eq!(status, 200, "{back}");
-    session_when(&url, "k", |s| s["state"] == "running").await;
+    // Its last turn is over: it waits for a person.
+    session_when(&url, "k", |s| s["state"] == "awaiting_user").await;
     assert_eq!(conversation(&f, &run_id, &folder).await, spoken, "resumed");
 
     f.control.runners.kill(RUNNER);
@@ -273,7 +284,8 @@ async fn relaunched_it_resumes_its_conversation_even_once_its_runner_is_lost() {
     assert_eq!(lost["end_reason"], "exited", "{lost}");
     let (status, back) = post_as(&url, "/ext/test/sessions/k/relaunch", "alice", None).await;
     assert_eq!(status, 200, "{back}");
-    session_when(&url, "k", |s| s["state"] == "running").await;
+    // Its last turn is over: it waits for a person.
+    session_when(&url, "k", |s| s["state"] == "awaiting_user").await;
     let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     let on_b = run["runner_workspace"].as_str().unwrap();

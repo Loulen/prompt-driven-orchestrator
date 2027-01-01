@@ -284,7 +284,8 @@ pub(crate) async fn rearm_as(
     }
 }
 
-/// [`rearm_sandbox`] when the gesture `reopens` the Run by a rule of its own.
+/// [`rearm_sandbox`] when the gesture `reopens` the Run by a rule of its own,
+/// once the Run has a place ([`place_again`]).
 pub(crate) async fn rearm_if(
     state: &Arc<Runs>,
     run_state: state::RunState,
@@ -297,7 +298,27 @@ pub(crate) async fn rearm_if(
         });
     }
     // Boxed: a debug build polls its callers on a small stack.
+    let run_state = Box::pin(place_again(state, run_state)).await?;
     Box::pin(rearm_sandbox(state, run_state)).await
+}
+
+/// `run_state`, once the Run has a Runner again if it ended set aside
+/// ([`Runs::placed_again`]): asked before anything is written, so that a
+/// gesture that finds no place leaves the Run ended.
+pub(crate) async fn place_again(
+    state: &Runs,
+    run_state: state::RunState,
+) -> Result<state::RunState, Refusal> {
+    match state.placed_again(&run_state.run_id).await {
+        Ok(false) => Ok(run_state),
+        Ok(true) => Ok(reload_run_state(state, &run_state.run_id)
+            .await
+            .map_or(run_state, |(_, now)| now)),
+        Err(message) => Err(Refusal::new(
+            StatusCode::CONFLICT,
+            serde_json::json!({ "error": "relaunch_refused", "message": message }),
+        )),
+    }
 }
 
 /// Bring the container of `run_state` up again, before a session `docker

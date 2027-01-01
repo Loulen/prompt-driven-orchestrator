@@ -62,15 +62,12 @@ export function useRunsPane({
   const view = useRunTreeView(appRuns, selectedRunId, projects, deletedProjects, triggers, selectedRunArchived);
 
   // CORE-42: the gestures of each row the caller may make, asked once per
-  // Run; CORE-205: a refused one stays on the row, its menu and the bulk bar,
+  // Run and when it is set aside or back; CORE-205: a refused one stays on the row, its menu and the bulk bar,
   // greyed, with the refusal's sentence.
   const archivedRuns = view.archived.runs;
   const runs = view.listedRuns;
-  const runIds = useMemo(
-    () => [...runs, ...archivedRuns].map((r) => r.run_id),
-    [runs, archivedRuns],
-  );
-  useListedRunGestures(runIds);
+  const rows = useMemo(() => [...runs, ...archivedRuns], [runs, archivedRuns]);
+  useListedRunGestures(rows);
   const gestureRights = useGestureRightsStore((s) => s.rights);
   const whyNotOnRow = useCallback(
     (runId: string, gesture: RunGesture) => whyNotOnRun(gestureRights, runId, gesture),

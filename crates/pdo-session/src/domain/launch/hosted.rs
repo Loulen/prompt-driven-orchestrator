@@ -25,9 +25,9 @@ pub struct HostedScript<'a> {
     /// Its `PDO_LIVE_DIR`.
     pub live_dir: &'a Path,
     pub harness: &'a pdo_harness::registry::HarnessDescriptor,
-    /// The file the agent reads first (the extensions' text, then the
-    /// initial prompt); `None` when there is nothing to read, or when it goes
-    /// back into its conversation.
+    /// The file the agent reads first: the extensions' text, then the
+    /// initial prompt; back in its conversation, why it moved and the answer
+    /// kept for it. `None` when there is nothing to read.
     pub primer: Option<&'a Path>,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
@@ -105,6 +105,7 @@ impl HostedScript<'_> {
             (Some(cmd), _) => cmd.to_string(),
             (None, Some(conversation)) if self.resume => build_resume_tail(
                 self.harness,
+                self.primer,
                 self.model,
                 self.effort,
                 self.settings,
@@ -225,6 +226,20 @@ mod tests {
             !script.contains("/elsewhere"),
             "the core's live folder wins: {script}"
         );
+    }
+
+    #[test]
+    fn an_agent_back_in_its_conversation_reads_the_message_that_brings_it_back() {
+        let claude = pdo_harness::registry::claude();
+        let script = HostedScript {
+            conversation: Some("uuid-1"),
+            resume: true,
+            primer: Some(Path::new("/state/back.resume.md")),
+            ..script(&claude)
+        }
+        .build();
+        assert!(script.contains("--resume 'uuid-1'"), "{script}");
+        assert!(script.contains("cat '/state/back.resume.md'"), "{script}");
     }
 
     struct Exec;

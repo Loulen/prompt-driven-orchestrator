@@ -6,12 +6,13 @@
 
 use std::sync::Arc;
 
-use pdo_kernel::authorization::{authorize, Denied};
+use pdo_kernel::authorization::Denied;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::Actor;
 use tracing::info;
 
-use crate::application::declared_wait::{node_target, TypedInput};
+use crate::application::declared_wait::TypedInput;
+use crate::application::pilot_guard::authorize_text;
 use crate::application::ports::{NoRunProjects, NodeWaits, RunProjects, Tmux};
 use crate::application::shared_terminal::{Pilot, SharedTerminalRegistry};
 use crate::domain::declared_wait::{live_target, WaitRefusal};
@@ -97,10 +98,15 @@ impl SendTerminalText {
         actor: &Actor,
         command: SendTerminalTextCommand,
     ) -> Result<i64, SendTextError> {
-        let operation = Operation::new(ResourceKind::Node, Verb::Action("send_text".into()))
-            .on(node_target(&command.run_id, &command.node_id))
-            .in_projects(self.projects.projects_of_run(&command.run_id).await);
-        authorize(self.host.as_ref(), actor, &operation).map_err(SendTextError::Refused)?;
+        authorize_text(
+            self.host.as_ref(),
+            self.projects.as_ref(),
+            actor,
+            &command.run_id,
+            &command.node_id,
+        )
+        .await
+        .map_err(SendTextError::Refused)?;
         if command.text.trim().is_empty() {
             return Err(SendTextError::Empty);
         }

@@ -10,10 +10,12 @@ use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use pdo_workspace::domain::remote::shown_remote;
 use tracing::{info, warn};
 
-use super::runs::{run_origin, RunOnRunner};
+use super::runs::RunOnRunner;
 use super::RemoteRunner;
 use crate::adapters::files;
-use crate::application::registry::{CannotHost, PortConnection, PortRefused, ProvidedRunner};
+use crate::application::registry::{
+    CannotHost, FormerRunner, PortConnection, PortRefused, ProvidedRunner,
+};
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge, RunnerUnreachable};
 use crate::domain::contract::{
@@ -21,6 +23,7 @@ use crate::domain::contract::{
     RunnerEvent, RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::{run_tree_at, without_repository, Placement};
+use crate::domain::resume_point::AsideQuery;
 
 impl ProvidedRunner for RemoteRunner {
     fn id(&self) -> &RunnerId {
@@ -369,25 +372,29 @@ impl ProvidedRunner for RemoteRunner {
         run_id: &str,
         working_dir: &Path,
         refs: &[String],
+        former: &FormerRunner,
     ) -> anyhow::Result<Option<String>> {
-        self.restore_resume_point_on_daemon_of(run_id, working_dir, refs)
+        self.restore_resume_point_on_daemon_of(run_id, working_dir, refs, former)
     }
 
     fn send_conversation(&self, query: &ConversationQuery) -> anyhow::Result<bool> {
         self.send_conversation_of(query)
     }
 
-    fn delete_resume_points(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<usize> {
-        self.delete_resume_points_of(run_id, daemon_root)
+    fn delete_resume_points(&self, run_id: &str, former: &FormerRunner) -> anyhow::Result<usize> {
+        self.delete_resume_points_of(run_id, former)
+    }
+
+    fn work_set_aside(
+        &self,
+        run_id: &str,
+        query: &AsideQuery,
+        former: &FormerRunner,
+    ) -> Result<CloneState, String> {
+        self.work_set_aside_of(run_id, query, former)
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {
-        let Some(address) = run_origin(daemon_root, run_id) else {
-            return Ok(None);
-        };
-        let (url, env) = self.daemon_fetch(run_id, &address);
-        let worktree = run_tree_at(daemon_root, run_id);
-        let branch = format!("pdo/run-{run_id}");
-        files::follow_branch(&worktree, &url, &branch, &env).map(Some)
+        self.reset_mirror_of(run_id, daemon_root)
     }
 }

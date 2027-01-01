@@ -67,6 +67,25 @@ impl Rig {
         }
     }
 
+    /// The Reprise of a node on the Runner it left: the same Tentative.
+    fn resume(&self, session: &str, attempt: u32) -> RunnerRequest {
+        RunnerRequest::ResumeNode(ResumeCommand {
+            key: AttemptKey::new("r", "n", 1, attempt),
+            session: session.into(),
+            working_dir: self.dir.path().to_path_buf(),
+            harness: Box::new(pdo_harness::registry::claude()),
+            effort: None,
+            session_id: Some("conversation".into()),
+            sandbox: None,
+            turn_end_hook: false,
+            interactive: false,
+            session_env: vec![],
+            message: None,
+            model: None,
+            hosted: None,
+        })
+    }
+
     fn ask(&self, request: RunnerRequest) {
         asked(&self.side, request);
     }
@@ -149,6 +168,31 @@ fn a_node_session_launched_again_during_a_beat_stays_probed_and_is_not_told_dead
     assert_eq!(said(&rig.beat()), [(NODE, true)], "still probed");
 }
 
+/// Set aside then resumed at once on the Runner it left: the beat that found
+/// the stopped session dead sees the same Tentative, run by another session.
+#[test]
+fn a_node_resumed_during_a_beat_under_its_tentative_is_not_told_dead() {
+    let rig = Rig::new();
+    rig.ask(RunnerRequest::LaunchNode(rig.command(NODE, 1)));
+    // Stopped once the beat knows what it ran, before it looks for it.
+    rig.tmux.kill(NODE);
+    let (side, resume) = (rig.side.clone(), rig.resume(NODE, 1));
+    *rig.tmux.once_absent.lock().unwrap() = Some(Box::new(move || {
+        let op = SessionOp::Kill;
+        let session = NODE.into();
+        asked(&side, RunnerRequest::Session { session, op });
+        asked(&side, resume);
+    }));
+    assert_eq!(said(&rig.beat()), []);
+    assert!(!rig.told_an_end(), "the death is the stopped session's");
+    assert_eq!(said(&rig.beat()), [(NODE, true)], "still probed");
+
+    // Its own death is told.
+    rig.tmux.kill(NODE);
+    assert_eq!(said(&rig.beat()), [(NODE, false)]);
+    assert!(rig.told_an_end());
+}
+
 #[test]
 fn a_session_found_dead_is_told_once_then_no_longer_probed() {
     let rig = Rig::new();
@@ -192,6 +236,8 @@ fn a_resume_whose_harness_is_not_on_the_runner_is_refused_naming_it() {
         interactive: false,
         session_env: vec![],
         message: None,
+        model: None,
+        hosted: None,
     };
     let Reply::Err { message } = handle(&rig.side, RunnerRequest::ResumeNode(resume), None) else {
         panic!("resumed without its harness");

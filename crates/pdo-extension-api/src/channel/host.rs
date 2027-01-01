@@ -89,6 +89,13 @@ pub enum HostCall {
     TerminateSession { actor: Actor, key: String },
     /// -> `Result<HostedSession, HostedRefusal>`.
     RelaunchSession { actor: Actor, key: String },
+    /// -> `Result<HostedSession, HostedRefusal>` (contract 1.17).
+    ResumeSession {
+        actor: Actor,
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer: Option<String>,
+    },
     /// -> `Result<HostedSession, HostedRefusal>`.
     ConfigureSession {
         actor: Actor,

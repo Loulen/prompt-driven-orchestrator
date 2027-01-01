@@ -85,7 +85,7 @@ pub(crate) fn hidden_ref(daemon: &TestDaemon, run_id: &str) -> Option<String> {
 }
 
 /// The hidden ref `name` on the remote, if any.
-fn hidden_ref_named(daemon: &TestDaemon, name: &str) -> Option<String> {
+pub(crate) fn hidden_ref_named(daemon: &TestDaemon, name: &str) -> Option<String> {
     let out = git(
         daemon.repo_root(),
         &["ls-remote", &remote(daemon).to_string_lossy(), name],

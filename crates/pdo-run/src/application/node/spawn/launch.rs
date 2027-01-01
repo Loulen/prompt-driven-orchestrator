@@ -125,8 +125,9 @@ pub(super) async fn launch(
                 .unwrap_or_default(),
         }),
         turn_end_hook: inject_hook,
-        // CORE-497 / ADR-0113: an interactive node's turn end declares its wait.
-        interactive: node.interactive && !is_script && !hosted,
+        // CORE-497 / ADR-0113: an interactive node's turn end declares its wait,
+        // and so does that of a session's agent.
+        interactive: node.interactive && !is_script,
         session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
         iterations: plan.iterations,
         hosted: plan.hosted.clone(),

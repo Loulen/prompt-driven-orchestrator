@@ -16,7 +16,7 @@ import { resetExtensions } from "../../../shared/extensions/store";
 import { useSelectionStore } from "../../../stores/selectionStore";
 import { useRunsPane } from "../../store/runsList/useRunsPane";
 import { useGestureRightsStore } from "../../store/gestureRightsStore";
-import { NOTHING_REFUSED } from "../../model/runGestures";
+import { NOTHING_REFUSED, whyNotOnRun } from "../../model/runGestures";
 import { resetToasts, useToasts } from "../../../shared/ui/toast";
 import RunRow from "./RunRow";
 import RunsBulkActions from "./RunsBulkActions";
@@ -131,6 +131,41 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
     expect(asked).toHaveBeenCalledTimes(1);
     const targets = new Set(asked.mock.calls[0][0].map((o) => o.target));
     expect(targets).toEqual(new Set(["mine", "theirs", "old"]));
+  });
+
+  it("asks again about a Run set aside, then back, and about no other", async () => {
+    // A Run de session: its Resume is refused as long as it runs.
+    let aside = false;
+    asked.mockImplementation(async (qs) =>
+      qs.map((q) =>
+        q.target === "mine" && typeof q.verb === "object" && q.verb.action === "resume_run" && !aside
+          ? { decision: "deny", reason: "it runs", sentence: SENTENCE }
+          : { decision: "allow" },
+      ),
+    );
+    const set_aside = { since: "2026-12-31T10:00:00Z", phase: "set_aside" } as RunListEntry["set_aside"];
+    const list = (mine: RunListEntry) => {
+      const runs = [mine, ...RUNS.slice(1)];
+      return (
+        <ExtensionContextProvider selectedRun={null} runs={runs} projects={[]}>
+          <List runs={runs} />
+        </ExtensionContextProvider>
+      );
+    };
+    const whyNotResume = () => whyNotOnRun(useGestureRightsStore.getState().rights, "mine", "resume_run");
+    const { rerender } = render(list(RUNS[0]));
+    await waitFor(() => expect(whyNotResume()).toBe(SENTENCE));
+
+    aside = true;
+    rerender(list({ ...RUNS[0], set_aside }));
+    await waitFor(() => expect(whyNotResume()).toBeUndefined());
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(new Set(asked.mock.calls[1][0].map((q) => q.target))).toEqual(new Set(["mine"]));
+
+    aside = false;
+    rerender(list(RUNS[0]));
+    await waitFor(() => expect(whyNotResume()).toBe(SENTENCE));
+    expect(asked).toHaveBeenCalledTimes(3);
   });
 
   it("greys on a row and in its menu the gestures refused on its Run, the menu saying why once at its foot", async () => {

@@ -6,13 +6,20 @@
 use std::path::Path;
 
 use anyhow::Context;
+use pdo_kernel::extension_host::GitAddress;
+use pdo_workspace::domain::remote::shown_remote;
 use tracing::{debug, info};
 
 use super::runs::run_origin;
 use super::RemoteRunner;
-use crate::adapters::{files, resume_point, transcript_files};
-use crate::domain::contract::{ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest};
+use crate::adapters::files::{self, BranchAddress};
+use crate::adapters::{resume_point, transcript_files};
+use crate::application::registry::FormerRunner;
+use crate::domain::contract::{
+    CloneState, ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest,
+};
 use crate::domain::placement::without_repository;
+use crate::domain::resume_point::AsideQuery;
 
 impl RemoteRunner {
     /// Whether the Runner keeps a Point de reprise (revision 2): asked of
@@ -112,11 +119,12 @@ impl RemoteRunner {
         run_id: &str,
         working_dir: &Path,
         refs: &[String],
+        former: &FormerRunner,
     ) -> anyhow::Result<Option<String>> {
-        let Some(address) = self.run_address(run_id) else {
+        let Some(address) = self.address_of_former(run_id, former) else {
             return Ok(None);
         };
-        let (url, env) = self.daemon_fetch(run_id, &address);
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.fetch);
         let restored = resume_point::restore(working_dir, &url, refs, &env)?;
         if let Some(commit) = &restored {
             info!(
@@ -199,19 +207,56 @@ impl RemoteRunner {
     }
 
     /// Delete every hidden ref of the Run from its remote, from the
-    /// daemon's repository `daemon_root`, with its creator's credentials.
+    /// daemon's repository, with its creator's credentials.
     pub(super) fn delete_resume_points_of(
         &self,
         run_id: &str,
-        daemon_root: &Path,
+        former: &FormerRunner,
     ) -> anyhow::Result<usize> {
-        let Some(address) = self
-            .run_address(run_id)
-            .or_else(|| run_origin(daemon_root, run_id))
-        else {
+        let Some(address) = self.address_of_former(run_id, former) else {
             return Ok(0);
         };
-        let (url, env) = self.daemon_push(run_id, &address);
-        resume_point::delete_run(daemon_root, &url, run_id, &env)
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.push);
+        resume_point::delete_run(&former.repo, &url, run_id, &env)
+    }
+
+    /// What the hidden refs of the Run hold that no branch does, read in the
+    /// daemon's repository, with its creator's credentials.
+    pub(super) fn work_set_aside_of(
+        &self,
+        run_id: &str,
+        query: &AsideQuery,
+        former: &FormerRunner,
+    ) -> Result<CloneState, String> {
+        let address = self
+            .address_of_former(run_id, former)
+            .ok_or("its repository has no `origin` any more")?;
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.fetch);
+        resume_point::held_work(&former.repo, &url, run_id, query, &env)
+            .map_err(|e| format!("{e:#}").replace(&url, &shown_remote(&url)))
+    }
+
+    /// The remote of a Run this Runner may have forgotten with its
+    /// Affectation.
+    fn address_of_former(&self, run_id: &str, former: &FormerRunner) -> Option<BranchAddress> {
+        self.run_address(run_id)
+            .or_else(|| run_origin(&former.repo, run_id))
+    }
+
+    /// What the daemon's own git is given to reach `address` at `at`: the URL
+    /// and its variables, for the owner of the Run, known here or not.
+    fn git_for_former(
+        &self,
+        run_id: &str,
+        former: &FormerRunner,
+        address: &BranchAddress,
+        at: &GitAddress,
+    ) -> (String, Vec<(String, String)>) {
+        let mut owner = self.run_owner(run_id);
+        owner.learn(former.owner.clone());
+        let git = &self.wiring.git;
+        let credentials = git.credentials(&address.url, at, &owner, false);
+        let url = address.given_with(&credentials).to_string();
+        (url, credentials.env.into_iter().collect())
     }
 }

@@ -18,9 +18,11 @@
  * Never on `children_pending` (the parent node works), on `child_awaiting`
  * (derived on read: the child alerts for itself), on `resync` (a reload or a
  * reconnection replays nothing: a wait already there does not alert), or when a
- * PDO tab of this browser is in view.
+ * PDO tab of this browser is in view. Nor on a Run de session: what enumerates
+ * the Runs leaves the sessions out, and what opened one shows that it waits.
  */
 import type { WsMessage } from "./liveStream";
+import { SESSION_NODE } from "../../session/model/sessionRun";
 import { chimeForReason, type ChimeName } from "./chimes";
 import type { WaitingAlertPrefs } from "./alertScope";
 import { brandName } from "../../shared/ui/brand/brand";
@@ -77,7 +79,7 @@ function incidentCode(payload: Record<string, unknown> | null | undefined): stri
 export function waitingTransitionOf(msg: WsMessage): WaitingTransition | null {
   if (msg.type !== "event" || !msg.event) return null;
   const { kind, run_id: runId, node_id: nodeId, iter, payload } = msg.event;
-  if (!runId) return null;
+  if (!runId || nodeId === SESSION_NODE) return null;
   const base = { runId, nodeId: nodeId ?? null, iter: iter ?? null };
 
   if (kind === "node_awaiting_user") {

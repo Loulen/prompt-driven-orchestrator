@@ -72,6 +72,12 @@ impl Hosted {
         }
         let record = self.recorded(extension, key)?;
         self.authorize(actor, TYPE, &record)?;
+        if record.is_set_aside() {
+            return Err(HostedRefusal::new(
+                409,
+                format!("the hosted session `{key}` is set aside: resume it, with your answer"),
+            ));
+        }
         if !matches!(
             record.session.state,
             HostedState::Running | HostedState::AwaitingUser

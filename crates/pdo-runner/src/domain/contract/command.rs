@@ -164,6 +164,14 @@ pub struct ResumeCommand {
     /// harness whose resume template has no `{prompt}` hole drops it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The model it runs on, re-posed for the agent of a session (`hosted`);
+    /// a node's conversation keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Set for the agent of a session an extension opened (revision 13), set
+    /// aside then resumed: launched without the identity of its Run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted: Option<HostedLaunch>,
 }
 
 /// How a sandboxed session enters its Run's container.

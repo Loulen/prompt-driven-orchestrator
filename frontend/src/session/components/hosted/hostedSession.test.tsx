@@ -187,6 +187,14 @@ describe("the live state of a Session hébergée", () => {
     expect(waiting).toHaveTextContent("Waiting for you");
     expect(waiting).toHaveTextContent("Which DB?");
     expect(waiting).toHaveAttribute("title", `Which DB? · ${WAITING_HINT}`);
+    // Set aside, it has no terminal to answer in.
+    const setAside = { since: later(2), phase: "set_aside" as const };
+    emit({
+      type: "hosted_session_changed",
+      session: { ...hosted(), state: "awaiting_user", wait_message: "Which DB?", set_aside: setAside, updated_at: later(2) },
+    });
+    expect(screen.getByTestId("hosted-session-waiting")).toHaveAttribute("title", "Which DB?");
+    expect(screen.queryByText(WAITING_HINT)).toBeNull();
     expect(api.fetchHostedSession).toHaveBeenCalledTimes(1);
     // Who drives it is kept from the read.
     expect(screen.getByTestId("hosted-session-info")).toHaveTextContent("alice (test)");

@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use pdo_extension_api::{
-    Actor, EndReason, HostedConfig, HostedSession, HostedState, OpenSession, WaitReason,
-    MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
+    Actor, EndReason, HostedConfig, HostedSession, HostedSetAside, HostedState, OpenSession,
+    WaitReason, MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -29,10 +29,13 @@ pub enum HostedSessionEventKind {
     Opened,
     /// Its process came up.
     Running,
-    /// Its agent declared it waits for a person (`pdo wait-user`).
+    /// Its agent waits for a person: it said so (`pdo wait-user`), or ended
+    /// its turn.
     AwaitingUser,
-    /// A person answered: it runs again.
+    /// It runs again: a person answered, or resumed it once set aside.
     Resumed,
+    /// Its place was given back while it waited for a person.
+    SetAside,
     /// Someone terminated it.
     Terminated,
     /// Its process exited, or was gone when the daemon started.
@@ -159,7 +162,8 @@ impl HostedRecord {
         &self.session.id
     }
 
-    /// Whether it holds a process, hence a slot of the Cap.
+    /// Whether it is not over: it holds a process, waits for one, or is set
+    /// aside.
     pub fn is_live(&self) -> bool {
         self.session.state.is_live()
     }
@@ -252,10 +256,39 @@ impl HostedRecord {
         Some(declared)
     }
 
+    /// Its Run gave its place back: it holds no process until
+    /// [`Self::come_back`], and waits for a person as before. Whether it
+    /// changed.
+    pub fn set_aside(&mut self, aside: HostedSetAside, now: &str) -> bool {
+        if !self.is_live() || self.is_set_aside() {
+            return false;
+        }
+        self.session.set_aside = Some(aside);
+        self.session.updated_at = now.to_string();
+        self.note(HostedSessionEventKind::SetAside, None, None, now);
+        true
+    }
+
+    /// Whether it is set aside: it holds no process.
+    pub fn is_set_aside(&self) -> bool {
+        self.session.set_aside.is_some()
+    }
+
+    /// Set aside, it is back in its conversation on a Runner. Whether it
+    /// changed.
+    pub fn come_back(&mut self, now: &str) -> bool {
+        if !self.is_set_aside() {
+            return false;
+        }
+        self.set(HostedState::Running, None, now);
+        self.note(HostedSessionEventKind::Resumed, None, None, now);
+        true
+    }
+
     /// A person answered (Enter on its terminal): an `awaiting_user` session
     /// runs again. Whether it changed.
     pub fn resume(&mut self, now: &str) -> bool {
-        if self.session.state != HostedState::AwaitingUser {
+        if self.session.state != HostedState::AwaitingUser || self.is_set_aside() {
             return false;
         }
         self.set(HostedState::Running, None, now);
@@ -292,6 +325,7 @@ impl HostedRecord {
         self.session.end_reason = reason;
         self.session.wait_message = None;
         self.session.waiting = None;
+        self.session.set_aside = None;
         self.session.updated_at = now.to_string();
     }
 }
@@ -468,6 +502,32 @@ mod tests {
         record.await_user(Some("again".into()), "t6");
         record.end(EndReason::Exited, "t7");
         assert_eq!(record.session.wait_message, None, "an end clears the wait");
+    }
+
+    #[test]
+    fn a_record_set_aside_still_waits_and_only_comes_back_from_there() {
+        let open = OpenSession::agent("k");
+        let mut record =
+            HostedRecord::opening("pdo-hosted-1", "test", &open, Path::new("/w"), "t0");
+        record.run("t1");
+        record.await_user(None, "t2");
+        assert!(!record.come_back("t3"), "it left nowhere");
+        assert!(record.set_aside(HostedSetAside::new("t3"), "t3"));
+        assert!(!record.set_aside(HostedSetAside::new("t4"), "t4"), "once");
+        assert_eq!(record.session.state, HostedState::AwaitingUser);
+        assert!(record.is_live(), "it is not over");
+        assert!(!record.resume("t4"), "an Enter reaches no terminal");
+        assert!(record.come_back("t5"));
+        assert_eq!(record.session.state, HostedState::Running);
+        assert!(!record.is_set_aside());
+        use HostedSessionEventKind::*;
+        let kinds: Vec<_> = record.journal.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds[kinds.len() - 3..], [AwaitingUser, SetAside, Resumed]);
+
+        record.set_aside(HostedSetAside::new("t6"), "t6");
+        record.end(EndReason::Terminated, "t7");
+        assert!(!record.is_set_aside(), "an end clears it");
+        assert!(!record.set_aside(HostedSetAside::new("t8"), "t8"), "over");
     }
 
     #[test]

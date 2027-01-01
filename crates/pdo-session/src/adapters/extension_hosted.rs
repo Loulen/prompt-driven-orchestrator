@@ -45,6 +45,22 @@ impl HostedSessions for ExtensionHostedSessions {
         Box::pin(async move { hosted.relaunch(&extension, &actor, &key).await })
     }
 
+    fn resume(
+        &self,
+        extension: &str,
+        actor: Actor,
+        key: &str,
+        answer: Option<&str>,
+    ) -> HostedGesture {
+        let (hosted, extension, key) = (self.0.clone(), extension.to_string(), key.to_string());
+        let answer = answer.map(str::to_string);
+        Box::pin(async move {
+            hosted
+                .resume_aside(&extension, &actor, &key, answer.as_deref())
+                .await
+        })
+    }
+
     fn configure(
         &self,
         extension: &str,

@@ -6,12 +6,11 @@
 //! A list may cross a launch on the link (the daemon wrote it before it
 //! assigned a Run, the Runner reads it after that Run's clone began): a Run
 //! whose launch reached the Runner after the list is spared by it
-//! ([`Entrusting`]); the next list names it.
+//! ([`Entrusting`]); the next list names it. A Run may come back while its
+//! earlier stay is tidied: [`entrusting`] orders the two.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tracing::{info, warn};
 
@@ -19,72 +18,18 @@ use super::RunnerSide;
 use crate::adapters::processes::{log_stopped, Tidier};
 use crate::application::secrets::Secrets;
 use crate::application::Runner;
-use crate::domain::contract::{RunnerRequest, SecretOp};
+use crate::domain::contract::RunnerRequest;
 use crate::domain::end_of_run::{tidy_plan, EntrustedRun, RunTidy};
 
-/// The lists of entrusted Runs the Runner got, and when each Run last
-/// launched something against them.
-#[derive(Default)]
-pub(crate) struct Entrusting {
-    /// How many lists arrived.
-    lists: AtomicU64,
-    /// For each Run, how many lists had arrived when its last launch did.
-    touched: Mutex<HashMap<String, u64>>,
-    /// One tidy at a time.
-    tidying: Mutex<()>,
-}
+mod entrusting;
 
-impl Entrusting {
-    /// A list arrived: its number.
-    fn arrived(&self) -> u64 {
-        self.lists.fetch_add(1, Ordering::SeqCst) + 1
-    }
-
-    /// `request` launches something of a Run: no list that arrived before
-    /// it tidies that Run.
-    pub(super) fn touch(&self, request: &RunnerRequest) {
-        let run_id = match request {
-            RunnerRequest::PrepareRun(prepare) => &prepare.run_id,
-            RunnerRequest::LaunchNode(command) | RunnerRequest::LaunchInfra(command) => {
-                &command.key.run_id
-            }
-            RunnerRequest::ResumeNode(command) => &command.key.run_id,
-            // Given to a Run that lives: a list written before never erases it.
-            RunnerRequest::Secrets {
-                run_id,
-                op: SecretOp::Put { .. },
-            } => run_id,
-            _ => return,
-        };
-        let lists = self.lists.load(Ordering::SeqCst);
-        self.touched
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(run_id.clone(), lists);
-    }
-
-    /// Whether list `list` leaves `run_id` alone: its launch came after.
-    fn spares(&self, run_id: &str, list: u64) -> bool {
-        self.touched
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(run_id)
-            .is_some_and(|&at| at >= list)
-    }
-
-    fn forget(&self, run_id: &str) {
-        self.touched
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(run_id);
-    }
-}
+pub(crate) use entrusting::Entrusting;
 
 impl RunnerSide {
     /// The daemon told the Runs it entrusts: tidied off the loop, on a
     /// thread of their own (a process has ten seconds to end).
     pub(super) fn entrusted(self: &Arc<Self>, runs: Vec<EntrustedRun>) {
-        let list = self.entrusting.arrived();
+        let list = self.entrusting.arrived(&runs, self.held_runs());
         let side = self.clone();
         tokio::task::spawn_blocking(move || side.reconcile(list, &runs));
     }
@@ -92,12 +37,8 @@ impl RunnerSide {
     /// Tidy every Run the Runner holds that list `list` does not entrust
     /// as a live Run. A newer list does it instead.
     pub(crate) fn reconcile(&self, list: u64, runs: &[EntrustedRun]) {
-        let _one = self
-            .entrusting
-            .tidying
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if list < self.entrusting.lists.load(Ordering::SeqCst) {
+        let _one = self.entrusting.one_list_at_a_time();
+        if !self.entrusting.is_the_last(list) {
             return;
         }
         let held = self.held_runs();
@@ -105,26 +46,51 @@ impl RunnerSide {
             self.entrusting.spares(run, list)
         });
         for (run_id, tidy) in plan {
-            // Before its processes are given time to end, and unless the Run
-            // was reopened and given one since.
-            if !self.entrusting.spares(&run_id, list) {
-                if let Err(e) = self.embedded.remove_secrets(&run_id) {
-                    warn!("run {run_id}: {e:#}");
-                }
+            // Decided again for each: the ones before it took their time.
+            let Some(_in_hand) = self.entrusting.take_for(&run_id, list, tidy) else {
+                continue;
+            };
+            // Before its processes are given time to end.
+            if let Err(e) = self.embedded.remove_secrets(&run_id) {
+                warn!("run {run_id}: {e:#}");
             }
             self.tidy_run(&run_id, tidy);
         }
     }
 
+    /// Before `request` is handled: a launch in a Run whose tidy is under way
+    /// waits for its end, or the tidy would stop what it launches. A Run that
+    /// comes back on this Runner finds nothing of its earlier stay, which a
+    /// list said gone, tidied here when it was not yet: its Point de reprise
+    /// is restored on a clone of its own, never on older work.
+    pub(super) fn settle_before(&self, request: &RunnerRequest) {
+        let Some(run_id) = entrusting::launched_run(request) else {
+            return;
+        };
+        let _in_hand = self.entrusting.take(run_id);
+        let left = self.entrusting.no_longer_left(run_id);
+        if left && matches!(request, RunnerRequest::PrepareRun(_)) {
+            info!("run {run_id}: back here, its earlier stay tidied first");
+            self.tidy_run(run_id, RunTidy::Gone);
+        }
+    }
+
+    /// The daemon forgot `run_id`: nothing of it stays.
+    pub(super) fn tidy_forgotten(&self, run_id: &str) {
+        let _in_hand = self.entrusting.take(run_id);
+        self.entrusting.forget(run_id);
+        self.tidy_run(run_id, RunTidy::Gone);
+    }
+
     /// Stop what `tidy` stops of `run_id`; for a Run gone, forget it and
     /// remove its Dossier privé, then its workspace. One whose Dossier privé
     /// is still there keeps its workspace, so the next list tidies it again.
-    pub(super) fn tidy_run(&self, run_id: &str, tidy: RunTidy) {
+    /// Its caller holds the Run in hand ([`entrusting::InHand`]).
+    fn tidy_run(&self, run_id: &str, tidy: RunTidy) {
         let workspace = self.clone_of(run_id);
         if tidy == RunTidy::Gone {
             self.embedded.forget_run(run_id);
             self.transcripts.unfollow_run(run_id);
-            self.entrusting.forget(run_id);
         }
         let dirs: Vec<PathBuf> = workspace.iter().cloned().collect();
         let stopped = Tidier::new(self.tmux.as_ref()).tidy(run_id, &dirs, tidy, &|session| {

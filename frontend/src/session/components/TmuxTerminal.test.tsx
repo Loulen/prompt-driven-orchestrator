@@ -777,6 +777,18 @@ describe("TmuxTerminal", () => {
       expect(screen.queryByTestId("term-starting")).toBeNull();
     });
 
+    it("opens no socket either while its session is set aside, and says what it waits for", () => {
+      const { rerender } = render(<TmuxTerminal session="s1" unattached="set_aside" />);
+      expect(wsInstances).toHaveLength(0);
+      expect(screen.getByTestId("term-starting")).toHaveTextContent("The terminal opens once the session resumes");
+      expect(screen.queryByTestId("term-veil")).toBeNull();
+      expect(screen.getByTestId("term-mode")).toHaveTextContent("set aside");
+      expect(screen.queryByTestId("term-detach")).toBeNull();
+      rerender(<TmuxTerminal session="s1" />);
+      expect(wsInstances).toHaveLength(1);
+      expect(screen.queryByTestId("term-starting")).toBeNull();
+    });
+
     it("says nothing while its state is asked", () => {
       render(<TmuxTerminal session="s1" unattached="probing" />);
       expect(wsInstances).toHaveLength(0);

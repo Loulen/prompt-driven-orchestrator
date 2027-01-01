@@ -83,6 +83,12 @@ pub async fn init(db: &sqlx::SqlitePool) -> Result<()> {
 /// (ADR-0084). Refuses a tombstoned run in the SAME statement as the insert,
 /// or a concurrent forget opens a TOCTOU window (ADR-0024).
 pub async fn append(db: &sqlx::SqlitePool, event: &Event) -> Result<()> {
+    insert(db, event, None).await.map(|_| ())
+}
+
+/// [`append`]; given `last`, only while it is the last event of the Run's log,
+/// checked in the statement of the insert too. Whether it was written.
+async fn insert(db: &sqlx::SqlitePool, event: &Event, last: Option<i64>) -> Result<bool> {
     let kind_str = serde_json::to_value(&event.kind)
         .unwrap()
         .as_str()
@@ -96,7 +102,8 @@ pub async fn append(db: &sqlx::SqlitePool, event: &Event) -> Result<()> {
     let result = sqlx::query(
         "INSERT INTO events (run_id, ts, kind, node_id, iter, payload)
          SELECT ?, ?, ?, ?, ?, ?
-         WHERE NOT EXISTS (SELECT 1 FROM forgotten_runs WHERE run_id = ?)",
+         WHERE NOT EXISTS (SELECT 1 FROM forgotten_runs WHERE run_id = ?)
+           AND (? IS NULL OR ? = (SELECT MAX(id) FROM events WHERE run_id = ?))",
     )
     .bind(&event.run_id)
     .bind(&event.ts)
@@ -105,15 +112,22 @@ pub async fn append(db: &sqlx::SqlitePool, event: &Event) -> Result<()> {
     .bind(event.iter)
     .bind(&payload_str)
     .bind(&event.run_id)
+    .bind(last)
+    .bind(last)
+    .bind(&event.run_id)
     .execute(&mut *tx)
     .await
     .context("failed to append event")?;
     if result.rows_affected() == 0 {
+        drop(tx);
+        if last.is_some() && !is_forgotten(db, &event.run_id).await? {
+            return Ok(false);
+        }
         anyhow::bail!("run {} has been forgotten", event.run_id);
     }
     summaries::write_in(&mut tx, &event.run_id, result.last_insert_rowid()).await?;
     tx.commit().await.context("failed to commit the event")?;
-    Ok(())
+    Ok(true)
 }
 
 /// Every event of `run_id`, in append order.
@@ -133,68 +147,6 @@ pub(crate) async fn load_in(conn: &mut SqliteConnection, run_id: &str) -> Result
     .context("failed to load events")?;
 
     Ok(rows.into_iter().map(|r| r.into_event()).collect())
-}
-
-/// ADR-0087's one migration of the existing Runs: each `run_started` written
-/// before the Projet was recorded (no `project_id` key) receives the Projet
-/// the rule before ADR-0087 gave it — `legacy_project` of its primary
-/// repository (the daemon's repo root when it names none), or of another
-/// spelling of it — else `null` (no Projet). Idempotent: a `run_started`
-/// carrying the key, `null` included, is never touched again, so a later
-/// change of the members moves no Run. How many Runs it recorded. A damaged
-/// payload is left as it is: it must not keep the daemon from starting.
-///
-/// Runs at boot, before the Résumés are checked: the caller rebuilds them when
-/// it recorded any.
-pub async fn record_legacy_projects<F, Fut>(
-    db: &sqlx::SqlitePool,
-    repo_root: &std::path::Path,
-    legacy_project: F,
-) -> Result<usize>
-where
-    F: Fn(String) -> Fut,
-    Fut: std::future::Future<Output = Result<Option<String>>>,
-{
-    let starts: Vec<(i64, Option<String>)> = sqlx::query_as(
-        "SELECT id, json_extract(payload, '$.target_repo') FROM events \
-         WHERE kind = 'run_started' AND json_valid(payload) \
-           AND json_type(CASE WHEN json_valid(payload) THEN payload END, '$.project_id') IS NULL",
-    )
-    .fetch_all(db)
-    .await
-    .context("failed to read the runs without a recorded project")?;
-    if starts.is_empty() {
-        return Ok(0);
-    }
-    let mut recorded = Vec::with_capacity(starts.len());
-    for (id, target_repo) in &starts {
-        let repo = target_repo
-            .clone()
-            .unwrap_or_else(|| repo_root.to_string_lossy().into_owned());
-        let mut project = None;
-        for spelling in pdo_kernel::repository_path::member_spellings(&repo) {
-            if let Some(found) = legacy_project(spelling).await? {
-                project = Some(found);
-                break;
-            }
-        }
-        recorded.push((*id, project));
-    }
-    let mut tx = db.begin().await?;
-    for (id, project) in &recorded {
-        sqlx::query(
-            "UPDATE events SET payload = json_set(payload, '$.project_id', ?) WHERE id = ?",
-        )
-        .bind(project)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .context("failed to record the project of a run")?;
-    }
-    tx.commit()
-        .await
-        .context("failed to commit the projects of the runs")?;
-    Ok(recorded.len())
 }
 
 /// The SQL fragment that narrows a Run-keyed query to the Runs `sessions`
@@ -340,6 +292,10 @@ impl EventStore for SqliteEventStore {
         Box::pin(append(&self.db, event))
     }
 
+    fn append_after<'a>(&'a self, event: &'a Event, last: i64) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(insert(&self.db, event, Some(last)))
+    }
+
     fn events<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<Vec<Event>>> {
         Box::pin(load(&self.db, run_id))
     }
@@ -443,6 +399,25 @@ mod tests {
         assert_eq!(events[1].kind, EventKind::NodeStarted);
         assert_eq!(events[1].payload, None);
         assert!(store.events("unknown").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_event_decided_on_a_log_that_moved_on_is_not_written() {
+        let store = store().await;
+        let port: &dyn EventStore = &store;
+        let started = event("r1", EventKind::RunStarted, None);
+        port.append(&started).await.unwrap();
+        // Another Run's event is not this log's.
+        let other = event("r2", EventKind::RunStarted, None);
+        port.append(&other).await.unwrap();
+        let resumed = event("r1", EventKind::NodeResumed, None);
+        assert!(port.append_after(&resumed, 1).await.unwrap());
+        assert!(!port.append_after(&resumed, 1).await.unwrap());
+        assert_eq!(port.events("r1").await.unwrap().len(), 2);
+        // A Run forgotten meanwhile is refused as by any append.
+        port.forget("r1").await.unwrap();
+        let error = port.append_after(&resumed, 3).await.unwrap_err();
+        assert_eq!(error.to_string(), "run r1 has been forgotten");
     }
 
     #[tokio::test]

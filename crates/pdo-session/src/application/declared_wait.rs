@@ -197,6 +197,15 @@ impl DeclareWait {
             .await
     }
 
+    /// The turn of the agent of the Run de session `run_id` ended: the rule of
+    /// [`Self::on_turn_end`], its Operation asked on the session.
+    pub(crate) async fn on_session_turn_end(
+        &self,
+        run_id: &str,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        self.turn_end(run_id, HOSTED_NODE, 1).await
+    }
+
     /// The agent of `(node, iter)` requested the secret `name` (`pdo secret
     /// request`): the run context authorized it and knows the Run lacks it.
     pub async fn on_secret_requested(
@@ -215,8 +224,9 @@ impl DeclareWait {
     /// The harness signalled the turn end of `(node, iter)` (CORE-364, its
     /// `Stop` hook under `claude`): an interactive node now waits on its user,
     /// cause `turn_ended`. `Noop` on a node that is not interactive, that
-    /// already shows another wait — never replaced; a `turn_ended` wait is
-    /// refreshed (CORE-495) — or whose agent still has background work open:
+    /// already shows another wait — never replaced, but for the wait on a
+    /// harness's dialog, answered since; a `turn_ended` wait is refreshed
+    /// (CORE-495) — or whose agent still has background work open:
     /// it waits on that work, whose end will wake it (CORE-496, ADR-0113 §1).
     /// Such a turn end lifts a `turn_ended` wait still shown from an earlier
     /// turn: the agent went back to work before the sweep saw it.

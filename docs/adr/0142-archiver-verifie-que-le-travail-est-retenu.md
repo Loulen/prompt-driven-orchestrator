@@ -40,6 +40,13 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
    avec la raison `runner_clone` et le Runner. Un Runner injoignable, muet plus de quelques
    secondes, ou un pair qui ne parle pas cette révision, rend le Run non retenu
    (`runner_unreachable`).
+   Un Run mis de côté (ADR-0133) n'est sur aucun Runner : son travail non commité et ses commits
+   non poussés sont dans son Point de reprise, que l'archivage supprime. Le daemon le lit sur le
+   dépôt distant, sans dépendre du Runner quitté, et le refus les nomme avec la raison `set_aside`.
+   Un commit que l'agent a poussé lui-même n'est pas perdu : le daemon, qui n'apprend pas ce push,
+   lit les branches du dépôt distant avant de refuser.
+   Ses dépôts secondaires en écriture, absents du Point de reprise, se demandent au Runner quitté,
+   qui garde sa copie.
 4. **Illisible = non retenu.** On ne supprime jamais ce qu'on n'a pas pu vérifier.
 5. **Refus, avec un forçage explicite.** Un Run non retenu est refusé (409) avec, par dépôt, les
    commits et les fichiers concernés ; `pdo run archive --force` et « Archive anyway » dans l'UI
@@ -70,6 +77,7 @@ clone bare dans `/tmp`, pour savoir si un Run pouvait être archivé.
 
 - Archiver un Run non retenu demande un geste de plus ; les janitors cessent leurs scripts git.
 - Archiver un Run d'un Runner fourni hors ligne demande `--force`.
+- Archiver un Run mis de côté demande que son dépôt distant réponde, sinon `--force`.
 - La vérification ajoute quelques commandes git par dépôt au chemin synchrone de l'archivage, et un
   aller-retour vers le Runner d'un Run fourni. Un travail non fusionné y ajoute un fetch par dépôt,
   en parallèle : jusqu'à 10 s de plus avant le refus. Un travail retenu n'use pas du réseau.

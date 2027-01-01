@@ -632,7 +632,8 @@ core's mechanisms (amendment #34):
   `terminate_session(actor, key)`, `relaunch_session(actor, key)`,
   `configure_session(actor, key, HostedConfig)`, `zoom_session(actor, key, zoom)`,
   `type_in_session(actor, key, text)`, `forget_session(actor, key)`, `live_artifacts(key)`,
-  `live_artifact(key, path)` (0.19), `hosted_path_refused()` (1.13): have
+  `live_artifact(key, path)` (0.19), `hosted_path_refused()` (1.13),
+  `resume_session(actor, key, answer)` (1.17): have
   the core hold an agent session of the extension's own
   ([Sessions hébergées](#sessions-hébergées-019)).
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
@@ -917,7 +918,7 @@ Pipeline of a person. The extension names it by a key of its own; the core recor
 across a restart of the daemon and publishes every change of its state. Since contract 1.13, a
 **Run de session** executes it: a Run of one interactive agent, which never completes. It takes a
 place like any Run, waits for one when there is none, and goes to the Runner the provider names;
-the gestures below stay its only ones. In a folder of the daemon's machine, the core **writes
+the gestures below stay its only ones, with [its Mise de côté](#a-session-set-aside-117). In a folder of the daemon's machine, the core **writes
 nothing**: no skill, no file, no hook, no branch, no worktree.
 
 ```rust
@@ -970,8 +971,10 @@ let session = host
   the daemon mirrors it for a Runner of its own), `project`,
   `started_by`, `state` (`starting`, `running`, `awaiting_user`, `ended`), `end_reason`
   (`terminated` or `exited`), `wait_message` (while `awaiting_user`, what its agent said it
-  waits for; absent otherwise), `waiting` (1.13: why it is not started yet, while it waits for a
-  place; absent otherwise), `question_hooks` (1.13: whether a question its agent asks in its
+  waits for; absent otherwise, and when it only ended its turn), `waiting` (1.13: why it is not
+  started yet, or since 1.17 not resumed yet, while it waits for a place; absent otherwise),
+  `set_aside` (1.17: [set aside](#a-session-set-aside-117), and how far its resume went; absent
+  otherwise), `question_hooks` (1.13: whether a question its agent asks in its
   harness's own dialog declares its wait by itself, below), `run_id` (1.13: the Run that executes
   it), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
   session), `pilot_guard` (its Garde de pilotage, absent without one), `created_at`, `updated_at`.
@@ -991,7 +994,8 @@ let session = host
   conversation** when its harness re-enters one by the identity pinned at its launch (`claude`,
   `copilot`, `pi`), its harness did not change and the conversation was written (an agent nobody
   ever spoke to starts anew): it reads nothing again, and its model and
-  effort, as now configured, are re-posed. Otherwise (a harness that pins no identity, another
+  effort, as now configured, are re-posed. It is `awaiting_user` at once (1.17): its last turn is
+  over. Otherwise (a harness that pins no identity, another
   harness) it starts a new conversation and reads the extensions' text and its `prompt` again;
   never a blind continue. Same `id`, same terminal. `409` for a session
   that is not `ended`.
@@ -1029,6 +1033,14 @@ let session = host
   `running` again. `pdo wait-user` in a session that is not running exits `3`
   (`hosted_session_not_running`). The core tells the agent none of it: the extension's text
   does, if it wants the agent to wait.
+- **Its finished turn** (1.17): an agent whose turn is over and whom nobody answers waits for a
+  person, whether it says so or not. The harness's hook of the turn's end (`POST
+  /sessions/<id>/wait-user/turn-ended`: `session` × `wait_user`, for the caller) makes it
+  `awaiting_user`, without a `wait_message`; one that waits already, or is not running, is left
+  alone. The next text submitted in its terminal makes it `running` again, as above. An agent at
+  work never waits: with a command it left running in the background, it stays `running`, until a
+  turn ends with that work over. A harness without that hook, or a session in a folder of the daemon's machine
+  opened without the hooks, declares its wait only with `pdo wait-user`.
 - **A question in its harness's own dialog** (1.13): with `question_hooks`, the session is opened
   and relaunched with the harness's hooks of a Node. The question makes it `awaiting_user`, its
   text in `wait_message`; the choice made in the dialog, by its arrow keys too, makes it `running`
@@ -1038,7 +1050,8 @@ let session = host
 - **Never completed**: `pdo complete`, `pdo fail` and `pdo skip` in a Session hébergée exit `3`
   with `REFUSED — hosted_session` and change nothing: it ends when someone terminates it. The
   gestures of a Run (stop, pause, archive, complete, retry) are refused on the Run that executes
-  it, and reading that Run asks `session` × `read`.
+  it, all but its Mise de côté and the resume that follows; reading that Run asks `session` ×
+  `read`.
 - **Its Artefacts live**: the files its agent writes in `PDO_LIVE_DIR`, a folder of its Run,
   never in a folder of the machine it works in, kept from one relaunch to the next and erased when it is
   forgotten. `live_artifacts(key)` lists them (`LiveArtifact`: `path` under the folder,
@@ -1068,6 +1081,59 @@ A folder of the daemon's machine is not given to a session while an extension im
 answers why now, `None` when one may be chosen: ask it before offering the choice. The other
 kinds always open, so an extension that names none of them, or `project_repo`, needs no change.
 A session opened in such a folder runs on the daemon's machine, without a Sandbox.
+
+### A session set aside (1.17)
+
+A session that waits for a person holds its place on a Runner for nothing. As a Run
+([A Run set aside](#a-run-set-aside-adr-0133)), it gives that place back and resumes later where it
+was, on the Runner it left when it has a place, else on another. The core never does it by itself.
+
+- **Setting it aside** is `Host::set_aside_run` with the session's `run_id` (a provider of Runners
+  does it for the core, without an Actor), `POST /runs/{run_id}/set-aside` or `pdo run set-aside
+  <run_id>` for a person: its Garde de pilotage, when it has one, then `session` × `set_aside` on
+  the session, in its Projet. The refusals are those of a Run, the same codes: `node_working` or
+  `turn_not_ended` for an agent at work, `node_cannot_resume` for a harness that does not resume a
+  session by its identity, with the reason, `embedded_runner` on the daemon's own Runner. Refused,
+  it keeps its place and nothing changed.
+- **What you read**: `state` stays `awaiting_user`, and `HostedSession::set_aside`
+  (`HostedSetAside`) is there as long as it lasts, in every read and in each
+  `hosted_session_changed`; the journal gains `set_aside`, then `resumed` once it is back.
+
+  | Field | Says |
+  | --- | --- |
+  | `since` | when it was set aside |
+  | `phase` | `set_aside`: nobody asked for its resume, or it was refused; `waiting`: asked, no Runner has a place, and the session's `waiting` says why; `resuming`: a Runner took it |
+  | `runner_name` | the Runner it left |
+  | `resuming_on` | the Runner it resumes on, while `resuming` |
+  | `answered` | `true` when an answer is kept for its agent; its text is not told |
+  | `refusal` | why its last resume was refused |
+
+- **Resuming it**: `resume_session(actor, key, answer)` asks its Garde de pilotage, then `session` ×
+  `resume`, then asks for its Affectation (`AssignmentRequest::previous_runner` is the Runner it
+  left, `session` is `true`). It answers the session as it then stands, `phase` `resuming` or
+  `waiting`: the rest comes by `hosted_session_changed`. With an `answer`, the agent reads it first;
+  without one (« Resume »), it only learns that it changed machine, and waits for a person again. An
+  answer typed while it waits for a place is kept until a Runner has one. `409` when it is not set
+  aside, or when the provider refuses it, with the reason; `400` for an answer over 16 KiB. The
+  same resume is asked by `POST /runs/{run_id}/commands {"kind": "resume_run"}`, `pdo run resume
+  <run_id>`, and by an answer to its Run (`POST /runs/{run_id}/nodes/__session__/reply`), which
+  asks `session` × `type` instead.
+- **What comes back**: its conversation, its Artefacts live, and the uncommitted work of a copy of a
+  repository. A session without a repository finds its files on the Runner it left; on another one
+  its folder is empty: its agent is told so when it resumes, and told at its launch to keep what
+  matters in its Artefacts live.
+- **Meanwhile**, `type_in_session` is `409` (it has no terminal to type in) and `relaunch_session`
+  too (it is not ended). It may be configured, terminated, then relaunched as any session: its
+  uncommitted work is kept until then, and comes back as above. Its archive deletes that work: it is
+  refused (`409 work_not_retained`, reason `set_aside`, each file and unpushed commit named) unless
+  it is forced. `forget_session` forces it.
+
+```json
+"state": "awaiting_user",
+"waiting": { "reason": "Every Runner is full." },
+"set_aside": { "since": "2026-12-31T10:15:00Z", "phase": "waiting", "runner_name": "one",
+               "answered": true }
+```
 
 ### A Garde de pilotage
 
@@ -1108,6 +1174,10 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
   Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
   pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
   is concealed).
+- **Setting it aside** and **resuming** it (1.17), through the Host or by its Run: guard, then
+  `session` × `set_aside` or `resume`. **Answering** it by its Run, or writing in its terminal by
+  its Run: guard, then `session` × `type`. A provider of Runners that sets it aside has no Actor:
+  the guard is not asked.
 - **Terminating** it, through the Host or by its id (`POST /sessions/<id>/terminate`): guard,
   then `session` × `terminate`. Stopping it ends what its starter runs there; refused, it goes
   on: `403` through the Host, `403` by its id (`404` when the refusal is concealed). Forgetting
@@ -1164,7 +1234,7 @@ Its start (and each relaunch), the take-overs of its terminal and its end are al
 events](#session-events-013)), to the extensions only.
 
 **Its detail.** The core also keeps the journal of each Session hébergée, its last 50 changes
-(opened, running, waiting with its question, answered, terminated, exited, relaunched,
+(opened, running, waiting with its question, set aside, answered, terminated, exited, relaunched,
 configured; who made each gesture), recorded with it. The detail of a session the extension's UI
 composes from the core's bricks reads and drives it by its id, from any Poste, with the gestures
 above as the browser's Actor: `GET /sessions/<id>/hosted`, `POST …/terminate`, `POST
@@ -1869,7 +1939,8 @@ Pipeline Manager's), then tells you to `forget` the Run and asks the waiting Run
 `runner_place_freed` does). Its nodes still wait for a person, marked set aside (`set_aside: true`
 on the node, `set_aside: {since, runner, runner_name, phase, …}` on the Run in `GET /runs` and
 `GET /runs/{id}`, and on `/ws`); its status, its alerts and the Inbox do not change. A restart of
-the daemon reads it back as it was.
+the daemon reads it back as it was. A Run de session is set aside the same way since contract 1.17:
+[A session set aside](#a-session-set-aside-117) says what its extension reads.
 
 - **`Host::set_aside_run(SetAsideRequest) -> SettingAside`**: set the Run aside. A future, `Ok(())`
   once it is, or `Err(SetAsideRefusal { code, reason, node_id })`, the Run left as it was on its
@@ -1905,9 +1976,12 @@ the daemon reads it back as it was.
   node's wait (a session back without an answer waits again). An answer that comes while the
   sessions are brought back waits for them, then reaches the live session. Its Pipeline Manager
   resumes only when someone writes to it or starts it, which resumes the Run first (`409` while
-  the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
-  longer set aside. `Embedded` or `Refused` refuses the Reprise:
-  the Run stays set aside, `set_aside.refusal` says why.
+  the Run waits for a Runner). Nothing else launches in a Run set aside. `Embedded` or `Refused`
+  refuses the Reprise: the Run stays set aside, `set_aside.refusal` says why.
+- **A Run that ends set aside** (cancelled, say) is no longer set aside, and is on no Runner.
+  Whatever starts it again (a Retry, a reopen, a Start, its Pipeline Manager) asks for its
+  Affectation first, with `previous_runner` as its Reprise would have, and brings its Point de
+  reprise back there. `Wait` or `Refused` refuses that gesture, and the Run stays ended.
 - **A Run without a repository** (contract 1.11) has no Point de reprise of its folder: back on
   the Runner it left, it finds its files there; on another one, an empty folder. Its conversation,
   its inputs, its outputs and its live artifacts follow in both cases. Its agents are told at

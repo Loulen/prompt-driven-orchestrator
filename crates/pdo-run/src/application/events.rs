@@ -35,6 +35,29 @@ pub async fn append_event_with(run: &Runs, event: &event::Event) -> Result<Appen
 /// is safe.
 pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended> {
     let appended = append_event_with(state, event).await?;
+    after_append(state, event).await;
+    Ok(appended)
+}
+
+/// [`append_event`], for an event decided on `read`, the Run's log: a no-op,
+/// with nothing behind it, when another writer appended to it since.
+pub async fn append_event_after(
+    state: &Runs,
+    event: &event::Event,
+    read: &[event::Event],
+) -> Result<Appended> {
+    let Some(last) = read.last().and_then(|e| e.id) else {
+        return append_event(state, event).await;
+    };
+    let appended = state.append_event().execute_after(event, last).await?;
+    if appended == Appended::Written {
+        after_append(state, event).await;
+    }
+    Ok(appended)
+}
+
+/// What follows an event of the log ([`append_event`]).
+async fn after_append(state: &Runs, event: &event::Event) {
     if matches!(
         event.kind,
         event::EventKind::RunCompleted
@@ -53,7 +76,8 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended
         crate::application::run_secrets::erase_on_end(state, &event.run_id).await;
     }
     // ADR-0133: the Point de reprise of a Run on a provided Runner, pushed at
-    // each turn end of a node, deleted at the Run's end. Both detached.
+    // each turn end of a node, deleted at the Run's end (at its archive for a
+    // session ended while set aside). Both detached.
     match event.kind {
         event::EventKind::NodeAwaitingUser => {
             crate::application::resume_point::push_on_turn_end(state, event).await;
@@ -63,11 +87,10 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended
         | event::EventKind::RunSkipped
         | event::EventKind::RunHalted
         | event::EventKind::RunArchived => {
-            crate::application::resume_point::delete_on_end(state, &event.run_id).await;
+            crate::application::resume_point::delete_on_end(state, event).await;
         }
         _ => {}
     }
-    Ok(appended)
 }
 
 /// Whether a run_id has been tombstoned by forget (ADR-0024).

@@ -50,6 +50,15 @@ pub trait HostedRuns: Send + Sync {
         actor: &'a Actor,
     ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
 
+    /// Bring it back on a Runner once set aside, for `actor`, with the
+    /// `answer` its agent reads first.
+    fn resume<'a>(
+        &'a self,
+        run_id: &'a str,
+        actor: &'a Actor,
+        answer: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
+
     /// End it, for `actor`.
     fn terminate<'a>(
         &'a self,

@@ -284,6 +284,14 @@ mod provided_runner_set_aside;
 mod provided_runner_set_aside_conversation;
 #[path = "provided_runner_set_aside_no_harness.rs"]
 mod provided_runner_set_aside_no_harness;
+// A Run that ended while it was set aside, started again by each gesture that
+// can: on the Runner its provider gives it, with its uncommitted work.
+#[path = "provided_runner_ended_set_aside.rs"]
+mod provided_runner_ended_set_aside;
+// Archiving a Run whose work is set aside: refused while only its Point de
+// reprise holds a file or a commit, named.
+#[path = "provided_runner_archive_set_aside.rs"]
+mod provided_runner_archive_set_aside;
 // The background work of an agent on a provided Runner: read at its turn end,
 // it holds the wait and the Mise de côté back (CORE-532).
 #[path = "provided_runner_background_work.rs"]
@@ -436,6 +444,10 @@ mod session_runs_listed;
 // The same on a Runner an extension provides, under a floor.
 #[path = "session_runs_on_runner.rs"]
 mod session_runs_on_runner;
+
+// Their Mise de côté: their place given back, then their resume.
+#[path = "session_set_aside.rs"]
+mod session_set_aside;
 
 #[path = "hosted_pilot_guard.rs"]
 mod hosted_pilot_guard;

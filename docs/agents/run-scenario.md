@@ -110,6 +110,9 @@ own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-r
 Runner) changes where the next relaunch goes while the demo runs (CORE-528);
 `{"resume_to": "test-runner-b"}` where the next Reprise of a Run set aside goes, `null` for the Runner
 it left (CORE-737).
+To set a session of an extension aside (CORE-745), open it at `#/ext/test/topbar/end/hosted` in an empty folder
+or a copy of a repository: the list there sets it aside, says how far its resume went and resumes it
+with an answer or without (`POST /ext/test/sessions/<key>/resume` with `{"answer"?}`).
 `POST /ext/test/runners/relaunch-node` with `{"run_id": "<run>", "node_id": "<node>"}` relaunches a
 node lost with its Runner as the provider does, without a person: it answers
 `{"ok": true, "mechanism": "Resumed"|"Restarted"}`, or the refusal (`error`, `message`), once the

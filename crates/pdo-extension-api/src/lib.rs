@@ -71,6 +71,7 @@ mod git_operation;
 mod harness_versions;
 mod host;
 mod hosted;
+mod hosted_aside;
 mod hosted_event;
 mod hosted_open;
 mod intern;
@@ -135,6 +136,7 @@ pub use hosted::{
     EndReason, HostedConfig, HostedGesture, HostedKind, HostedRefusal, HostedSession, HostedState,
     LiveArtifact, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
+pub use hosted_aside::{HostedAsidePhase, HostedSetAside};
 pub use hosted_event::{
     HostedLiveArtifactsChanged, HostedSessionChanged, HostedSessionForgotten,
     HOSTED_LIVE_ARTIFACTS_CHANGED, HOSTED_SESSION_CHANGED, HOSTED_SESSION_FORGOTTEN,
@@ -275,5 +277,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `UnfitRunner`; the sessions executed by a Run only added
 /// `HostedFolder::RepositoryCopy`, `HostedFolder::Empty`,
 /// `Host::hosted_path_refused`, `HostedSession::waiting`, `question_hooks` and
-/// `run_id`, and `AssignmentRequest::session`).
+/// `run_id`, and `AssignmentRequest::session`; a session set aside only added
+/// `HostedSession::set_aside`, `HostedSetAside`, `HostedAsidePhase` and
+/// `Host::resume_session`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

@@ -51,6 +51,7 @@ impl RemoteRunner {
         let p = self.placement(&command.key.run_id)?;
         let mut out = command.clone();
         out.working_dir = p.to_runner(&command.working_dir);
+        self.hosted_to_runner(&p, out.hosted.as_mut())?;
         let port = self.wiring.daemon_port;
         out.session_env = p
             .env_to_runner(&command.session_env)

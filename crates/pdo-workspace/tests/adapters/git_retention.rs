@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use pdo_workspace::adapters::git::retention::{
-    commits_between, refs_containing, uncommitted_paths, unpushed_commits,
+    commits_between, refs_containing, uncommitted_paths, unheld_commits, unpushed_commits,
 };
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -163,4 +163,19 @@ fn the_commits_no_remote_branch_nor_pushed_commit_holds_are_unpushed_newest_firs
 fn a_folder_outside_any_repository_is_unreadable() {
     let dir = tempfile::tempdir().unwrap();
     assert!(unpushed_commits(dir.path(), &[]).is_err());
+}
+
+#[test]
+fn a_commit_a_branch_holds_is_held_except_by_the_branch_of_an_isolated_node() {
+    let (origin, _) = repo();
+    let clone = clone_of(origin.path());
+    let head = commit(clone.path(), "a.txt", "left behind");
+    git(clone.path(), &["checkout", "-q", "--detach"]);
+    git(clone.path(), &["branch", "-f", "main", "origin/main"]);
+    git(clone.path(), &["branch", "pdo/sub-r-w-iter-1", &head]);
+    let left = vec![(head.clone(), "left behind".to_string())];
+    assert_eq!(unheld_commits(clone.path(), &head, &[]).unwrap(), left);
+    git(clone.path(), &["branch", "kept", &head]);
+    assert_eq!(unheld_commits(clone.path(), &head, &[]).unwrap(), vec![]);
+    assert!(unheld_commits(clone.path(), "--all", &[]).is_err());
 }

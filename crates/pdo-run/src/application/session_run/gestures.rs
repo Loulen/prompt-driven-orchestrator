@@ -9,6 +9,7 @@ use pdo_harness::agent_choice::AgentChoice;
 use pdo_kernel::Actor;
 use pdo_session::domain::hosted::HostedRecord;
 use pdo_session::domain::names::{session_run_session_name, HOSTED_NODE};
+use pdo_session::domain::set_aside::EXTENSION_ANSWER;
 use tracing::warn;
 
 use crate::application::archive::{cleanup_run_with, ArchiveOptions};
@@ -19,6 +20,7 @@ use crate::application::rearm_sandbox::rearm_sandbox;
 use crate::application::run_queue::never_left_queue;
 use crate::application::scheduler::node_completion::spawn_ready_after_event;
 use crate::application::session_run::access::NOT_ENDED;
+use crate::application::set_aside::resume::{ResumeCause, Resumption};
 use crate::application::settings::stored_default_harness;
 use crate::application::stale::runner_death::end_dead_session;
 use crate::domain::attempt::current_key;
@@ -26,7 +28,7 @@ use crate::domain::event::EventKind;
 use crate::domain::session_run::{
     agent_choice, command, CONFIGURE, ITER, RELAUNCH, TERMINATE, ZOOM,
 };
-use crate::domain::state::RunStatus;
+use crate::domain::state::{KeptAnswer, RunStatus};
 use crate::Runs;
 
 fn failed(why: impl Into<String>) -> HostedRefusal {
@@ -216,6 +218,36 @@ impl Runs {
             .await
             .map(drop)
             .map_err(unrecorded)
+    }
+
+    /// Resume the session of the Run `run_id`, set aside, for `actor`:
+    /// `answer` is what its agent reads first, kept until a Runner has a
+    /// place.
+    pub async fn resume_session(
+        self: &Arc<Self>,
+        run_id: &str,
+        actor: &Actor,
+        answer: Option<&str>,
+    ) -> Result<(), HostedRefusal> {
+        let cause = match answer {
+            Some(text) => ResumeCause::Answer {
+                source: EXTENSION_ANSWER.to_string(),
+                answer: KeptAnswer {
+                    node_id: HOSTED_NODE.to_string(),
+                    iter: ITER,
+                    text: text.to_string(),
+                },
+            },
+            None => ResumeCause::Resume,
+        };
+        let asked = gesture::by(actor, run_id, self.ask_resume(run_id, cause)).await;
+        match asked.map_err(failed)? {
+            Some(Resumption {
+                refusal: Some(why), ..
+            }) => Err(HostedRefusal::new(409, why)),
+            Some(_) => Ok(()),
+            None => Err(HostedRefusal::new(409, "the session is not set aside")),
+        }
     }
 
     /// End the session of the Run `run_id`, for `actor`; by the daemon itself

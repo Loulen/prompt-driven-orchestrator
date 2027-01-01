@@ -1,7 +1,8 @@
 //! The spawn of a Run de session's agent, at its opening and at each relaunch.
 //! It works in the folder it was opened in, or in its Run's tree; it reads what
 //! the extensions say, then its initial prompt, and nothing of the core: no
-//! preamble, no skill, no declared variable. A relaunch goes back into its
+//! preamble, no skill, no declared variable; but that its folder may not last,
+//! without a repository on a Runner that may take its place back. A relaunch goes back into its
 //! conversation when it can be found, else starts a new one.
 
 use pdo_runner::domain::contract::HostedLaunch;
@@ -16,6 +17,7 @@ use crate::application::session_run::book::place_of;
 use crate::application::session_run::conversation::{self, Wanted};
 use crate::domain::event;
 use crate::domain::session_run::record::{Place, QUESTION_HOOKS};
+use crate::domain::set_aside::session_folder_may_not_last;
 use crate::domain::state::RunState;
 
 /// What a session is launched with, before its reservation.
@@ -90,13 +92,24 @@ async fn reserve_and_launch(
             return Err(SpawnOutcome::Failed { reason });
         }
     };
-    let Prepared { plan, prompt, .. } = prepared;
+    let Prepared {
+        plan,
+        prompt,
+        resumed,
+        ..
+    } = prepared;
     launch::launch(deps, spawn_ctx, node, iter, &plan, prompt, Vec::new()).await?;
     if let Some(session) = &run.session {
         deps.runs.sessions().started(
             ext::session_ref_of(run_id, &session.extension, &session.open.key),
             session.starter.clone(),
         );
+    }
+    // Back in its conversation it reads nothing: its last turn is over, and
+    // it waits for a person.
+    if resumed {
+        let waits = &deps.runs.waits;
+        waits.on_swept_turn_end(run_id, &node.id, iter).await;
     }
     Ok(())
 }
@@ -154,7 +167,12 @@ async fn prepare(
         }
         Relaunch::Fresh { conversation_id } => {
             agent.session_id = conversation_id;
-            (contribution.above(initial.to_string()), false)
+            let read = match may_not_last(deps, run, &live_dir) {
+                Some(note) if initial.trim().is_empty() => note,
+                Some(note) => format!("{note}\n\n{initial}"),
+                None => initial.to_string(),
+            };
+            (contribution.above(read), false)
         }
     };
     let question_hooks = agent.descriptor.has_settings_hole()
@@ -181,6 +199,16 @@ async fn prepare(
         prompt,
         resumed,
         question_hooks,
+    })
+}
+
+/// What the agent of `run` is told of its folder when it may be empty after a
+/// Mise de côté: only a Run without a repository, on a provided Runner.
+fn may_not_last(deps: SpawnDeps<'_>, run: &RunState, live_dir: &std::path::Path) -> Option<String> {
+    let provided = deps.runs.runners().runner_of(&run.run_id).is_some();
+    (provided && run.place.no_repo).then(|| {
+        let note = session_folder_may_not_last(&live_dir.to_string_lossy());
+        pdo_harness::steering::runtime_message(&note)
     })
 }
 

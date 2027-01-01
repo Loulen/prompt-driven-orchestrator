@@ -11,7 +11,7 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, Denied, HostedFolder, Operation, WaitReason};
+use crate::{Actor, Denied, HostedFolder, HostedSetAside, Operation, WaitReason};
 
 /// What a Session hébergée runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -77,14 +77,17 @@ pub enum HostedState {
     /// Recorded, its process being launched.
     Starting,
     Running,
-    /// Its agent declared it waits for a person (`pdo wait-user`).
+    /// Its agent waits for a person: it declared it (`pdo wait-user`), asked
+    /// in a dialog of its harness, or (contract 1.17) ended its turn. Also the
+    /// state of a session set aside ([`HostedSession::set_aside`]).
     AwaitingUser,
     /// Over: see its [`EndReason`].
     Ended,
 }
 
 impl HostedState {
-    /// Whether it holds a process (and a slot of the Cap).
+    /// Whether it is not over: it holds a process, waits for one, or is set
+    /// aside.
     pub fn is_live(self) -> bool {
         !matches!(self, HostedState::Ended)
     }
@@ -137,12 +140,18 @@ pub struct HostedSession {
     pub end_reason: Option<EndReason>,
     /// What its agent said it waits for (`pdo wait-user --message`), while it
     /// is `awaiting_user`; the question of a native dialog of its harness.
+    /// `None` when its turn just ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_message: Option<String>,
     /// Why it is still `starting` (contract 1.13): it waits for a place, on the
-    /// daemon's machine or on a Runner. `None` once it has one.
+    /// daemon's machine or on a Runner; or why its resume waits, once set aside.
+    /// `None` once it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<WaitReason>,
+    /// Its Run is set aside (contract 1.17): the place it gave back, and how
+    /// far its resume went. `None` for a session that holds its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_aside: Option<HostedSetAside>,
     /// Whether a native question dialog of its harness puts it in waiting by
     /// itself (contract 1.13): the hooks of that dialog are armed on its
     /// harness. `false` for a harness without such a dialog, a session not
@@ -193,6 +202,7 @@ impl HostedSession {
             end_reason: None,
             wait_message: None,
             waiting: None,
+            set_aside: None,
             question_hooks: false,
             run_id: None,
             terminal_zoom: DEFAULT_TERMINAL_ZOOM,
@@ -318,6 +328,7 @@ mod tests {
             end_reason: Some(EndReason::Terminated),
             wait_message: None,
             waiting: None,
+            set_aside: None,
             question_hooks: false,
             run_id: None,
             terminal_zoom: 150,

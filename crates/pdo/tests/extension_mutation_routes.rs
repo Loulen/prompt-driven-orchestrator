@@ -558,6 +558,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             None,
         ),
         call(
+            "POST",
+            "/sessions/{session_id}/wait-user/turn-ended",
+            "/sessions/pdo-hosted-nobody/wait-user/turn-ended".to_string(),
+            None,
+        ),
+        call(
             "PUT",
             "/sessions/{session_id}/terminal-zoom",
             "/sessions/pdo-hosted-nobody/terminal-zoom".to_string(),

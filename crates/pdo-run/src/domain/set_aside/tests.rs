@@ -88,6 +88,24 @@ fn each_refusal_has_its_stable_code() {
     );
 }
 
+#[test]
+fn a_session_is_set_aside_as_a_run_and_its_refusals_name_its_agent() {
+    let waits = run(RunStatus::AwaitingUser, &[(HOSTED_NODE, "awaiting_user")]);
+    assert_eq!(
+        check(&waits, true, &live(&waits, true)).unwrap(),
+        vec![(HOSTED_NODE.to_string(), 1)]
+    );
+    let refused = check(&waits, true, &live(&waits, false)).unwrap_err();
+    assert_eq!(refused.code, SET_ASIDE_CANNOT_RESUME);
+    let said = "the agent of the session cannot resume its conversation";
+    assert!(refused.reason.starts_with(said), "{refused}");
+
+    let works = run(RunStatus::Running, &[(HOSTED_NODE, "running")]);
+    let refused = check(&works, true, &live(&works, true)).unwrap_err();
+    assert_eq!(refused.code, SET_ASIDE_NODE_WORKING);
+    assert_eq!(refused.reason, "the agent of the session is at work");
+}
+
 pub(super) fn event(kind: EventKind, payload: serde_json::Value) -> Event {
     Event {
         id: None,

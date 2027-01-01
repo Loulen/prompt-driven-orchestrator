@@ -5,9 +5,9 @@ import { Button } from "../../shared/ui/kit";
 import { attachSession } from "../api/sessions";
 import { isWatching, READ_ONLY_HINT, readOnlyHint, readOnlyOf } from "../model/terminalRole";
 import {
+  noTerminalYet,
   paneIndicator,
   REAPED_STATUSES,
-  STARTING_LABEL,
   TERMINAL_TYPOGRAPHY_RESET,
   type PaneSource,
   type Unattached,
@@ -84,7 +84,7 @@ interface Props {
    *  its last screen, read only, its bar saying why (`as`), `footer` under it. */
   held?: { as: string; footer?: ReactNode } | null;
   /** Set while there is no session to connect to yet (a Session hébergée that
-   *  starts, or whose state is being asked): no connection is opened, and it
+   *  starts or is set aside, or whose state is being asked): no connection is opened, and it
    *  connects once unset. */
   unattached?: Unattached;
 }
@@ -196,6 +196,7 @@ export default function TmuxTerminal({
     }
   }, [session]);
 
+  const waitsForSession = noTerminalYet(mode);
   const { statusLabel } = paneIndicator(mode, connected, status, frozen, held?.as);
   // A spectator, or a connection that may read the session but never type in
   // it (`readOnly` says why), whatever its role.
@@ -269,7 +270,7 @@ export default function TmuxTerminal({
         hasSelection={xterm.hasSelection}
         copyFeedback={xterm.copyFeedback}
         expanded={expanded}
-        onDetach={mode !== "frozen" && mode !== "starting" && !readOnly && !refusal ? () => void handleDetach() : undefined}
+        onDetach={mode !== "frozen" && !waitsForSession && !readOnly && !refusal ? () => void handleDetach() : undefined}
         onExpand={onExpand}
         expandKbd={expandKbd}
         onCopy={xterm.copySelection}
@@ -298,13 +299,13 @@ export default function TmuxTerminal({
             data-font-scale={fontScale}
           />
         </Tooltip>
-        {mode === "starting" && (
+        {waitsForSession && (
           <div
             className="absolute inset-0 z-10 flex items-center justify-center px-6 text-center text-sm text-text-2"
             data-testid="term-starting"
             role="status"
           >
-            {STARTING_LABEL}
+            {waitsForSession}
           </div>
         )}
         {/* Typing into a dead socket goes nowhere: say so over the pane, which

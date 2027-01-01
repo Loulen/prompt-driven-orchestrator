@@ -109,7 +109,8 @@ impl Hosted {
 
     /// Publish the Artefacts live that changed, then end (`exited`) every
     /// running session whose tmux session is gone: its process exited. A
-    /// session still `starting` is being launched or waits, and is left alone.
+    /// session still `starting` is being launched or waits, and one set aside
+    /// holds no process: both are left alone.
     /// The Runs of the sessions it saw gone: theirs to end. Blocking: it asks
     /// tmux and reads the disk.
     pub fn reconcile(&self) -> Vec<String> {
@@ -120,7 +121,7 @@ impl Hosted {
                 record.session.state,
                 HostedState::Running | HostedState::AwaitingUser
             );
-            if !running || self.tmux.session_exists(record.id()) {
+            if !running || record.is_set_aside() || self.tmux.session_exists(record.id()) {
                 continue;
             }
             if let Some(run) = &record.run {

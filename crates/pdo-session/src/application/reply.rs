@@ -20,10 +20,9 @@
 //! - when the node waits for a person, the Réponse lifts that wait as the
 //!   keystroke it replaces does (`NodeResumed`, source [`SOURCE`]).
 //!
-//! Authorized as the « send text into a node's terminal » gesture
-//! (`node` × `send_text`). Refused by name: a `script` node, a node with no
-//! live session (ended, an older iteration, never started), a blank or
-//! oversized text. A node whose Run was set aside (ADR-0133) holds no
+//! Authorized as a text written in the node's terminal ([`authorize_text`]).
+//! Refused by name: a `script` node, a node with no live session (ended, an
+//! older iteration, never started), a blank or oversized text. A node whose Run was set aside (ADR-0133) holds no
 //! session: its Réponse is kept, and asks for the Reprise of its Run.
 //!
 //! Refused while a dialog of the harness holds the screen (CORE-630): its
@@ -33,14 +32,15 @@
 
 use std::sync::Arc;
 
-use pdo_kernel::authorization::{authorize, Denied};
+use pdo_kernel::authorization::Denied;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::Actor;
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use crate::application::agent_input::{press, TypingLocks, TYPING_PACE};
-use crate::application::declared_wait::{node_target, TypedInput};
+use crate::application::declared_wait::TypedInput;
+use crate::application::pilot_guard::authorize_text;
 use crate::application::ports::{
     NoInputProfiles, NoQuestions, NoRunProjects, NodeInputs, NodeQuestions, NodeWaits,
     QuestionLookup, RunProjects, Tmux,
@@ -192,10 +192,10 @@ impl Reply {
         actor: &Actor,
         command: ReplyCommand,
     ) -> Result<Replied, ReplyError> {
-        let operation = Operation::new(ResourceKind::Node, Verb::Action("send_text".into()))
-            .on(node_target(&command.run_id, &command.node_id))
-            .in_projects(self.projects.projects_of_run(&command.run_id).await);
-        authorize(self.host.as_ref(), actor, &operation).map_err(ReplyError::Refused)?;
+        let (host, projects) = (self.host.as_ref(), self.projects.as_ref());
+        authorize_text(host, projects, actor, &command.run_id, &command.node_id)
+            .await
+            .map_err(ReplyError::Refused)?;
         if command.text.trim().is_empty() {
             return Err(ReplyError::Empty);
         }

@@ -54,7 +54,9 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
-use crate::application::rearm_sandbox::{rearm_as, rearm_if, rearm_sandbox, rearm_to_reopen};
+use crate::application::rearm_sandbox::{
+    place_again, rearm_as, rearm_if, rearm_sandbox, rearm_to_reopen,
+};
 use crate::application::reopen::{append_reopen, IssuedCommand, OnEndedRun};
 use crate::application::scheduler::advance as run_advance;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;

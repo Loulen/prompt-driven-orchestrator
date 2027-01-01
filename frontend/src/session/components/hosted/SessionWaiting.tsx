@@ -11,17 +11,19 @@ export const WAITING_HINT = "Type your answer in the terminal, then press Enter"
 /**
  * « Waiting for you » while the agent of a Session hébergée waits for a
  * person (`pdo wait-user`), with what it asked (CORE-125); « Waiting for a
- * place » while nothing runs it yet, with the reason. Nothing otherwise.
+ * place » while nothing runs it yet, with the reason. Nothing otherwise. Set
+ * aside, it has no terminal to answer in: the question alone.
  */
 export default function SessionWaiting({ session: id }: { session: string }) {
   const { session } = useHostedSession(id);
   if (session?.state === "starting" && session.waiting) return <WaitingForAPlace why={session.waiting} />;
   if (session?.state !== "awaiting_user") return null;
   const question = session.wait_message?.trim() || "its agent waits for an answer";
+  const hint = session.set_aside ? null : WAITING_HINT;
   return (
-    <div data-testid="hosted-session-waiting" title={`${question} · ${WAITING_HINT}`}>
+    <div data-testid="hosted-session-waiting" title={hint ? `${question} · ${hint}` : question}>
       <Banner tone="awaiting" title="Waiting for you" text={question} />
-      <span className="sr-only">{WAITING_HINT}</span>
+      {hint && <span className="sr-only">{hint}</span>}
     </div>
   );
 }

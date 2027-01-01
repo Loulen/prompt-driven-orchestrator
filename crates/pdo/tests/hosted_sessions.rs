@@ -544,6 +544,23 @@ async fn a_session_without_a_place_waits_for_one_and_says_why() {
     let started = session_when(&url, "two", |s| s["state"] == "running").await;
     assert!(started.get("waiting").is_none(), "{started}");
 
+    // Relaunched, the first one waits for its turn too, and takes no place
+    // until then.
+    let relaunch = "/ext/test/sessions/one/relaunch";
+    let (status, back) = post_as(&url, relaunch, "alice", None).await;
+    assert_eq!(status, 200, "{back}");
+    assert_eq!(back["state"], "starting", "{back}");
+    let reason = back["waiting"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("1 of 1"), "{back}");
+    assert_eq!(daemon.get_json("/sessions").await["live"], 1);
+    let (status, _) = delete_as(&url, "/ext/test/sessions/two", "alice").await;
+    assert_eq!(status, 200);
+    session_when(&url, "one", |s| {
+        s["state"] == "running" || s["state"] == "awaiting_user"
+    })
+    .await;
+    assert_eq!(daemon.get_json("/sessions").await["live"], 1);
+
     // One that waits is terminated without ever having run.
     let (_, third) = open_as(&url, "alice", in_path("three", "agent", home.path())).await;
     assert_eq!(third["state"], "starting", "{third}");

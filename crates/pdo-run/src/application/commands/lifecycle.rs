@@ -96,8 +96,19 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
         return Box::pin(state.resume_gesture(&run_id, paused)).await;
     }
 
-    // Before anything is written: a resume its container refuses leaves the Run
-    // as it was.
+    // Before anything is written: a resume that finds no Runner, or that its
+    // container refuses, leaves the Run as it was.
+    let reopens = matches!(
+        run_state.status,
+        state::RunStatus::Halted | state::RunStatus::Failed
+    );
+    let run_state = match reopens {
+        true => match Box::pin(place_again(&state, run_state)).await {
+            Ok(placed) => placed,
+            Err(refused) => return refused.into_response(),
+        },
+        false => run_state,
+    };
     let rearmed = match rearm_sandbox(&state, run_state).await {
         Ok(rearmed) => rearmed,
         Err(refused) => return refused.into_response(),
@@ -217,7 +228,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     }
     // Before anything is written, as in `resume_run`. The Run may have been
     // driven again meanwhile: whether it re-opens is asked again.
-    let mut rearmed = match rearm_sandbox(&state, run_state).await {
+    let mut rearmed = match rearm_if(&state, run_state, true).await {
         Ok(rearmed) => rearmed,
         Err(refused) => return refused.into_response(),
     };

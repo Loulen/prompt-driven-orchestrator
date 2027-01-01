@@ -1,5 +1,7 @@
+import { StrictMode, useState } from "react";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import BulkActionModal from "./BulkActionModal";
 import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
@@ -196,5 +198,119 @@ describe("the cadre de modale (CORE-419)", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete 1 trigger?" });
     expectModalFrame(dialog, "s");
     expectRememberedAs(dialog, "bulk-action");
+  });
+});
+
+describe("the keyboard", () => {
+  const listKey = vi.fn();
+  beforeEach(() => listKey.mockClear());
+
+  /** A list with its keys, and the window one of its rows opens. */
+  function Page({ run = vi.fn(), skipConfirm }: { run?: (id: string) => Promise<void>; skipConfirm?: boolean }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <div onKeyDown={(e) => listKey(e.key)}>
+          <button onClick={() => setOpen(true)}>row</button>
+        </div>
+        {open && (
+          <BulkActionModal
+            skipConfirm={skipConfirm}
+            runningLabel="Cleaning up"
+            title="Cleanup 1 run?"
+            description="removes worktrees"
+            confirmLabel="Cleanup"
+            items={items("a")}
+            run={run}
+            onClose={() => setOpen(false)}
+            onSettled={() => {}}
+          />
+        )}
+        <div role="dialog" aria-modal="true" aria-label="Command palette">
+          <input aria-label="Search" />
+        </div>
+      </>
+    );
+  }
+  const row = () => screen.getByText("row");
+  const modal = () => screen.queryByTestId("bulk-action-modal");
+  function open(page = <Page />) {
+    render(page);
+    row().focus();
+    fireEvent.click(row());
+  }
+
+  it("comes in on Cancel at the opening, in a modal dialog", () => {
+    open();
+    expect(screen.getByTestId("bulk-cancel")).toHaveFocus();
+    expect(modal()).toHaveAttribute("aria-modal", "true");
+  });
+
+  it("goes back to the opener on Cancel, React mounting it twice or not", () => {
+    open(<StrictMode><Page /></StrictMode>);
+    expect(screen.getByTestId("bulk-cancel")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("bulk-cancel"));
+    expect(row()).toHaveFocus();
+  });
+
+  it("closes on Escape, which never reaches the list, even with the focus left there", () => {
+    open();
+    row().focus();
+    fireEvent.keyDown(row(), { key: "Escape" });
+    expect(modal()).toBeNull();
+    expect(listKey).not.toHaveBeenCalled();
+    expect(row()).toHaveFocus();
+  });
+
+  it("keeps Tab in the window, from its last control and from the list", () => {
+    open();
+    // jsdom lays nothing out: `keepTabInside` reads a control as shown by its offsetParent.
+    for (const button of modal()!.querySelectorAll("button")) {
+      Object.defineProperty(button, "offsetParent", { value: document.body });
+    }
+    const confirm = screen.getByTestId("bulk-confirm");
+    confirm.focus();
+    fireEvent.keyDown(confirm, { key: "Tab" });
+    expect(modal()).toContainElement(document.activeElement as HTMLElement);
+    expect(confirm).not.toHaveFocus();
+    row().focus();
+    fireEvent.keyDown(row(), { key: "Tab" });
+    expect(modal()).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("stays in the window from a phase to the next, Escape inert mid-run", async () => {
+    let fail = () => {};
+    open(<Page run={() => new Promise((_, reject) => (fail = () => reject(new Error("busy"))))} />);
+    await userEvent.setup().click(screen.getByTestId("bulk-confirm"));
+    expect(modal()).toHaveFocus();
+    fireEvent.keyDown(modal()!, { key: "Escape" });
+    expect(modal()).toBeInTheDocument();
+    fail();
+    expect(await screen.findByTestId("bulk-result-close")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("bulk-result-close"));
+    expect(row()).toHaveFocus();
+  });
+
+  it("is held by the window of an action with no confirmation, then goes back", async () => {
+    let done = () => {};
+    open(<Page skipConfirm run={() => new Promise((resolve) => (done = resolve))} />);
+    expect(modal()).toHaveFocus();
+    done();
+    await waitFor(() => expect(row()).toHaveFocus());
+    expect(modal()).toBeNull();
+  });
+
+  it("is left to the palette opened over the window", async () => {
+    let done = () => {};
+    open(<Page run={() => new Promise((resolve) => (done = resolve))} />);
+    const search = screen.getByLabelText("Search");
+    search.focus();
+    expect(fireEvent.keyDown(search, { key: "Tab" })).toBe(true);
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(modal()).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("bulk-confirm"));
+    done();
+    await waitFor(() => expect(modal()).toBeNull());
+    expect(search).toHaveFocus();
   });
 });

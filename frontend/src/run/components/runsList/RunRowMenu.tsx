@@ -76,7 +76,7 @@ export default function RunRowMenu({
   const isArchived = run.status === "archived";
   const archiveFromMenu = (byKeyboard: boolean) => {
     void handleArchive(run.run_id, { byKeyboard });
-    // The menu closes without giving the focus back: a keyboard user keeps their place in the list.
+    // The menu gives the focus back to its button, which leaves for the spinner: a keyboard user keeps their place on the row.
     if (byKeyboard) setTimeout(() => focusRow(run.run_id), 0);
   };
   const label = run.name || run.run_id;

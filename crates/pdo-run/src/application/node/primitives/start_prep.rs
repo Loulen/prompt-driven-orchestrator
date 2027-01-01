@@ -23,6 +23,8 @@ pub(super) struct WorkingDir {
     pub(super) provisioning: ProvisioningRules,
     /// What the provisioning wrote into its sub-worktree.
     pub(super) provisioning_plan: Option<ProvisioningPlan>,
+    /// The sub-worktree and its branch, when this start made them.
+    pub(super) created: Option<(PathBuf, String)>,
     /// The skills of its agent the delivery had to skip.
     pub(super) skipped_skills: Vec<SkippedSkill>,
 }
@@ -40,7 +42,7 @@ pub(super) fn prepare_working_dir(
     // in `node_spawn`.
     let mut spawn_base_sha: Option<String> = None;
     let mut provisioning_plan = None;
-    // Reaped should the delivery of the skills fail.
+    // Reaped should the delivery of the skills, or the launch, fail.
     let mut created: Option<(PathBuf, String)> = None;
     let node_provisioning = if has_sub_worktree {
         match crate::application::node::launch::node_rules_from_pipeline(
@@ -131,6 +133,7 @@ pub(super) fn prepare_working_dir(
         base_sha: spawn_base_sha,
         provisioning: node_provisioning,
         provisioning_plan,
+        created,
         skipped_skills,
     })
 }

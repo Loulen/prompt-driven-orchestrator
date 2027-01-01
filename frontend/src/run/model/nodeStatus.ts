@@ -114,6 +114,14 @@ export function lostItsRunner(reason: string | null | undefined): boolean {
 }
 
 /**
+ * Whether the interrupted banner's button is a Retry rather than a Recover: a
+ * script holds no conversation, and « Relaunch » moves the Run of a lost Runner.
+ */
+export function reopensByRetry(node: Pick<NodeState, "failure_reason">, isScript: boolean): boolean {
+  return isScript || lostItsRunner(node.failure_reason);
+}
+
+/**
  * The verb of a node's retry on every surface (banner, node bar, its
  * confirmation, Ctrl+K): Relaunch for an interrupted node whose Runner was
  * lost, `otherwise` for any other (FP of CORE-492: Reopen, Retry and

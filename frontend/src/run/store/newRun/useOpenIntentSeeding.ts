@@ -313,11 +313,11 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setSandbox(openIntent.kind === "edit-trigger" ? (openIntent.trigger.sandbox ?? "") : "");
   }, [open, openIntent, setSandbox]);
 
-  // #551/#452: seed the harness selector once per open, matched to the intent — the same
-  // ref-gated, synchronous, assertion-free seed as the sandbox selector above. An
-  // `edit-trigger` round-trips the Trigger's own stored harness (whose `null` already
-  // means "inherit"); a run / new-trigger seeds `""`, so the field asserts nothing and the
-  // inherited default stays a LABEL. Never waits on `settings` (the #452 trap).
+  // #551/#452: seed the bare harness and the agent choice once per open, matched to the
+  // intent — the same ref-gated, synchronous, assertion-free seed as the sandbox selector
+  // above. An `edit-trigger` round-trips the Trigger's own stored harness (whose `null`
+  // already means "inherit"); a run / new-trigger seeds `""`, so the field asserts nothing
+  // and the inherited default stays a LABEL. Never waits on `settings` (the #452 trap).
   useEffect(() => {
     if (!open) {
       harnessSeeded.current = false;

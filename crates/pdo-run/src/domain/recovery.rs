@@ -20,9 +20,14 @@
 //! reads `can_resume()` off the frozen harness descriptor and asks this module
 //! which mechanism to run. It also writes what a resumed agent reads first, by
 //! what its node was doing when its session died ([`Standing`]).
+//!
+//! One case needs neither mechanism: an agent whose outputs were refused, and
+//! whose session lives on. It is handed the reason there (CORE-763).
 
 use crate::domain::declared_wait::wait_to_restore;
-use crate::domain::event::Event;
+use crate::domain::event::{Event, EventKind};
+use crate::domain::last_session::last_session;
+use crate::domain::refused_work::RefusedWork;
 use crate::domain::secret_request::given_message;
 use crate::domain::state::{AwaitingInfo, RunState};
 
@@ -35,6 +40,9 @@ pub enum RecoveryMechanism {
     /// Spawn a fresh agent with the partial artifacts fed back as input. The
     /// default, and the automatic fallback when the harness cannot resume.
     RestartWithArtifacts,
+    /// Tell the agent, whose session still lives, why its work was refused:
+    /// nothing is resumed nor started (CORE-763).
+    LiveSession,
 }
 
 impl RecoveryMechanism {
@@ -45,6 +53,7 @@ impl RecoveryMechanism {
         match self {
             RecoveryMechanism::Reattach => "reattach",
             RecoveryMechanism::RestartWithArtifacts => "restart_with_artifacts",
+            RecoveryMechanism::LiveSession => "live_session",
         }
     }
 }
@@ -91,8 +100,8 @@ pub enum Conversation {
 /// Why a harness that can resume was restarted instead — said in the
 /// `recover_node` response, so the fallback is never silent.
 pub const NO_CONVERSATION_TO_RESUME: &str =
-    "no conversation to resume: the session died before its agent wrote one, so the node \
-     starts fresh with its partial artifacts";
+    "no conversation to resume: no session ran, or it died before its agent wrote one, so the \
+     node starts fresh with its partial artifacts";
 
 /// Why a node whose Run left the Runner it ran on is restarted rather than
 /// re-attached: the daemon holds none of its conversation (CORE-528). True
@@ -113,6 +122,17 @@ pub const CONVERSATION_NOT_SENT: &str =
 pub const CONVERSATION_UNTOLD_BY_RUNNER: &str =
     "the Runner the node ran on could not say where its conversation is: the node starts fresh \
      with its partial artifacts";
+
+/// Why a node whose harness cannot resume is restarted (CORE-763).
+pub const HARNESS_CANNOT_RESUME: &str =
+    "this harness cannot resume a conversation: its descriptor declares no resume command, so the \
+     node starts fresh with its partial artifacts";
+
+/// Why a node whose frozen harness no longer resolves is restarted (CORE-763):
+/// on the harness its pipeline names now, never on `claude` in its place.
+pub const HARNESS_NO_LONGER_KNOWN: &str =
+    "the harness this node ran on is no longer known: its conversation cannot be resumed, so the \
+     node starts fresh with its partial artifacts, on the harness its pipeline names";
 
 /// What the files of a node resumed on another Runner were restored from
 /// (ADR-0133).
@@ -138,11 +158,16 @@ pub enum Standing {
     /// It waited for this secret, which the Run was given since: it carries on
     /// with it.
     SecretGiven(String),
+    /// It had completed, and PDO refused its work: it fixes it (CORE-763).
+    Refused(RefusedWork),
 }
 
 impl Standing {
     /// That of `(node_id, iter)` in `run`, whose log is `events`.
     pub fn of(events: &[Event], run: &RunState, node_id: &str, iter: i64) -> Self {
+        if let Some(work) = RefusedWork::of(events, node_id, iter) {
+            return Self::Refused(work);
+        }
         let Some(wait) = wait_to_restore(events, node_id, iter) else {
             return Self::AtWork;
         };
@@ -156,7 +181,7 @@ impl Standing {
     pub fn still_waits_for(&self) -> Option<&AwaitingInfo> {
         match self {
             Self::Waiting(wait) => Some(wait),
-            Self::AtWork | Self::SecretGiven(_) => None,
+            Self::AtWork | Self::SecretGiven(_) | Self::Refused(_) => None,
         }
     }
 
@@ -168,6 +193,7 @@ impl Standing {
                                  keep waiting for it, and do not go on without it."
                 .to_string(),
             Self::SecretGiven(name) => given_message(name),
+            Self::Refused(work) => work.told(),
         }
     }
 }
@@ -305,19 +331,45 @@ pub fn choose_recovery(harness_can_resume: bool, conversation: Conversation) -> 
     }
 }
 
-/// The sentence a fallback carries, when it is not the harness's own limit.
+/// Whether no session left a conversation that a resume of `(node_id, iter)`
+/// would name: it never started, or every launch was given up. True even on a
+/// harness whose conversations PDO does not read (CORE-763). A launch given up
+/// since the last session hides it only when it took another identity.
+pub fn no_session_ran(events: &[Event], node_id: &str, iter: i64) -> bool {
+    let Some(last) = last_session(events, node_id, iter) else {
+        return true;
+    };
+    let identity = |e: &Event| {
+        e.payload
+            .as_ref()
+            .and_then(|p| p.get("session_id").cloned())
+    };
+    let launched = events.iter().rfind(|e| {
+        e.kind == EventKind::NodeStarted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
+    });
+    launched.and_then(identity) != identity(&events[last.started])
+}
+
+/// The sentence a fallback carries: `None` for a conversation PDO does not
+/// read ([`Conversation::Unmovable`]), and for one that is resumed.
 pub fn fallback_reason(
     harness_can_resume: bool,
     conversation: Conversation,
 ) -> Option<&'static str> {
+    if !harness_can_resume {
+        return Some(HARNESS_CANNOT_RESUME);
+    }
     match conversation {
-        Conversation::AbsentFromDaemon if harness_can_resume => {
-            Some(CONVERSATION_ABSENT_FROM_DAEMON)
-        }
-        Conversation::NotSent if harness_can_resume => Some(CONVERSATION_NOT_SENT),
-        Conversation::UntoldByRunner if harness_can_resume => Some(CONVERSATION_UNTOLD_BY_RUNNER),
-        Conversation::Missing if harness_can_resume => Some(NO_CONVERSATION_TO_RESUME),
-        _ => None,
+        Conversation::AbsentFromDaemon => Some(CONVERSATION_ABSENT_FROM_DAEMON),
+        Conversation::NotSent => Some(CONVERSATION_NOT_SENT),
+        Conversation::UntoldByRunner => Some(CONVERSATION_UNTOLD_BY_RUNNER),
+        Conversation::Missing => Some(NO_CONVERSATION_TO_RESUME),
+        Conversation::OnDisk
+        | Conversation::Unknown
+        | Conversation::Unmovable
+        | Conversation::SentFromMirror => None,
     }
 }
 
@@ -325,8 +377,8 @@ pub fn fallback_reason(
 mod tests {
     use super::Standing::AtWork;
     use super::*;
-    use crate::domain::event::EventKind;
     use crate::domain::projection::project;
+    use crate::domain::refused_work::RefusedWork;
     use serde_json::json;
 
     /// The Standing of `w`, dead after `asked` (its wait) and `then`.
@@ -387,6 +439,31 @@ mod tests {
         assert_eq!(given.still_waits_for(), None);
     }
 
+    /// Completed while its wait was still declared, then refused: it waited
+    /// for nobody any more.
+    #[test]
+    fn a_node_whose_work_was_refused_stands_refused_even_if_it_waited() {
+        use crate::domain::refused_work::tests::outputs_refused;
+        let on_node = |kind, payload| Event {
+            node_id: Some("w".into()),
+            iter: Some(1),
+            ..on_run(kind, payload)
+        };
+        let mut events = vec![
+            on_run(EventKind::RunStarted, json!({ "pipeline_name": "p" })),
+            on_node(EventKind::NodeStarted, json!({})),
+            on_node(EventKind::NodeAwaitingUser, json!({ "cause": "declared" })),
+            on_node(EventKind::NodeInterrupted, outputs_refused()),
+        ];
+        let standing = Standing::of(&events, &project(&events).unwrap(), "w", 1);
+        assert!(matches!(standing, Standing::Refused(_)), "{standing:?}");
+        assert_eq!(standing.still_waits_for(), None);
+        // Nor once it started again: a dialog of its harness restores nothing.
+        events.push(on_node(EventKind::NodeStarted, json!({})));
+        let restored = crate::domain::declared_wait::wait_before_its_start(&events, "w", 1);
+        assert_eq!(restored, None);
+    }
+
     #[test]
     fn a_node_resumed_in_place_is_told_what_may_have_stopped() {
         for standing in [AtWork, waiting(), Standing::SecretGiven("DEMO".into())] {
@@ -428,6 +505,20 @@ mod tests {
         for told in every_resume(&Standing::SecretGiven("DEMO".into())) {
             assert!(told.ends_with(&given_message("DEMO")), "{told}");
             assert!(!told.contains("nobody answered"), "{told}");
+        }
+        for refused in [
+            RefusedWork::Outputs(vec!["`out.verdict`: not allowed".into()]),
+            RefusedWork::MergeConflict {
+                run_branch: "pdo/run-r".into(),
+                files: vec!["a.rs".into()],
+            },
+            RefusedWork::Delivery("push refused".into()),
+        ] {
+            for told in every_resume(&Standing::Refused(refused.clone())) {
+                assert!(told.ends_with(&refused.told()), "{told}");
+                assert!(told.ends_with("run `pdo complete` again."), "{told}");
+                assert!(!told.contains("carry on"), "{told}");
+            }
         }
     }
 
@@ -538,7 +629,6 @@ mod tests {
         assert_ne!(reason, NO_CONVERSATION_TO_RESUME);
         assert!(reason.contains("transcript mirror"), "{reason}");
         assert!(!reason.contains("lost"), "{reason}");
-        assert_eq!(fallback_reason(false, Conversation::AbsentFromDaemon), None);
     }
 
     #[test]
@@ -572,7 +662,34 @@ mod tests {
             fallback_reason(true, Conversation::UntoldByRunner),
             Some(CONVERSATION_UNTOLD_BY_RUNNER)
         );
-        assert_eq!(fallback_reason(false, Conversation::UntoldByRunner), None);
+    }
+
+    #[test]
+    fn a_launch_never_made_or_given_up_ran_no_session() {
+        let on_node = |kind, payload| Event {
+            node_id: Some("w".into()),
+            iter: Some(1),
+            ..on_run(kind, payload)
+        };
+        let started = || on_node(EventKind::NodeStarted, json!({}));
+        let died = |code: &str| on_node(EventKind::NodeInterrupted, json!({ "reason_code": code }));
+        let ran_none = |events: &[Event]| no_session_ran(events, "w", 1);
+        assert!(ran_none(&[]));
+        assert!(ran_none(&[died("harness_unknown")]));
+        assert!(ran_none(&[started(), died("spawn_aborted")]));
+        assert!(!ran_none(&[started(), died("session_died")]));
+        assert!(!ran_none(&[started(), died("spawn_aborted"), started()]));
+        assert!(no_session_ran(&[started()], "w", 2));
+
+        // A reopening given up hides no conversation, unless it was to open
+        // another one.
+        let named = |id: &str| on_node(EventKind::NodeStarted, json!({ "session_id": id }));
+        let reopened_as = |id: &str| {
+            let missing = died("harness_binary_missing");
+            ran_none(&[named("a"), died("session_died"), named(id), missing])
+        };
+        assert!(!reopened_as("a"));
+        assert!(reopened_as("b"));
     }
 
     #[test]
@@ -581,6 +698,28 @@ mod tests {
             choose_recovery(false, Conversation::OnDisk),
             RecoveryMechanism::RestartWithArtifacts
         );
+    }
+
+    /// Silent once: the person clicked « Reopen » and got a new agent without a
+    /// word (CORE-763).
+    #[test]
+    fn a_harness_that_cannot_resume_restarts_and_says_so() {
+        for conversation in [
+            Conversation::OnDisk,
+            Conversation::Missing,
+            Conversation::Unknown,
+            Conversation::AbsentFromDaemon,
+            Conversation::NotSent,
+            Conversation::Unmovable,
+            Conversation::SentFromMirror,
+            Conversation::UntoldByRunner,
+        ] {
+            assert_eq!(
+                fallback_reason(false, conversation),
+                Some(HARNESS_CANNOT_RESUME),
+                "{conversation:?}"
+            );
+        }
     }
 
     #[test]
@@ -594,7 +733,6 @@ mod tests {
             Some(NO_CONVERSATION_TO_RESUME)
         );
         assert_eq!(fallback_reason(true, Conversation::OnDisk), None);
-        assert_eq!(fallback_reason(false, Conversation::Missing), None);
     }
 
     #[test]
@@ -604,5 +742,6 @@ mod tests {
             RecoveryMechanism::RestartWithArtifacts.as_str(),
             "restart_with_artifacts"
         );
+        assert_eq!(RecoveryMechanism::LiveSession.as_str(), "live_session");
     }
 }

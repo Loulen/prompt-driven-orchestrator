@@ -126,8 +126,9 @@ pub enum SandboxPrepError {
     /// unresolvable staging selection): it never touches Docker, so it fails
     /// identically on every try.
     Unresolvable(anyhow::Error),
-    /// Docker could not bring the container up (or it cannot reach the
-    /// daemon): it may be transient.
+    /// Docker could not bring the container up, or the container cannot
+    /// receive nodes (the mounted `pdo` does not start in it, it does not
+    /// reach the daemon): it may be transient.
     NotReady(anyhow::Error),
 }
 
@@ -153,7 +154,8 @@ pub trait Sandboxes: Send + Sync {
     fn host_home(&self) -> PathBuf;
 
     /// Bring a Run's container up (build or pull, start); with `for_nodes`,
-    /// also check the container reaches the daemon.
+    /// also check that a node could report back from it: the mounted `pdo`
+    /// starts in the container, and the container reaches the daemon.
     fn prepare_sandbox(
         &self,
         request: SandboxRequest,

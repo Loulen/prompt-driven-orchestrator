@@ -30,8 +30,8 @@ import PipelineItemDecorations from "./PipelineItemDecorations";
 import ExtensionListFilters from "../../shared/extensions/ExtensionListFilters";
 import LeftPaneBar from "../../shared/ui/LeftPaneBar";
 import { IconButton } from "../../shared/ui/kit";
-import { usePipelineRename } from "../store/usePipelineRename";
 import { usePipelineRefusals } from "../store/usePipelineRefusals";
+import { usePipelineRename } from "../store/usePipelineRename";
 import ListEmpty from "../../shared/ui/leftList/ListEmpty";
 import StarterSetupButton from "./starterSetup/StarterSetupButton";
 import {
@@ -46,7 +46,6 @@ export default function PipelinesPane({
   selectedPipelineId,
 }: { projects?: Project[]; selectedPipelineId?: string | null }) {
   const rename = usePipelineRename();
-
   const allPipelines = useEditStore((s) => s.pipelines);
   // CORE-248: the caller may not read the pipelines: the list says why, with no New.
   const refused = useEditStore((s) => s.pipelinesRefused);
@@ -237,10 +236,10 @@ export default function PipelinesPane({
           {pipelines.map((p) => (
             <LibraryRow
               key={p.id}
-              rowId={p.id}
               // #823: the tour's last step points at the row of the pipeline the
               // user just built — keep it or delete it, both from here.
               testId={`library-row-${p.id}`}
+              pipelineId={p.id}
               name={p.name}
               checked={librarySel.has(`${p.scope}-${p.id}`)}
               selecting={librarySelIds.length > 0}
@@ -276,9 +275,8 @@ export default function PipelinesPane({
               renaming={rename.renamingId === p.id}
               renameValue={rename.value}
               onRenameValueChange={rename.setValue}
-              onRenameCommit={() => void rename.commit()}
+              onRenameCommit={rename.commit}
               onRenameCancel={rename.cancel}
-              onLeaveFocused={() => rename.rowLeft(p.id)}
               // Confirm-gated, because this row is a working pipeline file and
               // the delete may cascade to its Library twin (#227).
               onDelete={() => setDeleteTarget(p)}

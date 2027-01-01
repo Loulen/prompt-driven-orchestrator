@@ -1,18 +1,19 @@
 //! What the Runner tells of its sessions: the heartbeat with their probes,
 //! the death of a session that runs a Tentative (`SessionEnded`, with its
-//! exit status and last lines), and the harness a launch needs, checked on
+//! exit status and last lines), and the harness an agent needs, checked on
 //! the Runner's own `PATH` (CORE-399).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use pdo_harness::registry::HarnessDescriptor;
 use pdo_session::application::ports::PaneExit;
 use tracing::info;
 
 use super::RunnerSide;
+use crate::application::LaunchError;
 use crate::domain::contract::{
-    AttemptKey, HostDiagnostics, Iterations, NodeCommand, NodeTail, RunnerEvent, SessionProbe,
-    HOST_DIAGNOSTICS_REVISION,
+    AttemptKey, HostDiagnostics, Iterations, RunnerEvent, SessionProbe, HOST_DIAGNOSTICS_REVISION,
 };
 use crate::domain::guarantees::to_epoch_ms;
 use crate::domain::session_end::session_end_reason;
@@ -210,17 +211,17 @@ impl RunnerSide {
     }
 }
 
-/// Why the agent of `command` cannot start on this Runner: its harness's
-/// binary is not on the Runner's `PATH` (the one a session runs with). `None`
-/// for a script, a sandboxed agent, or when a test seam replaces the harness
-/// tail.
-pub(super) fn harness_missing(side: &RunnerSide, command: &NodeCommand) -> Option<String> {
-    let NodeTail::Agent { harness, .. } = &command.tail else {
-        return None;
-    };
-    // A sandboxed agent runs in its image, whose binaries the host's PATH
-    // says nothing of: the daemon checks the image.
-    if command.sandbox.is_some() {
+/// Why an agent on `harness` cannot start, nor be resumed, on this Runner: the
+/// harness's binary is not on the Runner's `PATH` (the one a session runs
+/// with). `None` for a sandboxed agent, which runs in its image, whose binaries
+/// the host's PATH says nothing of (the daemon checks the image), or when a
+/// test seam replaces the harness tail.
+pub(super) fn harness_missing(
+    side: &RunnerSide,
+    harness: &HarnessDescriptor,
+    sandboxed: bool,
+) -> Option<LaunchError> {
+    if sandboxed {
         return None;
     }
     if side.options.tmux_cmd_override.is_some()
@@ -228,12 +229,13 @@ pub(super) fn harness_missing(side: &RunnerSide, command: &NodeCommand) -> Optio
     {
         return None;
     }
-    Some(crate::domain::harness_missing::harness_missing_reason(
+    let reason = crate::domain::harness_missing::harness_missing_reason(
         &harness.name,
         &harness.binary,
         &side.options.name,
         &pdo_harness::adapters::binary_path::harness_probe_path(),
-    ))
+    );
+    Some(LaunchError::HarnessMissing { reason })
 }
 
 #[cfg(test)]

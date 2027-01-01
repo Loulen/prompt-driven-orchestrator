@@ -63,7 +63,8 @@ pub(super) fn is_node_dead(
 
 /// True when `src` is a member of a bounded loop region **still iterating** at its
 /// just-completed lap: the region has not reached its effective `max_iter`, and
-/// either a back-edge from `src` fired this lap or the region is still in flight
+/// either a back-edge from `src` fired this lap, or another member asked for the
+/// next one ([`Laps::goes_round_again`]), or the region is still in flight
 /// ([`crate::domain::loop_region::bounded_region_in_flight`]: a member at work, a
 /// lap started that a member has not reached), or a member still has to start in
 /// the lap in progress ([`Laps::a_member_is_due`]).
@@ -106,7 +107,8 @@ pub(super) fn bounded_loop_still_iterating(
     fired.iter().any(|e| {
         crate::domain::loop_region::bounded_region_reentered_by_edge(pipeline, src, &e.target.node)
             .is_some()
-    }) || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
+    }) || laps.goes_round_again(region, max_iter)
+        || crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state)
         || laps.a_member_is_due(region)
 }
 

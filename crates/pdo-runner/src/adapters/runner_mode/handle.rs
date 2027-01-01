@@ -118,6 +118,7 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             side.options.name
         ));
     }
+    side.entrusting.wait(&request);
     match request {
         RunnerRequest::Hello(hello) => super::link::welcome(side, &hello),
         RunnerRequest::PrepareRun(prepare) => {
@@ -270,7 +271,8 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(run_id.clone());
             side.end_sessions(Some(&run_id));
-            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone);
+            let stopping = side.entrusting.stop(&run_id);
+            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone, stopping);
             info!("run {run_id}: forgotten");
             Reply::ok(())
         }
@@ -341,9 +343,10 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
                 .unwrap_or_else(|_| side.options.root.join(&run_id));
             // The clone's run dir, where its pane snapshot goes.
             let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&root, &run_id);
-            // What the harness writes in stopping goes as a last delta (CORE-581).
+            // What the harness writes in stopping goes too (CORE-581, CORE-763).
             let proc_root = std::path::Path::new(crate::adapters::processes::PROC);
             Reply::ok(side.transcripts.around_reap(
+                &side.home,
                 (&run_id, &node_id, iter),
                 &|m| side.send(m),
                 Stopping {

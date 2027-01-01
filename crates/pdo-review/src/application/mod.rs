@@ -8,6 +8,7 @@
 //! `identify` set and asks the Autorisation d'opération before it reads the
 //! Run ([`operations`]).
 
+mod announcements;
 mod comment_events;
 pub mod decide;
 pub mod delivery;

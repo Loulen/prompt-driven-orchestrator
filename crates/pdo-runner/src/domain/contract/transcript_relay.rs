@@ -254,6 +254,12 @@ impl Cursor {
         self.unanswered = 0;
     }
 
+    /// Whether the daemon confirmed the first `len` bytes of the file as it
+    /// is now: what it held of one replaced since does not count.
+    pub fn holds(&self, len: u64) -> bool {
+        !self.restart && self.confirmed >= len
+    }
+
     /// What the daemon confirmed of the file.
     pub fn confirmed(&self) -> u64 {
         self.confirmed

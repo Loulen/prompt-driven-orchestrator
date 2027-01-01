@@ -13,6 +13,7 @@ pub mod docker_probe;
 pub mod image;
 pub mod ports;
 pub mod prepare;
+pub mod probes;
 pub mod profiles;
 pub mod upsert_profile;
 

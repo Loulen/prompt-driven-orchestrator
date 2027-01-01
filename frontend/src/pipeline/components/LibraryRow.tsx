@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useMemo, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { CircleAlert, Copy, FolderOpen, Pencil, Trash2, Workflow } from "lucide-react";
 import { ExtensionMenuGroups } from "../../shared/extensions/ExtensionActions";
 import type { PipelineEntity } from "../../shared/extensions/contract";
@@ -7,8 +7,8 @@ import RowMenu, { ROW_MENU_EXTENSION_ITEM, RowMenuItem } from "../../shared/ui/R
 import { reasonsOf } from "../../shared/ui/menuReasons";
 import { Tooltip } from "../../shared/ui/kit";
 import StatusMark from "../../shared/ui/leftList/StatusMark";
-import RenameField from "../../shared/ui/leftList/RenameField";
 import HoverBar, { RowAction } from "../../shared/ui/leftList/HoverBar";
+import RowNameInput from "../../shared/ui/leftList/RowNameInput";
 import { fmtEdited } from "../../shared/ui/leftList/format";
 import type { DraftSummary } from "../../shared/generated/DraftSummary";
 import { ParticipantStack } from "./ParticipantAvatar";
@@ -44,8 +44,6 @@ interface Props {
   onRenameValueChange?: (value: string) => void;
   onRenameCommit?: () => void;
   onRenameCancel?: () => void;
-  /** The row leaves the list while it holds the focus: a rename changes its id. */
-  onLeaveFocused?: () => void;
   /**
    * Fired on the trash affordance. The parent owns *how* the delete happens
    * (the confirm modal and its optional #227 cascade).
@@ -53,8 +51,8 @@ interface Props {
   onDelete: () => void;
   deleteTitle: string;
   testId?: string;
-  /** Its Pipeline's id, by which the list finds the row. */
-  rowId?: string;
+  /** Marks the row (`data-pipeline-row`), for the focus a rename gives back. */
+  pipelineId?: string;
   /**
    * Multi-select (#577). When `onToggleSelect` is provided the row's lead icon
    * doubles as the select control, and a `checked` row is tinted — the
@@ -108,11 +106,10 @@ export default function LibraryRow({
   onRenameValueChange,
   onRenameCommit,
   onRenameCancel,
-  onLeaveFocused,
   onDelete,
   deleteTitle,
   testId,
-  rowId,
+  pipelineId,
   checked = false,
   selecting,
   onToggleSelect,
@@ -125,18 +122,6 @@ export default function LibraryRow({
   version,
   refused = {},
 }: Props) {
-  const rowRef = useRef<HTMLDivElement>(null);
-  const leaveFocused = useRef(onLeaveFocused);
-  useLayoutEffect(() => {
-    leaveFocused.current = onLeaveFocused;
-  });
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    // Runs as the row unmounts, still in the document.
-    return () => {
-      if (row?.contains(document.activeElement)) leaveFocused.current?.();
-    };
-  }, []);
   const lead = <Workflow size={14} strokeWidth={1.5} className="lp-dim" aria-hidden />;
   const preview = useAppearancePreview();
   const marksOf = useElementMarks();
@@ -161,7 +146,6 @@ export default function LibraryRow({
   const validationMarks = marksOf(PIPELINE_ROW.validation);
   return (
     <div
-      ref={rowRef}
       role="button"
       tabIndex={preview ? -1 : 0}
       className="lp-row lp-row--flat"
@@ -171,14 +155,15 @@ export default function LibraryRow({
       data-checked={checked || undefined}
       data-invalid={invalid ? true : undefined}
       aria-current={selected || undefined}
+      data-pipeline-row={pipelineId}
       data-testid={testId}
-      data-pipeline-row={rowId}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onOpen();
+          // Not a held Enter, which has just ended a Rename.
+          if (!e.repeat) onOpen();
         } else if (e.key === "F2" && onRenameStart && !refused.rename) {
           e.preventDefault();
           onRenameStart();
@@ -201,7 +186,7 @@ export default function LibraryRow({
       </span>
       <span className="lp-l1">
         {renaming ? (
-          <RenameField
+          <RowNameInput
             autoFocus
             mono
             value={renameValue}

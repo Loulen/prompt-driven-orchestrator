@@ -333,6 +333,9 @@ pub struct Build {
     pub home: Option<PathBuf>,
     /// Read a Run's detail from disk ([`DiskLiveFacts`]), as the daemon does.
     pub on_disk: bool,
+    /// Launch the harnesses themselves, their binary looked for: only over a
+    /// `tmux` that runs nothing.
+    pub real_harnesses: bool,
     /// Over this database instead of a fresh one.
     pub db: Option<sqlx::SqlitePool>,
 }
@@ -373,7 +376,7 @@ pub async fn build_with(
             daemon_port: port,
             // Self-destructing no-op: a spawned node session runs `true` and
             // exits at once — never a real harness, never a lingering session.
-            tmux_cmd_override: Some("exec true".to_string()),
+            tmux_cmd_override: (!b.real_harnesses).then(|| "exec true".to_string()),
             docker_cmd_override: b.docker_cmd_override,
             sandbox_home_override: home.clone(),
             private_dirs: None,

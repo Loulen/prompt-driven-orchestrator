@@ -119,7 +119,7 @@ export function useNewRunSubmit(
     [settings, sandbox, mode, noRepo],
   );
 
-  // #551/#452/#586: the harness selector's derived state — the dynamic catalog
+  // #551/#452/#586: the harness cluster's derived state — the dynamic catalog
   // (floor ∪ descriptors, each installed/not) and the inherited default's NAME (a
   // label, never a seed). Memoized like `sandboxState` so its destructured fields
   // are stable. Pure over (settings, harness).

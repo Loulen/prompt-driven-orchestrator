@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const fetchArtifactMock = vi.fn();
@@ -41,6 +41,18 @@ function makeIters(n: number): IterationInfo[] {
     started_at: null,
     completed_at: null,
   }));
+}
+
+function ImageListModal({ names }: { names: string[] }) {
+  return (
+    <MarkdownArtifactModal
+      runId="run-1"
+      portName="diagrams"
+      portType="image_list"
+      source={{ kind: "static", files: names.map((name) => makeFile(`artifacts/node/iter-1/diagrams/${name}`)) }}
+      onClose={() => {}}
+    />
+  );
 }
 
 describe("MarkdownArtifactModal", () => {
@@ -364,25 +376,76 @@ describe("MarkdownArtifactModal", () => {
       expect(img.getAttribute("src")).toContain("capture.png");
     });
 
-    it("renders gallery for image_list port type", () => {
-      render(
-        <MarkdownArtifactModal
-          runId="run-1"
-          portName="diagrams"
-          portType="image_list"
-          source={{
-            kind: "static",
-            files: [
-              makeFile("artifacts/node/iter-1/diagrams/a.png"),
-              makeFile("artifacts/node/iter-1/diagrams/b.jpg"),
-            ],
-          }}
-          onClose={() => {}}
-        />,
-      );
-      expect(screen.getByTestId("image-gallery")).toBeInTheDocument();
-      expect(screen.getByTestId("gallery-image-0")).toBeInTheDocument();
-      expect(screen.getByTestId("gallery-image-1")).toBeInTheDocument();
+    describe("image_list port", () => {
+      const dir = "artifacts/node/iter-1/diagrams";
+
+      /** The one image of the body is the file the header names. */
+      function expectShown(name: string, counter: string) {
+        const viewer = screen.getByTestId("image-viewer");
+        const images = within(viewer).getAllByRole("img");
+        expect(images).toHaveLength(1);
+        expect(images[0].getAttribute("src")).toContain(name);
+        expect(viewer).toHaveTextContent(name);
+        const modal = screen.getByTestId("artifact-modal");
+        expect(modal).toHaveTextContent(`${dir}/${name}`);
+        expect(modal).toHaveTextContent(counter);
+      }
+
+      it("shows the one image the header names, and pages it", () => {
+        render(<ImageListModal names={["a.png", "b.jpg", "c.png"]} />);
+        expectShown("a.png", "file 1 of 3");
+        fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+        expectShown("b.jpg", "file 2 of 3");
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        expectShown("c.png", "file 3 of 3");
+        fireEvent.keyDown(window, { key: "ArrowLeft" });
+        expectShown("b.jpg", "file 2 of 3");
+      });
+
+      // A reused <img> keeps the previous picture on screen until the next one has
+      // loaded; a remounted button would drop the focus on each page.
+      it("draws a new image on each file, in the button that keeps the focus", () => {
+        render(<ImageListModal names={["a.png", "b.jpg"]} />);
+        const image = screen.getByTestId("image-viewer-img");
+        const opener = screen.getByRole("button", { name: "Open a.png" });
+        opener.focus();
+        fireEvent.keyDown(opener, { key: "ArrowRight" });
+        expect(screen.getByTestId("image-viewer-img")).not.toBe(image);
+        expect(screen.getByRole("button", { name: "Open b.jpg" })).toBe(opener);
+        expect(document.activeElement).toBe(opener);
+      });
+
+      it("moves to the first image of the next iteration after the last file", async () => {
+        fetchNodeIOMock.mockImplementation(async (_run, _node, iter) => ({
+          inputs: [],
+          outputs: [
+            {
+              port: "diagrams",
+              repeated: false,
+              files: ["a.png", "b.jpg"].map((name) => makeFile(`/iter-${iter}/${name}`)),
+            },
+          ],
+        }));
+        render(
+          <MarkdownArtifactModal
+            runId="run-1"
+            portName="diagrams"
+            portType="image_list"
+            source={{ kind: "iter-nav", nodeId: "node-1", portKind: "output", iterations: makeIters(2), initialIter: 1 }}
+            onClose={() => {}}
+          />,
+        );
+        await act(async () => {});
+        const shown = () => decodeURIComponent(screen.getByTestId("image-viewer-img").getAttribute("src") ?? "");
+
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        expect(shown()).toContain("/iter-1/b.jpg");
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        await act(async () => {});
+        expect(shown()).toContain("/iter-2/a.png");
+        expect(screen.getByText("iter 2 of 2")).toBeInTheDocument();
+        expect(screen.getByTestId("artifact-modal")).toHaveTextContent("file 1 of 2");
+      });
     });
 
     it("shows 'no image files' when no files exist", () => {
@@ -409,66 +472,37 @@ describe("MarkdownArtifactModal", () => {
         />,
       );
       expect(screen.queryByTestId("image-viewer")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("image-gallery")).not.toBeInTheDocument();
     });
   });
 
   describe("Visionneuse", () => {
-    it("opens the Visionneuse when a gallery image is clicked", () => {
-      render(
-        <MarkdownArtifactModal
-          runId="run-1"
-          portName="diagrams"
-          portType="image_list"
-          source={{
-            kind: "static",
-            files: [
-              makeFile("artifacts/node/iter-1/diagrams/a.png"),
-              makeFile("artifacts/node/iter-1/diagrams/b.jpg"),
-            ],
-          }}
-          onClose={() => {}}
-        />,
-      );
+    it("opens the Visionneuse on the image of the list shown, with the whole list", () => {
+      render(<ImageListModal names={["a.png", "b.jpg"]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Next file" }));
 
       expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
-      fireEvent.click(screen.getByTestId("gallery-image-1"));
+      fireEvent.click(screen.getByTestId("image-viewer-img"));
 
-      expect(screen.getByTestId("viewer")).toBeInTheDocument();
-      expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain(
-        "b.jpg",
-      );
-      // The image_list keeps its own series, opened at the clicked image.
+      expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain("b.jpg");
       expect(screen.getByTestId("viewer-counter").textContent).toBe("2 of 2");
       fireEvent.keyDown(window, { key: "ArrowLeft" });
       expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain("a.png");
     });
 
-    it("gives the focus back to the gallery image that opened the Visionneuse", () => {
-      render(
-        <MarkdownArtifactModal
-          runId="run-1"
-          portName="diagrams"
-          portType="image_list"
-          source={{
-            kind: "static",
-            files: [
-              makeFile("artifacts/node/iter-1/diagrams/a.png"),
-              makeFile("artifacts/node/iter-1/diagrams/b.jpg"),
-            ],
-          }}
-          onClose={() => {}}
-        />,
-      );
+    it("closes back on the file of the list it was opened from, with its focus", () => {
+      render(<ImageListModal names={["a.png", "b.jpg"]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Next file" }));
 
       const opener = screen.getByRole("button", { name: "Open b.jpg" });
       opener.focus();
       fireEvent.click(opener);
-      expect(screen.getByTestId("viewer-counter").textContent).toBe("2 of 2");
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
       fireEvent.keyDown(window, { key: "Escape" });
 
       expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
       expect(document.activeElement).toBe(opener);
+      expect(opener).toHaveAccessibleName("Open b.jpg");
+      expect(screen.getByTestId("artifact-modal")).toHaveTextContent("file 2 of 2");
     });
 
     it("gives the focus back to the single image that opened the Visionneuse", () => {
@@ -584,7 +618,6 @@ describe("MarkdownArtifactModal", () => {
       );
       // It is not rendered as markdown or an image.
       expect(screen.queryByTestId("image-viewer")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("image-gallery")).not.toBeInTheDocument();
     });
 
     it("shows a placeholder (no iframe) when the html file does not exist", async () => {

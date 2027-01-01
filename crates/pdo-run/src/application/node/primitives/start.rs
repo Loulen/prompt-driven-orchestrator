@@ -61,6 +61,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         base_sha: spawn_base_sha,
         provisioning: node_provisioning,
         provisioning_plan: node_provisioning_plan,
+        created,
         skipped_skills,
     } = match prepare_working_dir(params, node, has_sub_worktree) {
         Ok(prepared) => prepared,
@@ -298,6 +299,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // sound because no session can exist before its reservation.
     let spawn = StartNodeSpawn {
         session_name: session_name.clone(),
+        created,
         command: NodeCommand {
             key: AttemptKey::new(params.run_id, params.node_id, params.iter, params.attempt),
             session: session_name,
@@ -340,6 +342,9 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
                 Some(params.run_state),
                 params.node_id,
             ),
+            // Stopped before it opened, a start asked by hand is its user's to
+            // ask again: no creation to finish.
+            unopened: None,
         },
     };
 

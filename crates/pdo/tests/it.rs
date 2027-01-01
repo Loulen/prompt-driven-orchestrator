@@ -121,6 +121,13 @@ mod cli_wait_exit_codes;
 #[path = "cost_prices.rs"]
 mod cost_prices;
 
+#[path = "cut_creation.rs"]
+mod cut_creation;
+#[path = "cut_creation_on_runner.rs"]
+mod cut_creation_on_runner;
+#[path = "cut_creation_process.rs"]
+mod cut_creation_process;
+
 #[path = "declared_wait.rs"]
 mod declared_wait;
 
@@ -280,6 +287,10 @@ mod provided_runner_lost_launch;
 // never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+#[path = "provided_runner_set_aside_conversation.rs"]
+mod provided_runner_set_aside_conversation;
+#[path = "provided_runner_set_aside_no_harness.rs"]
+mod provided_runner_set_aside_no_harness;
 // The background work of an agent on a provided Runner: read at its turn end,
 // it holds the wait and the Mise de côté back (CORE-532).
 #[path = "provided_runner_background_work.rs"]

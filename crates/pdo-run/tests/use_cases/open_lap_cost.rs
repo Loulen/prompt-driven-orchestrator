@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use pdo_kernel::Actor;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
 
@@ -177,4 +179,84 @@ async fn a_lap_the_cap_held_does_not_start_on_resume() {
 
     assert!(parked_on_the_budget(&w));
     assert_eq!(starts(&w), ["a1", "c1", "d1"]);
+}
+
+/// The Run of `edges`, its cap of $3 reached: `d` asked for a lap it refuses, the
+/// others of `first` ended lap 1 before.
+async fn refused_lap(edges: &[Edge], nodes: &str, members: &str, first: &[&str]) -> World {
+    let loops = format!(
+        "  - {{ id: l, kind: bounded, members: [{members}], max_iter: 5, max_cost_usd: 3 }}\n"
+    );
+    let w = launch(&yaml_of(edges, nodes, &loops)).await;
+    *w.disk.price.lock().unwrap() = Some(1.0);
+    for node in first {
+        end(&w, false, node, 1, "NONE").await;
+    }
+    end(&w, false, "d", 1, "FAIL").await;
+    assert!(parked_on_the_budget(&w));
+    w
+}
+
+/// The Retry of `node` lifts the wait of the Run.
+async fn retried(w: &World, node: &str) {
+    let retry = RetryNode {
+        run_id: "r1".into(),
+        node_id: node.into(),
+        iter: None,
+    };
+    let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_eq!(state(w, "r1").status, RunStatus::Running);
+}
+
+/// `c`, retried, asks for nothing: the Run waits for the same answer again, with
+/// nobody at work.
+#[tokio::test]
+async fn a_member_retried_beside_a_lap_the_cap_refuses_leaves_the_run_on_the_budget() {
+    for sweep_first in [false, true] {
+        let w = refused_lap(&TWO_WAYS_BACK, "a, c, d", "a, c, d", &["a", "c"]).await;
+        retried(&w, "c").await;
+        end(&w, sweep_first, "c", 1, "NONE").await;
+        assert_eq!(state(&w, "r1").status, RunStatus::AwaitingUser);
+        assert!(parked_on_the_budget(&w));
+        assert_eq!(starts(&w).last().unwrap(), "c1", "no lap past the cap");
+    }
+}
+
+/// `s` runs beside the loop: its way to `End` does not answer for the loop.
+#[tokio::test]
+async fn a_node_retried_beside_a_loop_the_cap_stops_leaves_the_run_on_the_budget() {
+    let edges = [&TWO_WAYS_BACK[..], &[("start", "s", ""), ("s", "end", "")]].concat();
+    for sweep_first in [false, true] {
+        let w = refused_lap(&edges, "a, c, d, s", "a, c, d", &["s", "a", "c"]).await;
+        retried(&w, "s").await;
+        end(&w, sweep_first, "s", 2, "x").await;
+        assert_eq!(state(&w, "r1").status, RunStatus::AwaitingUser);
+        assert!(parked_on_the_budget(&w));
+    }
+}
+
+/// `c`, retried at work, was the last one the join `j` waited for: `j` runs, and
+/// leads to `End`.
+#[tokio::test]
+async fn a_join_released_beside_a_lap_the_cap_refuses_runs_before_the_run_waits() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "b", ""),
+        ("a", "c", ""),
+        ("a", "d", ""),
+        ("b", "j", ""),
+        ("c", "j", "PASS"),
+        ("d", "a", "FAIL"),
+        ("j", "end", "PASS"),
+    ];
+    for sweep_first in [false, true] {
+        let w = refused_lap(&edges, "a, b, c, d, j", "a, b, c, d, j", &["a", "b"]).await;
+        retried(&w, "c").await;
+        assert_eq!(end(&w, sweep_first, "c", 1, "NONE").await, ["j1"]);
+        assert_eq!(state(&w, "r1").status, RunStatus::Running);
+        end(&w, sweep_first, "j", 1, "PASS").await;
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+    }
 }

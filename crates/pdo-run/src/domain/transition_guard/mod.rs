@@ -1060,6 +1060,34 @@ mod tests {
         );
     }
 
+    /// CORE-763: a « Reopen » given up says why, over the death it follows.
+    #[test]
+    fn a_launch_given_up_replaces_the_cause_of_an_interrupted_iteration() {
+        let interrupted = |reason: &str, source: &str| {
+            let mut event = ev(EventKind::NodeInterrupted, Some("worker"), Some(1));
+            event.payload = Some(serde_json::json!({ "reason": reason, "source": source }));
+            event
+        };
+        let started = ev(EventKind::NodeStarted, Some("worker"), Some(1));
+        for before in [vec![], vec![started]] {
+            let mut log = vec![ev(EventKind::RunStarted, None, None)];
+            log.extend(before);
+            log.push(interrupted("session_died: gone", "sweep"));
+            let state = state_from(&log);
+            let verdict = |event| validate_transition(Some(&state), &event);
+            let missing = "harness_binary_missing: x";
+            assert_eq!(verdict(interrupted(missing, "spawn")), Verdict::Allow);
+            assert_noop(verdict(interrupted("session_died: gone", "spawn")));
+            assert_noop(verdict(interrupted(missing, "sweep")));
+        }
+        let mut log = vec![ev(EventKind::RunStarted, None, None)];
+        log.push(ev(EventKind::NodeStarted, Some("worker"), Some(1)));
+        log.push(ev(EventKind::NodeCompleted, Some("worker"), Some(1)));
+        let done = state_from(&log);
+        let given_up = interrupted("harness_unknown: x", "spawn");
+        assert_noop(validate_transition(Some(&done), &given_up));
+    }
+
     #[test]
     fn interrupt_on_completed_iteration_is_noop() {
         let state = state_from(&[

@@ -15,6 +15,119 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.149.2
+
+- A Run no longer stays "Awaiting you" for good when two nodes of a loop finish at the same moment
+  and only one of them asks for another lap: the loop goes on, a node after it is no longer
+  skipped, and the Run completes. A Run with no path left to End still waits, with the same reason.
+- When the cost cap of a loop refuses its next lap and another node is retried, the Run goes back to
+  "budget reached" once that node is done: it no longer completes over the refused lap.
+
+## 2.149.1
+
+- A Run created just before PDO stopped starts by itself when PDO is back, whoever created it: by
+  hand, by a Trigger or by an extension, and even when its first node was recorded as started but
+  its session had not opened yet. It used to show Running with nobody at work, then to wait
+  for the user after two minutes. Its extensions are told of it and its Runner is asked for before
+  its first node starts; a Run paused in between has its creation finished when it is resumed. For
+  extension authors: `on_create` and `on_create_with_data` may come twice for the same Run, and the
+  reference now says so.
+- A node that could not be launched says why, down to the first cause. On a Runner provided by an
+  extension, the reason used to stop at `seed batch 1/1 of run ...`. A node started by hand (the
+  Start button, `pdo node start`) now says it too, at once: it used to answer "started", then to
+  show "session_died" with a wrong cause. The node's panel then reads "Launch failed", or "Launch
+  unanswered" when its Runner did not answer, instead of "Session died".
+- A node started by hand on a Runner slow to answer no longer holds back the nodes of every other
+  Run until its launch ends.
+- A node started by hand just as its Run is paused is refused with the reason, and no session opens.
+  The answer used to be "started" while its agent was stopped at once.
+- A node started again just after its Run ended keeps its agent. The clean-up of ended Runs could
+  stop it a few seconds later, mostly on a Runner provided by an extension while a process of
+  another ended Run was slow to stop; the node then read "Session died".
+
+## 2.149.0
+
+- **Breaking**: a pipeline with a collection of several nodes is now refused at launch, and the
+  message names the collection and its nodes: a collection holds one node. Before, only its first
+  node ran, and the Run ended up waiting for a person. Such a pipeline is refused even when its
+  list would be empty. The editor still opens it, and a Run already in progress goes on.
+
+## 2.148.7
+
+- A sandboxed Run whose image cannot start the `pdo` of the machine (typically a `pdo` built from source on a Linux newer than the image) now fails while its sandbox is prepared, instead of leaving its node running for ever. The Info tab names the missing glibc version, or the system or architecture mismatch, and says what to do: install a published version of `pdo`, or choose a compatible image in the staging profile, then launch a new Run.
+- The "Run shell" window is exposed to screen readers as a named dialog. While it is open, the `[` and `]` keys no longer collapse the panels behind it. Opening it puts the keyboard in the shell, Tab no longer reaches the page behind it, and closing it gives the focus back to the button that opened it. With the keyboard in the shell, Escape goes to the shell: close the window with its Close button or a click outside.
+- The "More actions" menu of a Run, pipeline or Trigger row gives the keyboard focus back to its button when it closes, and a window or a confirmation opened from the row gives it back to the button that opened it. Before, the next Tab started again from the top of the page.
+- The command palette (Ctrl+K), opened from the "More actions" button of a Run, pipeline or Trigger row, gives the keyboard focus back to that button when it closes.
+- Ending a rename of a Run or a pipeline with Enter or Escape leaves the keyboard focus on its row, so the keys of the row and of the list (F2, the arrows, Delete) go on answering. A rename started right after another one is no longer closed when the first one ends.
+- The confirmation of an action on several Runs, pipelines or Triggers takes the keyboard focus when it opens, on Cancel, keeps Tab inside, and gives the focus back to what opened it, or to the list when that is gone. Escape closes it without clearing the selection any more.
+
+## 2.148.6
+
+- An image list opened from a Run shows one image at a time, the one the header names: "Next file",
+  "Previous file" and the arrow keys now change the image, where only the file number moved.
+
+## 2.148.5
+
+- "Edit project" scrolls to the reason when it refuses a Save, a variable or a local folder: with
+  many repositories or on a small screen, the message could stay out of view.
+- Saving a project that was deleted elsewhere says "no such project" instead of blaming a proxy: the
+  project routes answer an unknown project with `{"error": "no such project"}`, no longer plain text.
+
+## 2.148.4
+
+- A manager that answers or resolves a review comment as soon as it starts is no longer refused with "unknown review comment": its reply, resolve or reopen waits until the comment is recorded, five seconds at most. An id nobody is sending is still refused at once.
+
+## 2.148.3
+
+- A click on a node of a Run at work always opens the panel of that node. The cards were hidden for an instant each time the Run changed, and a click could fall on the background.
+
+## 2.148.2
+
+- In Settings, Projects, the error of a repository that cannot be added (a refused clone, a folder already taken, a folder that is not a repository) shows whole, on several lines if needed, instead of being cut with its end in a tooltip.
+- That error goes away as soon as another way to add a repository is chosen.
+- In a narrow window, a repository of a Project keeps its name and its actions on screen: its role and source branch go under its path. The folder of a new empty repository stays on one line, cut in its middle.
+
+## 2.148.1
+
+- The form of a Trigger shows the harness set with `--harness` in the row "Agent", as a Custom
+  combination with the model its Runs start with, instead of "Inherit". Picking "Inherit" or
+  another agent there replaces it; saving without touching the row keeps it.
+
+## 2.148.0
+
+- **Reopen takes the conversation up again.** On an interrupted agent node, "Reopen" resumes the
+  agent where it was, at the same iteration: it keeps the partial files and the nodes after it, and
+  asks for no confirmation. It used to start a new agent. When the node stopped because its outputs
+  were refused, its work conflicted or its delivery failed, the agent is told why, in its own
+  session if it is still there. When no conversation can be resumed, a new agent starts on the
+  partial files and a message says why. When the harness is missing or unknown, nothing starts and
+  the node says so, instead of "Session died", also when a Run set aside resumes on a Runner without
+  it: once the harness is there, "Reopen" resumes the agent, which asks its question again if it was
+  waiting for an answer. Every gesture named "Retry" still starts afresh, and so does "Reopen" on a
+  script node. `pdo node recover` does the same as the button. A role that grants "retry" but not
+  "recover" on a node sees "Reopen" greyed out.
+- **A Run set aside keeps the whole conversation of its agents.** What was said in the last seconds
+  before could be missing once the Run resumed, and lost for good on the same Runner. The Runner now
+  sends all of it before the sessions stop; when it cannot, the set aside is refused and the
+  sessions go on. A `pi` conversation is no longer damaged when its Run resumes on a Runner whose
+  path is longer or shorter.
+- **A Retry goes to its end when its page is closed or reloaded.** Its node could be left pending,
+  with nothing started and no cause shown.
+- **An answer that could not be delivered stays announced** on the node until its agent is back,
+  also after a "Reopen" that was refused.
+- **A refused `pdo complete` says the node is interrupted, not failed**, and that a person can
+  reopen it: the agent no longer reports a dead end.
+
+## 2.147.5
+
+- In a menu, a click or a tap on an entry that opens a submenu keeps that submenu open instead of closing it. The menus of the extensions follow the same rule.
+
+## 2.147.4
+
+- While a window is open, the messages at the bottom right sit above its footer, so they no longer
+  cover its buttons nor take their clicks (`Run` in an expanded New Run, for instance). Their
+  duration does not change. The messages of the extensions follow the same rule.
+
 ## 2.147.3
 
 - The box of a loop surrounds its own nodes on a pipeline saved without node positions, in "Edit

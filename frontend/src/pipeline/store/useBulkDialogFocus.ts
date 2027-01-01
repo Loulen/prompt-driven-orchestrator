@@ -73,11 +73,13 @@ function giveFocusBack(opener: HTMLElement | null, pane: Element | null) {
  * the control marked `data-autofocus` (the one that destroys nothing), else on
  * the box; a phase that takes the focused button away puts it there again. Tab
  * stays inside, no key but Escape reaches the page behind, and the focus goes
- * back to the opener or to its list. Mounting is opening.
+ * back to the opener or to its list. An Escape pressed with the focus left in
+ * the list is the dialog's too (`close`): there it would clear the selection.
+ * Mounting is opening.
  *
  * Returns the `onKeyDown` of the dialog's backdrop.
  */
-export function useBulkDialogFocus(boxRef: RefObject<HTMLElement | null>, phase: string) {
+export function useBulkDialogFocus(boxRef: RefObject<HTMLElement | null>, phase: string, close: () => void) {
   const focusSafe = useRef(() => {
     const box = boxRef.current;
     (box?.querySelector<HTMLElement>("[data-autofocus]") ?? box)?.focus({ preventScroll: true });
@@ -85,10 +87,15 @@ export function useBulkDialogFocus(boxRef: RefObject<HTMLElement | null>, phase:
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
+    const box = boxRef.current;
     // Drawn out of the list it is about (over the whole app): the left panel's.
-    const pane = boxRef.current?.closest(".lp-pane") ?? document.querySelector("aside .lp-pane");
+    const pane = box?.closest(".lp-pane") ?? document.querySelector("aside .lp-pane");
     focusSafe.current();
-    return () => giveFocusBack(opener, pane);
+    return () => {
+      // In a modal opened over the dialog (the command palette): it stays there.
+      const at = document.activeElement;
+      if (box?.contains(at) || !at?.closest(ABOVE)) giveFocusBack(opener, pane);
+    };
   }, [boxRef]);
 
   useEffect(() => {
@@ -109,6 +116,12 @@ export function useBulkDialogFocus(boxRef: RefObject<HTMLElement | null>, phase:
         if (keepTabInside(e, box)) e.stopImmediatePropagation();
         return;
       }
+      if (e.key === "Escape" && !inside && e.target !== document.body) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+        return;
+      }
       // Inside, a key held since the opening does not press Cancel or Close.
       if (inside ? !(e.repeat && ACTING.has(e.key)) : !keptFromPage(e)) return;
       e.preventDefault();
@@ -117,7 +130,7 @@ export function useBulkDialogFocus(boxRef: RefObject<HTMLElement | null>, phase:
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [boxRef]);
+  }, [boxRef, close]);
 
   return (e: ReactKeyboardEvent) => {
     if (keptFromPage(e)) e.stopPropagation();

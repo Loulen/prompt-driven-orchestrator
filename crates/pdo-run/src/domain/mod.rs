@@ -15,6 +15,7 @@
 //!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
 //! - [`run_stall`]: whether a Run is `running` with nothing left to move, and
 //!   [`stall_cause`]: what it waits for then.
+//! - [`cut_creation`]: a creation the stop of the daemon cut before its first node.
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084),
@@ -28,6 +29,9 @@
 //!   whether a Run left the Runner one of its nodes ran on.
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
 //! - [`secret_request`]: what an agent is told of the secret it requested.
+//! - [`recovery`]: how a dead node is taken up again, and what its agent is
+//!   told; [`refused_work`]: why PDO refused the work it completed;
+//!   [`last_session`]: the session it had, whatever launch was given up since.
 //! - [`merge_state`]: where the État de fusion of a Run is read;
 //!   [`retained_work`]: whether archiving a Run loses nothing.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
@@ -50,6 +54,7 @@ pub mod child_awaiting;
 pub mod children_wait_retry;
 pub mod completion_refusal;
 pub mod condition;
+pub mod cut_creation;
 pub mod declared_session;
 pub mod declared_wait;
 pub mod delivery_names;
@@ -62,6 +67,7 @@ pub mod harness_dialog;
 pub mod input_absence;
 pub mod input_resolution;
 pub mod lap_reset;
+pub mod last_session;
 pub mod live_session;
 pub mod loop_region;
 pub mod loop_relap;
@@ -75,6 +81,7 @@ pub mod projection;
 pub mod provenance;
 pub mod reap_policy;
 pub mod recovery;
+pub mod refused_work;
 pub mod restart_verdict;
 pub mod retained_work;
 pub mod retry_target;

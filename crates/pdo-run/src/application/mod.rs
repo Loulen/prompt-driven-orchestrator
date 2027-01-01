@@ -34,7 +34,8 @@
 //!   ([`run_secrets`]).
 //! - The Projet of each Run, in memory ([`run_projects`], API 0.36), and its
 //!   worktree ([`run_worktrees`], API 0.38).
-//! - The daemon's own transitions: [`boot_recovery`], the [`stale`] sweep,
+//! - The daemon's own transitions: [`boot_recovery`], the creations a stop cut
+//!   ([`cut_creation`]), the [`stale`] sweep,
 //!   the watch of the harness dialogs ([`harness_dialog`], CORE-400),
 //!   the sandbox preparation ([`sandbox_prep`]; the container a gesture
 //!   brings up again is [`rearm_sandbox`]), an edit of a run-scoped
@@ -51,6 +52,7 @@ pub mod children_wait;
 pub mod commands;
 pub mod complete_node;
 pub mod create_run;
+pub mod cut_creation;
 pub mod disk_health;
 pub mod durable_store;
 pub mod edit_repos;
@@ -88,6 +90,7 @@ pub mod retry_node;
 pub mod retry_preview;
 mod retry_relap;
 mod retry_reset;
+mod retry_respawn;
 mod retry_stops;
 pub mod run_id;
 mod run_locks;
@@ -115,3 +118,4 @@ pub mod stop_node;
 pub mod supervision;
 pub mod transcript_search;
 pub mod tree_cost;
+mod unopened_start;

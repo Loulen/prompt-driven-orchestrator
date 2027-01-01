@@ -87,8 +87,9 @@ pub enum NodeAction {
         #[arg(long)]
         json: bool,
     },
-    /// Recover an interrupted node: resumed in place when its harness can,
-    /// else restarted with its artifacts.
+    /// Recover an interrupted node, as Reopen does: its conversation resumed
+    /// when its harness can, else restarted with its artifacts. An agent still
+    /// there whose outputs were refused is told why in its session.
     Recover {
         run_id: String,
         node_id: String,

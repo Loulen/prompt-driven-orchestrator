@@ -144,6 +144,7 @@ pub struct Runs {
     /// One start of a Run's Pipeline Manager at a time.
     pub(crate) manager_starts: crate::application::run_reset::RunLocks,
     pub(crate) rearming: crate::application::rearm_sandbox::Rearming,
+    pub(crate) starts: crate::application::cut_creation::StartsUnderWay,
     /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
     pub(crate) queue_walk: tokio::sync::Mutex<()>,
     /// Epoch-millis of the **start** of the most recent stale-detection sweep, or
@@ -272,6 +273,7 @@ impl Runs {
             secret_locks: Default::default(),
             manager_starts: Default::default(),
             rearming: Default::default(),
+            starts: Default::default(),
             queue_walk: tokio::sync::Mutex::new(()),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),
             blocked_on_limit: Arc::new(AtomicI64::new(0)),

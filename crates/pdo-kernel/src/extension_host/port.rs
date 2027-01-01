@@ -14,7 +14,7 @@ use super::{
     BugReportNotReceived, GitCredentials, Identification, NodeContribution, OfferedDestination,
     ProvidedSkills, TriggerSuspension,
 };
-use crate::attributes::{AttributeStore, NoAttributes};
+use crate::attributes::{AttributeStore, BoxFuture, NoAttributes};
 use crate::{Actor, Operation};
 
 /// The core's view of its extensions.
@@ -68,6 +68,13 @@ pub trait ExtensionHost: Send + Sync {
         _data: &ExtensionData,
     ) -> Attributes {
         self.on_create(actor, entity)
+    }
+
+    /// Wait until the extensions the daemon starts again at its boot are back,
+    /// or failed to be: until then an installed one answers every hook with
+    /// its default. Over at once by default.
+    fn started(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
     }
 
     /// The ids of the installed extensions, in registration order. None by

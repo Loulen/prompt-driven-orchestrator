@@ -4,8 +4,8 @@ import { followDeepLink } from "../../shared/extensions/deepLink";
 import type { EntityContext } from "../../shared/extensions/contract";
 import { usePaletteActions, useSearch, useSearchSources } from "../../shared/extensions/palette";
 import { useExtensions } from "../../shared/extensions/store";
-import { giveFocusBack } from "./giveFocusBack";
 import PaletteConfirmDialog from "./PaletteConfirmDialog";
+import { giveFocusBack } from "../../shared/ui/kit/focusGivenBack";
 import { FOCUSABLE } from "../../shared/ui/kit/layer";
 import { toCss } from "../../shared/ui/zoom";
 import { useTheme } from "../../hooks/useTheme";
@@ -212,7 +212,13 @@ function PaletteBox() {
   useEffect(() => {
     const before = document.activeElement;
     field.current?.focus();
-    return () => giveFocusBack(before);
+    return () => {
+      if (before instanceof HTMLElement && before !== document.body) giveFocusBack(before);
+      // Nothing of it can take the focus any more: the command field does.
+      if (!document.activeElement || document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('[data-testid="command-field"]')?.focus();
+      }
+    };
   }, []);
 
   const activeKey = active?.key ?? null;

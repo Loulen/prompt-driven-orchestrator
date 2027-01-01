@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { expectReadsWhole } from "./assertions";
 import { E2E_HOME } from "./helpers";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-96: Settings › Projects in a real browser over a
@@ -15,7 +16,8 @@ const PROJECT_NAME = `${PREFIX}widgets-${process.pid}`;
 const ROOT = path.join(E2E_HOME, `${PREFIX}${process.pid}-${Date.now()}`);
 const LOCAL = path.join(ROOT, "local-repo");
 const FRESH = path.join(ROOT, "fresh-repo");
-const OCCUPIED = path.join(ROOT, "occupied");
+// Long enough to need several lines in a narrow window (CORE-729).
+const OCCUPIED = path.join(ROOT, "occupied-by-the-notes-of-the-quarterly-billing-review-of-the-payments-team");
 
 function git(dir: string, args: string[]): string {
   return execFileSync("git", args, { cwd: dir }).toString().trim();
@@ -104,6 +106,10 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   await page.getByTestId("fs-browse-entry").filter({ hasText: "occupied" }).click();
   await page.getByTestId("fs-browse-select").click();
   await expect(page.getByTestId("project-detail-error")).toHaveText(`${OCCUPIED} is not a git repository`);
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 800, height: wide.height });
+  await expectReadsWhole(page.getByTestId("project-detail-error"));
+  await page.setViewportSize(wide);
   await expect(repoRow(page, OCCUPIED)).toHaveCount(0);
 
   // A folder that holds something and is not a repository is refused, by name.
@@ -112,6 +118,9 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   await page.getByTestId("project-new-repo-path").fill(OCCUPIED);
   await page.getByTestId("project-new-repo-create").click();
   await expect(page.getByTestId("project-new-repo-error")).toContainText("exists and is not a git repository");
+  await page.setViewportSize({ width: 800, height: wide.height });
+  await expectReadsWhole(page.getByTestId("project-new-repo-error"));
+  await page.setViewportSize(wide);
 
   // A new empty repository: created with its first commit, then added.
   await page.getByTestId("project-new-repo-path").fill(FRESH);
@@ -121,11 +130,40 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   expect(git(FRESH, ["branch", "--show-current"])).toBe("main");
   await expect(repoRow(page, FRESH).getByTestId("project-repo-remote")).toHaveText("no remote");
 
+  // In a narrow window, each repository keeps its name and its actions on screen:
+  // the role and the branch go under the path (CORE-729).
+  await page.setViewportSize({ width: 800, height: wide.height });
+  for (const repo of [LOCAL, FRESH]) {
+    const row = repoRow(page, repo);
+    await row.hover();
+    await expectReadsWhole(row.getByTestId("project-repo-path-tail"));
+    const edge = (await row.boundingBox())!;
+    for (const part of ["project-repo-path", "project-repo-role", "project-repo-branch", "project-repo-remove"]) {
+      const box = (await row.getByTestId(part).boundingBox())!;
+      expect(box.width, part).toBeGreaterThan(0);
+      expect(box.x + box.width, part).toBeLessThanOrEqual(edge.x + edge.width);
+    }
+    expect(edge.x + edge.width).toBeLessThanOrEqual(800);
+  }
+  await page.setViewportSize(wide);
+
   // The primary: the new repository; the former one becomes included, read-write.
   await repoRow(page, FRESH).getByTestId("project-repo-role").getByRole("button").click();
   await page.getByRole("option", { name: /^Primary/ }).click();
   await expect(repoRow(page, FRESH).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
   await expect(repoRow(page, LOCAL).getByTestId("project-repo-role")).toHaveAttribute("data-role", "included_read_write");
+
+  // Narrow, at the default UI scale (120 %; the suite runs at 100 %), the longest
+  // role still reads whole: read-write and read-only are told apart (CORE-729).
+  const zoom = (scale: string) =>
+    page.evaluate((s) => document.documentElement.style.setProperty("--app-zoom", s), scale);
+  await zoom("1.2");
+  for (const width of [800, 700]) {
+    await page.setViewportSize({ width, height: wide.height });
+    await expectReadsWhole(repoRow(page, LOCAL).getByTestId("project-repo-role"));
+  }
+  await zoom("1");
+  await page.setViewportSize(wide);
 
   // Live in the other browser.
   await other.getByTestId("projects-list-item").filter({ hasText: PROJECT_NAME }).click();

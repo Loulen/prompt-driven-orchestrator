@@ -1,14 +1,18 @@
 //! How an aborted spawn is recorded: before `NodeStarted` (the orphan reaped,
-//! the node interrupted) or after it (the node failed, the Run interrupted).
+//! the node interrupted) or after it, its launch failed ([`launch_failed`]: the
+//! node interrupted, or the benign loser of a duplicate told apart).
 
 use std::path::PathBuf;
 
-use pdo_runner::application::RunnerUnreachable;
-use tracing::error;
+use pdo_runner::application::{LaunchError, RunnerUnreachable};
+use pdo_runner::domain::contract::NodeCommand;
+use tracing::{error, warn};
 
+use super::warnings::HARNESS_BINARY_MISSING_CODE;
 use super::*;
-use crate::application::events::append_event_with;
+use crate::application::events::{append_event_with, load_events};
 use crate::domain::event;
+use crate::domain::last_session::kept_answer_lost;
 use crate::domain::runner_loss::RUNNER_UNREACHABLE;
 
 /// The code of a spawn that failed on `error`: [`RUNNER_UNREACHABLE`] when the
@@ -77,26 +81,7 @@ pub(super) async fn interrupt_spawn_before_start_with_code(
         deps.runner
             .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
     }
-    let interrupted = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::NodeInterrupted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        // #601: prefix the machine slug so the node reason is `<code>: <prose>`
-        // and [`finalize`](crate::event_log) derives `awaiting_reason_code`
-        // (`spawn_aborted`, `harness_binary_missing`). `source: "spawn"` is retained
-        // for existing readers.
-        payload: Some(serde_json::json!({
-            "reason": format!("{code}: {reason}"),
-            "reason_code": code,
-            "source": "spawn",
-        })),
-    };
-    if let Err(e) = append_event_with(deps.runs, &interrupted).await {
-        error!("Run {run_id}: failed to append NodeInterrupted after spawn abort: {e}");
-    }
+    give_up(deps.runs, run_id, node_id, iter, code, reason).await;
 }
 
 /// Interrupt a run when a node spawn aborts *after* `NodeStarted` is appended
@@ -113,7 +98,7 @@ pub(super) async fn interrupt_spawn_before_start_with_code(
 /// failed on, or [`HARNESS_BINARY_MISSING_CODE`] when the Runner the node
 /// launched on has no binary for its harness.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn interrupt_spawn_after_start(
+async fn interrupt_spawn_after_start(
     deps: SpawnDeps<'_>,
     repo_root: &std::path::Path,
     run_id: &str,
@@ -125,23 +110,7 @@ pub(super) async fn interrupt_spawn_after_start(
 ) {
     error!("Run {run_id}: node {node_id} spawn failed after NodeStarted — {code}: {reason}");
 
-    let interrupted = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::NodeInterrupted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        // #601: machine slug prefix, as in `interrupt_spawn_before_start`.
-        payload: Some(serde_json::json!({
-            "reason": format!("{code}: {reason}"),
-            "reason_code": code,
-            "source": "spawn",
-        })),
-    };
-    if let Err(e) = append_event_with(deps.runs, &interrupted).await {
-        error!("Run {run_id}: failed to append NodeInterrupted after spawn failure: {e}");
-    }
+    give_up(deps.runs, run_id, node_id, iter, code, reason).await;
 
     // Reap ONLY what this spawn created (gated; ADR-0037 §6 — a reuse loses
     // nothing). Not on a Runner that did not answer: the session may run there,
@@ -153,5 +122,96 @@ pub(super) async fn interrupt_spawn_after_start(
     if let Some((sub_worktree_dir, sub_branch)) = orphan {
         deps.runner
             .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
+    }
+}
+
+/// What the launch of `command` that answered `error` came to, whoever asked
+/// for it. Its `NodeStarted` is on the log: a failure is recorded, `orphan`,
+/// the sub-worktree made for it, reaped.
+pub(crate) async fn launch_failed(
+    deps: SpawnDeps<'_>,
+    command: &NodeCommand,
+    orphan: Option<&(PathBuf, String)>,
+    error: LaunchError,
+) -> SpawnOutcome {
+    let key = &command.key;
+    let (run_id, node_id, iter) = (key.run_id.as_str(), key.node_id.as_str(), key.iter);
+    let (code, reason) = match error {
+        // #785 / ADR-0050 §2: `duplicate session` while the session of this very
+        // `(run, node, iter)` is alive means a WINNER already runs this iteration —
+        // this spawn is the benign loser, never a failure. The Runner tells it
+        // apart (its launch guard, or tmux's duplicate session on a live one).
+        // No `NodeInterrupted`, no `RunInterrupted`: parking the run
+        // `spawn_aborted` over a healthy winner is exactly what the ADR forbids.
+        // The redundant `NodeStarted` this loser appended is harmless to the
+        // projection: `upsert_iteration` keeps ONE iteration row per `(node,
+        // iter)`. Nothing is reaped either — the sub-worktree, if any, is the
+        // winner's.
+        LaunchError::AlreadyLaunched { reason } => {
+            let reason = format!("node {node_id} iter {iter}: {reason}");
+            warn!("Run {run_id}: {reason}");
+            return SpawnOutcome::Refused { reason };
+        }
+        // The Runner has no binary for the harness: the fix is the
+        // Runner's, said under its own code, as a sandbox image without it.
+        LaunchError::HarnessMissing { reason } => (
+            HARNESS_BINARY_MISSING_CODE,
+            format!("node {node_id}: {reason}"),
+        ),
+        // #508: swallowed, it would leave the node projected `Running` with NO
+        // session — the liveness sweep then rewrites it ~30s later with a false
+        // `session_died` cause, and its caller answers a lying `200`. Fail loud
+        // right here instead (ADR-0037 §1/§3).
+        LaunchError::Failed(e) => (
+            code_of(&e),
+            format!(
+                "failed to spawn tmux session {} for node {node_id}: {e:#}",
+                command.session
+            ),
+        ),
+    };
+    let root = &command.repo;
+    interrupt_spawn_after_start(deps, root, run_id, node_id, iter, orphan, code, &reason).await;
+    SpawnOutcome::Failed { reason }
+}
+
+/// What a node says when the answer kept for it reached nobody.
+const ANSWER_LOST: &str = "once resumed, answer it again: the answer kept for it was not delivered";
+
+/// Record that the launch, or the resume, of `(node_id, iter)` is given up for
+/// `reason`: the node is `Interrupted` by it, even when an earlier cause had
+/// interrupted it already (CORE-763); an answer kept for it while its Run was
+/// set aside is told lost each time. #601: the reason is `<code>: <prose>`, so
+/// [`finalize`](crate::event_log) derives `awaiting_reason_code`.
+pub(crate) async fn give_up(
+    runs: &Runs,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+    code: &str,
+    reason: &str,
+) {
+    let interrupted = |reason: &str| event::Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event::EventKind::NodeInterrupted,
+        node_id: Some(node_id.to_string()),
+        iter: Some(iter),
+        payload: Some(serde_json::json!({
+            "reason": format!("{code}: {reason}"),
+            "reason_code": code,
+            "source": event::SOURCE_SPAWN,
+        })),
+    };
+    let mut events = load_events(runs, run_id).await.unwrap_or_default();
+    // Read with it: it says whether the start before it ran a session.
+    events.push(interrupted(reason));
+    let interrupted = match kept_answer_lost(&events, node_id, iter) {
+        true => interrupted(&format!("{reason}; {ANSWER_LOST}")),
+        false => interrupted(reason),
+    };
+    if let Err(e) = append_event_with(runs, &interrupted).await {
+        error!("Run {run_id}: failed to append NodeInterrupted of {node_id} ({code}): {e}");
     }
 }

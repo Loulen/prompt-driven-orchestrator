@@ -218,6 +218,7 @@ pub(super) fn spawn_session(
         command.turn_end(),
         &session_env,
         attempt,
+        command.unopened.as_deref(),
     )
 }
 

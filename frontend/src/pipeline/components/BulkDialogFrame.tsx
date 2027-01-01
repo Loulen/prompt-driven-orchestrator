@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 import FramedDialog from "../../shared/ui/FramedDialog";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
@@ -25,9 +25,13 @@ interface Props {
  */
 export default function BulkDialogFrame({ title, phase, size, alert, lockedReason, onClose, actions, children }: Props) {
   const locked = lockedReason !== undefined;
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       if (e.key !== "Escape" || locked) return;
+      // Pressed in a modal opened over it (the command palette): that one's.
+      const over = e.target instanceof Element ? e.target.closest('[aria-modal="true"], dialog[open]') : null;
+      if (over && !over.contains(boxRef.current)) return;
       // Consumed: a surface behind closes on its own Escape.
       e.preventDefault();
       onClose();
@@ -36,8 +40,10 @@ export default function BulkDialogFrame({ title, phase, size, alert, lockedReaso
     return () => document.removeEventListener("keydown", handleKey);
   }, [locked, onClose]);
   const backdrop = useBackdropDismiss(onClose, !locked);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const onKeyDown = useBulkDialogFocus(boxRef, phase);
+  const close = useCallback(() => {
+    if (!locked) onClose();
+  }, [locked, onClose]);
+  const onKeyDown = useBulkDialogFocus(boxRef, phase, close);
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim"

@@ -615,6 +615,7 @@ async function openPage() {
 }
 
 async function openEditorAndSave(text: string, testId = "mock-add-new-2") {
+  await textIsIn();
   fireEvent.click(within(screen.getAllByTestId("review-file")[0]).getByTestId(testId));
   const editor = await screen.findByTestId("review-comment-editor");
   fireEvent.change(within(editor).getByTestId("review-editor-text"), { target: { value: text } });

@@ -51,6 +51,7 @@ import { appZoom, cssViewport } from "../zoom";
 import { shortcutKbd } from "../../lib/shortcuts";
 import type { TargetSurface } from "../../lib/foreground";
 import { useFrameSurface } from "./frameSurface";
+import { useWindowUnderToasts } from "../toastClearance";
 import {
   DEFAULT_MODAL_FRAME,
   DEFAULT_MODAL_ZOOM,
@@ -196,6 +197,7 @@ export function useModalFrame<E extends HTMLElement>(ref: React.RefObject<E | nu
   );
   const toggleMaximised = React.useCallback(() => commit((s) => ({ ...s, maximised: !s.maximised })), [commit]);
   useFrameSurface(ref, enabled, toggleMaximised, preferred);
+  useWindowUnderToasts(ref);
 
   // Ctrl+= / − / 0 with the focus in the modal; Ctrl+wheel with the pointer over it.
   React.useEffect(() => {

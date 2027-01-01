@@ -44,6 +44,15 @@ pub(super) fn accepted_text(node: &str, body: &serde_json::Value) -> Option<Stri
 /// The slug of a delivery the daemon gave up on, after recording it.
 pub(super) const DELIVERY_FAILED: &str = "delivery_failed";
 
+/// The slugs of the refusals that interrupt the node (ADR-0049): the daemon
+/// recorded it, and « Reopen » goes on from there (CORE-763).
+const INTERRUPTS_THE_NODE: [&str; 4] = [
+    DELIVERY_FAILED,
+    "frontmatter_retry_exhausted",
+    "merge_conflict",
+    "script_validation_failed",
+];
+
 /// The slug of a completion the transition guard refuses: the Run is not live,
 /// or the iteration cannot be completed. The refusal itself records nothing.
 const COMPLETION_REJECTED: &str = "completion_rejected";
@@ -69,8 +78,8 @@ pub(super) fn complete_refusal_text(
     if slug == "children_pending" && recoverable.is_some() {
         return children_pending_refusal_text(recoverable == Some(true), body);
     }
-    if slug == DELIVERY_FAILED {
-        return delivery_failed_refusal_text(body);
+    if INTERRUPTS_THE_NODE.contains(&slug) && recoverable != Some(true) {
+        return interrupted_refusal_text(slug, body);
     }
     if slug == NODE_WAITING {
         return node_waiting_refusal_text(body);
@@ -124,17 +133,19 @@ pub(super) fn complete_refusal_text(
     out
 }
 
-/// The `delivery_failed` arm of [`complete_refusal_text`]: the node is
-/// INTERRUPTED (never FAILED) and the Run awaits the user; the cause (the git
-/// message of a refused push, say) is printed whole.
-fn delivery_failed_refusal_text(body: &serde_json::Value) -> String {
+/// The arm of [`complete_refusal_text`] for [`INTERRUPTS_THE_NODE`]: the node is
+/// INTERRUPTED (never FAILED) and the Run awaits the user, who can reopen it;
+/// the cause (the git message of a refused push, say) is printed whole.
+fn interrupted_refusal_text(slug: &str, body: &serde_json::Value) -> String {
     format!(
         "pdo complete REFUSED and the node is now INTERRUPTED — {}.\n\
          {}\
-         The run is awaiting the user, who decides what happens to this work.\n\
-         Do NOT run `pdo fail` — the interruption is already recorded. Stop here and report it.",
-        refusal_headline(DELIVERY_FAILED, body),
-        refusal_detail_lines(DELIVERY_FAILED, body),
+         The run is awaiting the user, who can take this node up again with \"Reopen\" on its \
+         panel.\n\
+         Do NOT run `pdo fail` — the interruption is already recorded. Say what was refused and \
+         that the node can be reopened, then stop here.",
+        refusal_headline(slug, body),
+        refusal_detail_lines(slug, body),
     )
 }
 
@@ -546,13 +557,28 @@ mod tests {
         );
         assert!(text.contains("it is still your turn"), "{text}");
         assert!(text.contains("  - out"), "{text}");
-        let body = serde_json::json!({ "error": "frontmatter_retry_exhausted" });
-        let text = complete_refusal_text(
-            "frontmatter_retry_exhausted",
-            Some(false),
-            reqwest::StatusCode::CONFLICT,
-            &body,
-        );
-        assert!(text.contains("the node is now FAILED"), "{text}");
+    }
+
+    /// CORE-763: the node is interrupted, not failed, and « Reopen » is what
+    /// takes it up again. The agent repeats it to its person.
+    #[test]
+    fn a_refusal_that_interrupts_the_node_says_it_can_be_reopened() {
+        for slug in INTERRUPTS_THE_NODE {
+            let violation = serde_json::json!({
+                "port": "out", "field": "verdict", "reason": "not in allowed values",
+            });
+            let body = serde_json::json!({ "error": slug, "violations": [violation] });
+            let text =
+                complete_refusal_text(slug, Some(false), reqwest::StatusCode::CONFLICT, &body);
+            assert!(text.contains("the node is now INTERRUPTED"), "{text}");
+            assert!(text.contains("\"Reopen\""), "{text}");
+            assert!(
+                text.contains("out.verdict: not in allowed values"),
+                "{text}"
+            );
+            assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
+            assert!(!text.contains("FAILED"), "{text}");
+            assert!(!text.contains("resume_run"), "{text}");
+        }
     }
 }

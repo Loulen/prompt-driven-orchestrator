@@ -9,8 +9,8 @@ use pdo_kernel::Actor;
 use crate::application::ports::BoxFuture;
 use crate::domain::hosted::HostedRecord;
 
-/// The records left by a daemon before the Runs de session, and their state
-/// folders: under the daemon's `~/.pdo/`.
+/// The ended sessions a daemon before the Runs de session left, and their
+/// state folders: under the daemon's `~/.pdo/`.
 pub trait HostedStore: Send + Sync {
     /// Every record, in the order the sessions were opened.
     fn load(&self) -> Vec<HostedRecord>;
@@ -23,6 +23,9 @@ pub trait HostedStore: Send + Sync {
 
     /// The state folder of the session `id`: its Artefacts live. Not created.
     fn state_dir(&self, id: &str) -> PathBuf;
+
+    /// Remove the state folders that hold no record, and answer their names.
+    fn remove_orphans(&self) -> Vec<String>;
 }
 
 /// The Runs de session (implemented by the `run` side): each gesture writes
@@ -94,8 +97,4 @@ pub trait HostedRuns: Send + Sync {
 
     /// Whether the daemon knows the harness `name`.
     fn knows_harness<'a>(&'a self, name: &'a str) -> BoxFuture<'a, bool>;
-
-    /// A session recorded before the Runs de session gave its place back:
-    /// what waits for one may start.
-    fn place_freed(&self);
 }

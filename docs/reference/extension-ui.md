@@ -1646,11 +1646,20 @@ import {
 </aside>
 ```
 
+**A session may change its id once.** One that an earlier version opened takes a new `id` when it is
+relaunched (its relaunch opens a Run, see
+[Relaunching](extension-api.md#sessions-hébergées-019)): the bricks, `useHostedSession`,
+`SessionTerminal`, `TerminalZoom` and `useTerminalZoom` follow it from the id they were given, whoever
+relaunched it, while the page is open; a relaunch made while the page had lost the daemon is followed
+once it is back. What you do yourself with an id (a route, a comparison with an
+event) takes `useHostedSession(id).session.id`, or the session read again by its key. Record the
+**key** of a session, never its `id`: the daemon answers `404` for the former one.
+
 | Export | What it does |
 | --- | --- |
 | `useHostedSession(session)` | `{ session, live, events, loading, error, terminate, relaunch, configure }`: the session (`HostedSession` plus `driving`, the Actor of its terminal's Pilote, or of the one Poste that shows it, `null` while none does), its Artefacts live, its journal, live. `error.status` is `403` when the Actor may not read it, `404` when there is no such Session hébergée or it was forgotten. Each gesture resolves to the session as it now stands and rejects with the refusal (its message as the daemon gave it) |
 | `SessionHeader({ session, name?, context?, actions? })` | Its kind's icon, `name` (its key by default), its state (`Running`, `Waiting for you`, `Terminated`…) and its harness (the instance's default when its configuration names none); in mono its kind, how long it has been in that state and `context` (where the host shows it). `actions` at the right of the first line. Its folder, Projet, starter and driver are `SessionInfo`'s |
-| `SessionActions({ session, children? })` | The host's buttons (`children`: « Full screen », a way back to what the session belongs to), then Terminate while it lives, Relaunch once it ended. A refusal shows under the buttons and in an error toast, until the next gesture or another `session` |
+| `SessionActions({ session, children? })` | The host's buttons (`children`: « Full screen », a way back to what the session belongs to), then Terminate while it lives, Relaunch once it ended (not a shell: none is opened any more). A refusal shows under the buttons and in an error toast, until the next gesture or another `session` |
 | `SessionWaiting({ session })` | « Waiting for you » and what its agent asked (`pdo wait-user --message`), while it waits; its tooltip says to type an answer then press Enter (an Enter alone does not answer). Since 1.13, « Waiting for a place » and why, with the way to one when the provider of Runners gives a link, while nothing runs it yet. Nothing otherwise |
 | `SessionTabs({ session, details? })` | Details (`details`, what the host composes there), Events (their count), then the tabs of the [`session/detail`](#sessiondetail) location |
 | `LiveArtifacts({ session })` | Its Artefacts live, live, the newest change in the head: a Markdown file rendered and open, an image or a text file on its name, each with its size and a download |
@@ -1666,6 +1675,7 @@ its sentence, `404` when its refusal is concealed):
 | Route | Opération | Answers |
 | --- | --- | --- |
 | `GET /sessions/<id>/hosted` | `read` | the session and `driving` |
+| `GET /sessions/hosted?extension=<id>&key=<key>` | `read` | the same, for the session that has this key now; a refusal answers `404`, as for a key no session has |
 | `POST /sessions/<id>/terminate` | `terminate` | the session; an ended one as it is |
 | `POST /sessions/<id>/relaunch` | `relaunch` | the session; `409` while it lives |
 | `PUT /sessions/<id>/config` | `configure` | the session; the body is the whole configuration (`{"harness", "model", "effort", "prompt"}`) |

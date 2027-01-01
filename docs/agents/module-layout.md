@@ -103,8 +103,9 @@ and unit tests beside the code.
   wait, the reaper, the support agent, the Sessions hébergées (ADR-0092: `application/hosted/`,
   reached by the extensions' Host through `adapters/extension_hosted.rs`; a Run executes each, behind
   the port `HostedRuns` the composition root implements, `crates/pdo/src/ports/session/hosted.rs`,
-  and its record is read from that Run's log; the records of an older version stay under
-  `~/.pdo/hosted/`, `adapters/hosted_store.rs`). What it reads of the Runs (the declared wait's facts, a
+  and its record is read from that Run's log; the records an older version left
+  under `~/.pdo/hosted/` are ended sessions, `adapters/hosted_store.rs`, which
+  `application/{hosted,support}/former.rs` stop at the boot). What it reads of the Runs (the declared wait's facts, a
   pane's iteration, the run shell's worktree, the sweep's owners, the status bar's gauges) are
   ports the composition root implements (`crates/pdo/src/ports/session/`).
 - `runner` (`crates/pdo-runner`, CORE-387): the **runner contract** between the decision side of a

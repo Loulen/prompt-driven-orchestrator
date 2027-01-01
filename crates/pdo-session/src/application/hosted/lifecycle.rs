@@ -1,10 +1,9 @@
-//! How a Session hébergée ends (on « terminate », or when its process exits)
-//! and how a daemon takes back those a previous one held.
+//! How a Session hébergée ends: on « terminate », or when its process exits.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use pdo_extension_api::{EndReason, HostedRefusal, HostedSession, HostedState};
+use pdo_extension_api::{HostedRefusal, HostedSession, HostedState};
 use pdo_kernel::Actor;
 use tracing::{info, warn};
 
@@ -38,110 +37,33 @@ impl Hosted {
         actor: &Actor,
         record: HostedRecord,
     ) -> Result<HostedSession, HostedRefusal> {
-        if !record.is_live() {
+        let Some(run) = record.run.as_ref().filter(|_| record.is_live()) else {
             return Ok(record.session);
-        }
-        if let Some(run) = &record.run {
-            self.runs.terminate(&run.run_id, actor).await?;
-            info!("Terminated hosted session {}", record.id());
-            return self.standing(record.id());
-        }
-        // Ended in between (its process exited): it keeps its reason.
-        let (ended, changed) = self
-            .registry
-            .update(record.id(), |r| {
-                r.end_by(
-                    EndReason::Terminated,
-                    Some(actor),
-                    &pdo_kernel::clock::now_iso(),
-                )
-            })
-            .unwrap_or((record, false));
-        if changed {
-            self.tmux.kill(ended.id());
-            info!("Terminated hosted session {}", ended.id());
-            self.runs.place_freed();
-        }
-        Ok(ended.session)
+        };
+        self.runs.terminate(&run.run_id, actor).await?;
+        info!("Terminated hosted session {}", record.id());
+        self.standing(record.id())
     }
 
-    /// At boot, before the router serves: a live record whose session is
-    /// still in tmux is taken back with who started it (`running`, or still
-    /// `awaiting_user`); one whose session is gone ended while no daemon
-    /// watched (`exited`). The live sessions of an extension this daemon does
-    /// not have are terminated (`terminated`), their record kept: nothing runs
-    /// without the extension that governs it. The Runs de session answer for
-    /// themselves ([`HostedRuns`](super::HostedRuns)). Blocking: it asks tmux.
-    pub fn restore(&self) {
-        let installed = self.host.installed();
-        for record in self.registry.all() {
-            if !record.is_live() || record.run.is_some() {
-                continue;
-            }
-            let now = pdo_kernel::clock::now_iso();
-            if !installed.contains(&record.session.extension) {
-                warn!(
-                    "hosted session {} of the absent extension `{}` is terminated",
-                    record.id(),
-                    record.session.extension
-                );
-                self.registry
-                    .update(record.id(), |r| r.end(EndReason::Terminated, &now));
-                self.tmux.kill(record.id());
-                continue;
-            }
-            if self.tmux.session_exists(record.id()) {
-                self.registry.update(record.id(), |r| r.run(&now));
-                self.ledger.adopt(
-                    record.target().session_ref(),
-                    record.session.started_by.clone(),
-                );
-            } else {
-                warn!(
-                    "hosted session {} was gone when the daemon started",
-                    record.id()
-                );
-                self.registry
-                    .update(record.id(), |r| r.end(EndReason::Exited, &now));
-            }
-        }
-    }
-
-    /// Publish the Artefacts live that changed, then end (`exited`) every
-    /// running session whose tmux session is gone: its process exited. A
-    /// session still `starting` is being launched or waits, and one set aside
-    /// holds no process: both are left alone.
-    /// The Runs of the sessions it saw gone: theirs to end. Blocking: it asks
-    /// tmux and reads the disk.
+    /// Publish the Artefacts live that changed, then answer the Runs of the
+    /// running sessions whose tmux session is gone: their process exited, and
+    /// they are theirs to end. A session still `starting` is being launched or
+    /// waits, and one set aside holds no process: both are left alone.
+    /// Blocking: it asks tmux and reads the disk.
     pub fn reconcile(&self) -> Vec<String> {
         self.scan_live();
-        let (mut freed, mut gone) = (false, Vec::new());
-        for record in self.registry.all() {
-            let running = matches!(
+        let holds_a_process = |record: &HostedRecord| {
+            matches!(
                 record.session.state,
                 HostedState::Running | HostedState::AwaitingUser
-            );
-            if !running || record.is_set_aside() || self.tmux.session_exists(record.id()) {
-                continue;
-            }
-            if let Some(run) = &record.run {
-                gone.push(run.run_id.clone());
-                continue;
-            }
-            let now = pdo_kernel::clock::now_iso();
-            // Terminated in between: its reason stands.
-            let exited = self
-                .registry
-                .update(record.id(), |r| r.end(EndReason::Exited, &now));
-            if let Some((_, true)) = exited {
-                info!("Hosted session {} exited", record.id());
-                freed = true;
-            }
-        }
-        if freed {
-            self.runs.place_freed();
-        }
-        gone
+            ) && !record.is_set_aside()
+        };
+        self.registry
+            .all()
+            .into_iter()
+            .filter(|record| holds_a_process(record) && !self.tmux.session_exists(record.id()))
+            .filter_map(|record| Some(record.run?.run_id))
+            .collect()
     }
 
     /// [`Self::reconcile`] every `every`, off the async runtime's threads,

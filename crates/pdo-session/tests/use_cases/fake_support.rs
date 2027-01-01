@@ -158,6 +158,7 @@ pub(crate) struct Around {
     pub(crate) runs: Arc<FakeRuns>,
     pub(crate) waits: Arc<Waits>,
     pub(crate) registry: Arc<HostedRegistry>,
+    pub(crate) ledger: Arc<SessionLedger>,
     /// Whether its harness declares its input box: only then it is read.
     pub(crate) inputs: Arc<Inputs>,
     pub(crate) questions: Arc<Questions>,
@@ -170,7 +171,7 @@ impl Around {
         let runs = FakeRuns::over(tmux.clone());
         let ledger = Arc::new(SessionLedger::new(tmux.clone(), host.clone()));
         let store = Arc::new(HostedRecords::default());
-        let registry = Arc::new(HostedRegistry::load(store, host.clone(), ledger));
+        let registry = Arc::new(HostedRegistry::load(store, host.clone()));
         let _ = runs.registry.set(registry.clone());
         Self {
             tmux,
@@ -178,6 +179,7 @@ impl Around {
             runs,
             waits: Arc::default(),
             registry,
+            ledger,
             inputs: Inputs::none(),
             questions: Questions::read("claude", None),
             root: tempfile::tempdir().unwrap(),
@@ -217,6 +219,7 @@ impl Around {
             },
             agents,
             self.host.clone(),
+            self.ledger.clone(),
             self.root.path().join("support"),
         )
         .with_patience(Patience {

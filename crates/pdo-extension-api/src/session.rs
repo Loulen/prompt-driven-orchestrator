@@ -48,7 +48,9 @@ pub struct SessionRef {
     /// The session's name.
     pub id: String,
     pub kind: SessionKind,
-    /// The Run it belongs to; `None` for a session outside any Run.
+    /// The Run it belongs to; `None` for a Session hébergée, whose Run is in
+    /// [`HostedSession::run_id`](crate::HostedSession::run_id), and for an
+    /// Agent de support.
     pub run_id: Option<String>,
     /// The Node it runs, for a [`SessionKind::Node`].
     pub node_id: Option<String>,
@@ -65,7 +67,8 @@ pub struct SessionRef {
 }
 
 impl SessionRef {
-    /// The session `id`, of a `kind`, outside any Run.
+    /// The session `id`, of a `kind`, its Run not said yet
+    /// ([`in_run`](Self::in_run)).
     pub fn new(id: impl Into<String>, kind: SessionKind) -> Self {
         Self {
             id: id.into(),
@@ -123,9 +126,8 @@ pub struct SessionLaunch {
     /// sees it; `None` for any other session.
     pub node: Option<NodeLaunch>,
     /// The absolute path of the folder the session runs in, for a session
-    /// outside any Run: the Agent de support and a Session hébergée (the
-    /// folder it is opened or relaunched in). `None`
-    /// for a Node (read [`NodeLaunch::repository`]) and the Pipeline Manager.
+    /// no Pipeline holds: the Agent de support and a Session hébergée (the
+    /// folder it is opened or relaunched in). `None` for a Node (read [`NodeLaunch::repository`]) and the Pipeline Manager.
     /// API 0.34; absent before.
     pub working_dir: Option<String>,
 }

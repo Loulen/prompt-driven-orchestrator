@@ -6,10 +6,11 @@
 //! wait-user`, or its harness's question tool) and publish Artefacts live. The
 //! detail of a session reads and drives it by its id, from any Poste.
 //!
-//! The sessions a daemon before the Runs de session recorded stay readable, are
-//! watched to their end, and are relaunched as a Run.
+//! The sessions a daemon before the Runs de session held are stopped at the
+//! first start: what is left of each is its ended record, relaunched as a Run.
 
 mod by_id;
+mod former;
 mod gestures;
 mod lifecycle;
 mod live;
@@ -80,7 +81,7 @@ impl Hosted {
     ) -> Self {
         let HostedPorts { store, runs } = ports;
         Self {
-            registry: Arc::new(HostedRegistry::load(store, host.clone(), ledger.clone())),
+            registry: Arc::new(HostedRegistry::load(store, host.clone())),
             declare: DeclareWait::new(waits.clone(), tmux.clone(), typed.clone(), host.clone()),
             answer: LiftOnAnswer::new(waits.clone(), typed.clone(), host.clone()),
             tmux,

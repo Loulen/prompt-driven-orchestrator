@@ -26,6 +26,7 @@ const { subscribers, api, toasts } = vi.hoisted(() => ({
   subscribers: [] as ((msg: WsMessage) => void)[],
   api: {
     fetchHostedSession: vi.fn(),
+    fetchHostedSessionByKey: vi.fn(),
     fetchHostedSessionEvents: vi.fn(),
     fetchHostedLiveArtifacts: vi.fn(),
     fetchHostedLiveArtifactText: vi.fn(),
@@ -37,10 +38,12 @@ const { subscribers, api, toasts } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../run/store/useDaemonSocket", () => {
+  // As the stream's: a listener subscribed twice is one, gone at the first leave.
   const subscribe = (listener: (msg: WsMessage) => void) => {
-    subscribers.push(listener);
+    if (!subscribers.includes(listener)) subscribers.push(listener);
     return () => {
-      subscribers.splice(subscribers.indexOf(listener), 1);
+      const at = subscribers.indexOf(listener);
+      if (at >= 0) subscribers.splice(at, 1);
     };
   };
   return { subscribe, useDaemonSocket: () => ({ status: "connected", subscribe }) };
@@ -118,6 +121,7 @@ beforeEach(() => {
   toasts.length = 0;
   Object.values(api).forEach((fn) => fn.mockReset());
   api.fetchHostedSession.mockResolvedValue(hosted());
+  api.fetchHostedSessionByKey.mockRejectedValue(new ApiError("no hosted session", { status: 404 }));
   vi.mocked(fetchAgentProfiles).mockResolvedValue({ profiles: [] } as never);
   vi.mocked(fetchAgentDefault).mockResolvedValue({ profile_id: null } as never);
   api.fetchHostedSessionEvents.mockResolvedValue([]);
@@ -309,6 +313,150 @@ describe("the gestures", () => {
     expect(screen.queryByTestId("hosted-session-error")).toBeNull();
     rerender(<SessionActions session={ID} />);
     expect(screen.queryByTestId("hosted-session-error")).toBeNull();
+  });
+});
+
+describe("a session an earlier version opened", () => {
+  // It has no Run until it is relaunched: its Run has its key and another id.
+  // Each test has its own: a page follows one for its whole life.
+  const former = (name: string, over: Partial<HostedSessionView> = {}) =>
+    hosted({ id: `pdo-hosted-${name}`, key: name, state: "ended", end_reason: "terminated", driving: null, ...over });
+  const asRun = (name: string, over: Partial<HostedSessionView> = {}) =>
+    hosted({ id: `pdo-${name}-__session__-iter-1`, key: name, run_id: name, state: "running", driving: null, ...over });
+
+  /** The daemon holds `held`, by id and by key: any other is a `404`. */
+  function holds(...held: HostedSessionView[]) {
+    const read = (name: string, found?: HostedSessionView) => {
+      if (!found) throw new ApiError(`no hosted session \`${name}\``, { status: 404 });
+      return found;
+    };
+    api.fetchHostedSession.mockImplementation(async (id: string) => read(id, held.find((s) => s.id === id)));
+    api.fetchHostedSessionByKey.mockImplementation(async (extension: string, key: string) =>
+      read(key, held.find((s) => s.extension === extension && s.key === key)),
+    );
+  }
+
+  /** A page that keeps the id it read first. */
+  function page(id: string) {
+    return render(
+      <>
+        <SessionHeader session={id} />
+        <SessionActions session={id} />
+        <SessionTabs session={id} details={<LiveArtifacts session={id} />} />
+      </>,
+    );
+  }
+
+  const state = () => screen.getByTestId("hosted-session-header").dataset.state;
+
+  it("is followed to its Run once relaunched, by the page that kept its id", async () => {
+    const [old, run] = [former("f1"), asRun("f1")];
+    holds(old);
+    api.relaunchHostedSession.mockImplementation(async () => {
+      holds(run);
+      return run;
+    });
+    page(old.id);
+    fireEvent.click(await screen.findByTestId("hosted-session-relaunch"));
+    expect(await screen.findByTestId("hosted-session-terminate")).toBeEnabled();
+    expect(state()).toBe("running");
+
+    // Its gestures, its journal and its Artefacts live are its Run's.
+    emit({ type: "hosted_live_artifacts_changed", id: run.id, extension: "test", artifacts: [artifact("plan.md")] });
+    expect(screen.getByTestId("hosted-live-download")).toHaveAttribute("href", `/sessions/${run.id}/live/plan.md?download`);
+    expect(api.fetchHostedSessionEvents).toHaveBeenLastCalledWith(run.id);
+    api.terminateHostedSession.mockResolvedValue(asRun("f1", { state: "ended", end_reason: "terminated" }));
+    fireEvent.click(screen.getByTestId("hosted-session-terminate"));
+    await waitFor(() => expect(state()).toBe("ended"));
+    expect(api.terminateHostedSession).toHaveBeenCalledWith(run.id);
+  });
+
+  it("is followed when another Poste relaunches it, even by an answer that comes late", async () => {
+    const [old, run] = [former("f2"), asRun("f2")];
+    holds(old);
+    page(old.id);
+    await screen.findByTestId("hosted-session-relaunch");
+    let late: (view: HostedSessionView) => void = () => {};
+    api.fetchHostedSession.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    emit({ type: "resync" });
+    holds(run);
+    // The same key of another extension is another session.
+    emit({ type: "hosted_session_changed", session: { ...asRun("other"), key: "f2", extension: "other" } });
+    expect(state()).toBe("ended");
+    emit({ type: "hosted_session_changed", session: run });
+    await waitFor(() => expect(state()).toBe("running"));
+    await act(async () => late(old));
+    expect(state()).toBe("running");
+  });
+
+  it("is shown again when its Run does not start", async () => {
+    const [old, run] = [former("f3"), asRun("f3", { state: "starting" })];
+    holds(old);
+    let refuse: (e: Error) => void = () => {};
+    api.relaunchHostedSession.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    page(old.id);
+    fireEvent.click(await screen.findByTestId("hosted-session-relaunch"));
+    holds(run);
+    emit({ type: "hosted_session_changed", session: run });
+    await waitFor(() => expect(state()).toBe("starting"));
+    emit({ type: "hosted_session_forgotten", session: run });
+    holds(old);
+    emit({ type: "hosted_session_changed", session: old });
+    await act(async () => refuse(new ApiError("failed to open the session: no harness", { status: 500 })));
+    await waitFor(() => expect(state()).toBe("ended"));
+    expect(screen.getByTestId("hosted-session-error")).toHaveTextContent("no harness");
+    expect(screen.getByTestId("hosted-session-relaunch")).toBeEnabled();
+  });
+
+  it("is followed after a cut that hid its relaunch, and back when its Run is gone", async () => {
+    const [old, run] = [former("f5"), asRun("f5")];
+    holds(old);
+    page(old.id);
+    await screen.findByTestId("hosted-session-relaunch");
+    holds(run);
+    emit({ type: "resync" });
+    await waitFor(() => expect(state()).toBe("running"));
+    expect(screen.getByTestId("hosted-session-terminate")).toBeEnabled();
+    // Its Run did not start after all, during another cut.
+    holds(old);
+    emit({ type: "resync" });
+    await waitFor(() => expect(state()).toBe("ended"));
+    expect(await screen.findByTestId("hosted-session-relaunch")).toBeEnabled();
+  });
+
+  it("is not taken back by an answer older than what was heard", async () => {
+    const [old, run] = [former("f6"), asRun("f6")];
+    holds(old);
+    page(old.id);
+    await screen.findByTestId("hosted-session-relaunch");
+    let late: (view: HostedSessionView) => void = () => {};
+    api.fetchHostedSessionByKey.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    emit({ type: "resync" });
+    holds(run);
+    emit({ type: "hosted_session_changed", session: run });
+    await waitFor(() => expect(state()).toBe("running"));
+    await act(async () => late(old));
+    expect(state()).toBe("running");
+  });
+
+  it("is followed when it was relaunched while no brick showed it", async () => {
+    const [old, run] = [former("f7"), asRun("f7")];
+    holds(old);
+    const first = page(old.id);
+    await screen.findByTestId("hosted-session-relaunch");
+    first.unmount();
+    holds(run);
+    page(old.id);
+    await waitFor(() => expect(state()).toBe("running"));
+  });
+
+  it("offers no relaunch for a shell, which none opens any more", async () => {
+    const shell = former("f4", { kind: "shell" });
+    holds(shell);
+    page(shell.id);
+    await waitFor(() => expect(state()).toBe("ended"));
+    expect(screen.queryByTestId("hosted-session-relaunch")).toBeNull();
+    expect(screen.queryByTestId("hosted-session-terminate")).toBeNull();
   });
 });
 

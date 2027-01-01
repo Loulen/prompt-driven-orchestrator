@@ -111,18 +111,6 @@ impl HostedRuns for HostedSide {
             }
         })
     }
-
-    /// A freed slot wakes the nodes waiting for one, as stopping a node does.
-    fn place_freed(&self) {
-        let Ok(runs) = self.runs.get() else {
-            return;
-        };
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                pdo_run::application::scheduler::node_completion::retry_waiting_nodes(&runs).await
-            });
-        }
-    }
 }
 
 /// The gestures of a person on their Agent de support, as its Run takes them.

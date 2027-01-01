@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use crate::fake_runs::FakeRuns;
 use crate::fakes::{FakeTmux, Host, HostedRecords, Waits, Window};
 
-const HOSTED: &str = "pdo-hosted-1a2b3c4d5e6f";
+const HOSTED: &str = "pdo-20260912-100000-a11ce01-__session__-iter-1";
 const EXT: &str = "fake";
 
 fn pilot() -> Verb {

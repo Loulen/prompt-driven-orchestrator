@@ -7,24 +7,27 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WsMessage } from "../../run/model/liveStream";
 
-const { subscribers, terminalProps, mounts, fetchZoom, putZoom, fetchHosted } = vi.hoisted(() => ({
+const { subscribers, terminalProps, mounts, fetchZoom, putZoom, fetchHosted, fetchByKey } = vi.hoisted(() => ({
   subscribers: [] as ((msg: WsMessage) => void)[],
   terminalProps: [] as Record<string, unknown>[],
   mounts: { count: 0 },
   fetchZoom: vi.fn(),
   putZoom: vi.fn(),
   fetchHosted: vi.fn(),
+  fetchByKey: vi.fn(),
 }));
 
-const subscribe = (listener: (msg: WsMessage) => void) => {
-  subscribers.push(listener);
-  return () => {
-    subscribers.splice(subscribers.indexOf(listener), 1);
+vi.mock("../../run/store/useDaemonSocket", () => {
+  // As the stream's: a listener subscribed twice is one, gone at the first leave.
+  const subscribe = (listener: (msg: WsMessage) => void) => {
+    if (!subscribers.includes(listener)) subscribers.push(listener);
+    return () => {
+      const at = subscribers.indexOf(listener);
+      if (at >= 0) subscribers.splice(at, 1);
+    };
   };
-};
-vi.mock("../../run/store/useDaemonSocket", () => ({
-  useDaemonSocket: () => ({ status: "connected", subscribe }),
-}));
+  return { subscribe, useDaemonSocket: () => ({ status: "connected", subscribe }) };
+});
 
 vi.mock("../api/sessions", () => ({
   fetchTerminalZoom: (session: string) => fetchZoom(session),
@@ -33,6 +36,7 @@ vi.mock("../api/sessions", () => ({
 
 vi.mock("../api/hostedSessions", () => ({
   fetchHostedSession: (session: string) => fetchHosted(session),
+  fetchHostedSessionByKey: (extension: string, key: string) => fetchByKey(extension, key),
 }));
 
 // The core's terminal, as the extensions get it: what it is handed.
@@ -62,7 +66,7 @@ import { ApiError } from "../../shared/http/client";
 const HOSTED = "pdo-hosted-1a2b3c";
 
 function emit(msg: WsMessage) {
-  act(() => subscribers.forEach((listener) => listener(msg)));
+  act(() => [...subscribers].forEach((listener) => listener(msg)));
 }
 
 /** What the core's terminal is told it waits for before it connects. */
@@ -82,6 +86,8 @@ beforeEach(() => {
   putZoom.mockReset();
   fetchHosted.mockReset();
   fetchHosted.mockImplementation(async (id: string) => ({ id, state: "running" }));
+  fetchByKey.mockReset();
+  fetchByKey.mockRejectedValue(new ApiError("no hosted session", { status: 404 }));
   fetchZoom.mockImplementation(async (session: string) =>
     session.startsWith("pdo-hosted-") ? { zoom: 125, hosted: true } : { zoom: 100, hosted: false },
   );
@@ -119,6 +125,54 @@ describe("the exported session terminal", () => {
     // Another session's change is not this one's.
     emit({ type: "hosted_session_changed", session: { id: "pdo-hosted-other", terminal_zoom: 50 } });
     expect(fontScale()).toBe(1.5);
+  });
+
+  describe("of a session of an earlier version, relaunched as a Run", () => {
+    // Each test has its own: a page follows one for its whole life.
+    function relaunched(name: string) {
+      const old = { id: `pdo-hosted-${name}`, extension: "test", key: name, state: "ended" } as const;
+      const run = { ...old, id: `pdo-${name}-__session__-iter-1`, run_id: name, state: "running", terminal_zoom: 150 } as const;
+      fetchHosted.mockImplementation(async (id: string) => (id === old.id ? old : run));
+      fetchZoom.mockImplementation(async (id: string) => ({ zoom: id === old.id ? 125 : 150, hosted: true }));
+      return { old, run };
+    }
+    const shows = (id: string) =>
+      waitFor(() => expect(terminalProps.at(-1)).toMatchObject({ session: id, unattached: undefined }));
+
+    it("goes on with it", async () => {
+      const { old, run } = relaunched("t1");
+      render(<SessionTerminal session={old.id} />);
+      await shows(old.id);
+      emit({ type: "hosted_session_changed", session: run });
+      await shows(run.id);
+      await waitFor(() => expect(fontScale()).toBe(1.5));
+    });
+
+    // Full screen: the detail leaves, the terminal alone goes on.
+    it("goes on with it once another brick of the page is gone", async () => {
+      const { old, run } = relaunched("t2");
+      const page = (detail: boolean) => (
+        <>
+          {detail && <TerminalZoom session={old.id} />}
+          <SessionTerminal session={old.id} />
+        </>
+      );
+      const { rerender } = render(page(true));
+      await shows(old.id);
+      rerender(page(false));
+      emit({ type: "hosted_session_changed", session: run });
+      await shows(run.id);
+    });
+
+    it("goes on with it after a resync, when its relaunch was missed", async () => {
+      const { old, run } = relaunched("t3");
+      render(<SessionTerminal session={old.id} />);
+      await shows(old.id);
+      fetchByKey.mockResolvedValue(run);
+      emit({ type: "resync" });
+      await shows(run.id);
+      expect(fetchByKey).toHaveBeenCalledWith("test", "t3");
+    });
   });
 
   it("combines the zoom the host imposes with the session's", async () => {
@@ -257,17 +311,11 @@ describe("the exported session terminal", () => {
       expect(mounts.count).toBe(2);
     });
 
-    it("connects at once to a session it cannot read, or that is not hosted", async () => {
+    it("connects at once to a session whose state it cannot read", async () => {
       fetchHosted.mockRejectedValue(new ApiError("no such session", { status: 404 }));
-      const { unmount } = render(<SessionTerminal session="pdo-run1-impl-iter-1" />);
-      await waitFor(() => expect(unattached()).toBeUndefined());
-      unmount();
-      fetchHosted.mockClear();
-      render(<SessionTerminal session="pdo-support-1" hosted={false} />);
+      render(<SessionTerminal session="pdo-run1-impl-iter-1" />);
       await waitFor(() => expect(screen.getByTestId("core-terminal")).toBeInTheDocument());
-      expect(unattached()).toBeUndefined();
-      emit({ type: "resync" });
-      expect(fetchHosted).not.toHaveBeenCalled();
+      await waitFor(() => expect(unattached()).toBeUndefined());
     });
   });
 

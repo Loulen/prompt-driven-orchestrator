@@ -241,6 +241,7 @@ vi.mock("../api/hostedSessions", () => ({
 
 // The exported terminal follows its zoom on the tab's stream; not opened here.
 vi.mock("../../run/store/useDaemonSocket", () => ({
+  subscribe: () => () => {},
   useDaemonSocket: () => ({ status: "connected", subscribe: stableSubscribe }),
 }));
 const stableSubscribe = () => () => {};

@@ -430,6 +430,9 @@ mod extension_sessions;
 
 #[path = "hosted_sessions.rs"]
 mod hosted_sessions;
+// What an earlier version held outside any Run, stopped at the first start.
+#[path = "former_sessions.rs"]
+mod former_sessions;
 // The Garde de pilotage of a Session hébergée.
 // The sessions of the extensions as Runs of one agent: where they work, their
 // questions, what their Run refuses.

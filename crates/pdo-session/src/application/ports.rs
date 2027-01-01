@@ -315,17 +315,14 @@ impl RunProjects for NoRunProjects {
 
 /// The Projets of the session `session`: those of the Run it belongs to (a
 /// node's, a manager's, a run shell's), the one a Session hébergée is
-/// recorded in; none for an Agent de support or a name PDO does not give.
+/// recorded in; none for a name PDO does not give.
 pub async fn projects_of_session(projects: &dyn RunProjects, session: &str) -> Vec<String> {
     use crate::domain::names::{is_hosted_session, parse_session_name};
     match parse_session_name(session) {
         Some(_) if is_hosted_session(session) => {
             projects.operation_on_hosted(session, Verb::Read).projects
         }
-        Some(parsed) => match parsed.run_id() {
-            Some(run_id) => projects.projects_of_run(run_id).await,
-            None => Vec::new(),
-        },
+        Some(parsed) => projects.projects_of_run(parsed.run_id()).await,
         None => Vec::new(),
     }
 }
@@ -355,8 +352,8 @@ pub async fn operation_on_session(
 }
 
 /// The Garde de pilotage of the session `session`: the one a Session
-/// hébergée is recorded with; none for a Run's session, an Agent de support
-/// or a name PDO does not give.
+/// hébergée is recorded with; none for any other session of a Run, or a name
+/// PDO does not give.
 pub fn pilot_guard_of_session(
     projects: &dyn RunProjects,
     session: &str,

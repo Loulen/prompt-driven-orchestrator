@@ -67,13 +67,19 @@ impl Rig {
         }
     }
 
-    /// The Reprise of a node on the Runner it left: the same Tentative.
+    /// The Reprise of a node on the Runner it left: the same Tentative. Its
+    /// harness is claude with a binary of the rig: the resume looks for it, and
+    /// the machine of the test may have no harness installed.
     fn resume(&self, session: &str, attempt: u32) -> RunnerRequest {
+        let binary = self.dir.path().join("installed-harness");
+        std::fs::write(&binary, "").unwrap();
+        let mut harness = pdo_harness::registry::claude();
+        harness.binary = binary.to_string_lossy().into_owned();
         RunnerRequest::ResumeNode(ResumeCommand {
             key: AttemptKey::new("r", "n", 1, attempt),
             session: session.into(),
             working_dir: self.dir.path().to_path_buf(),
-            harness: Box::new(pdo_harness::registry::claude()),
+            harness: Box::new(harness),
             effort: None,
             session_id: Some("conversation".into()),
             sandbox: None,

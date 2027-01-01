@@ -709,8 +709,8 @@ impl pdo_session::application::ports::RunProjects for InP1 {
     }
 }
 
-/// The records of the Sessions hébergées in memory, their state folders in a
-/// temporary folder.
+/// The ended sessions a daemon before the Runs de session left, in memory,
+/// their state folders in a temporary folder.
 pub struct HostedRecords {
     pub records: Mutex<Vec<HostedRecord>>,
     pub root: tempfile::TempDir,
@@ -746,6 +746,10 @@ impl HostedStore for HostedRecords {
 
     fn state_dir(&self, id: &str) -> PathBuf {
         self.root.path().join(id)
+    }
+
+    fn remove_orphans(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 

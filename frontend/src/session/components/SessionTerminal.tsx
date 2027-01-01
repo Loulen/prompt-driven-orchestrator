@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useSessionLaunch } from "../store/useSessionLaunch";
+import { useStandingSession } from "../store/useStandingSession";
 import { useTerminalZoom } from "../store/useTerminalZoom";
 import { terminalFontFactor } from "../model/terminalZoom";
 import "../../run/components/inspector.css";
@@ -24,9 +25,6 @@ export interface SessionTerminalProps {
   /** At the very end of the toolbar, after a separator. The core's own (the
    *  support agent's « End session »): not in the extensions' contract. */
   toolbarEnd?: ReactNode;
-  /** `false`: the caller knows it is no Session hébergée, so its state is not
-   *  asked. The core's own as well. */
-  hosted?: boolean;
   /** Shows the « collapse » button instead of « expand ». */
   expanded?: boolean;
   /** Adds the expand button to the toolbar. */
@@ -43,11 +41,13 @@ export interface SessionTerminalProps {
  * Prise de main, resizing and reconnection are the core's; its text follows
  * the session's Zoom du terminal, live, times the zoom the host imposes. A
  * Session hébergée is connected to once it is started, and anew when it is
- * relaunched after it ended or resumes after it was set aside.
+ * relaunched after it ended or resumes after it was set aside. One an earlier
+ * version opened is followed to the Run its relaunch opens.
  */
-export default function SessionTerminal({ session, zoom = 1, hosted = true, ...rest }: SessionTerminalProps) {
+export default function SessionTerminal({ session: named, zoom = 1, ...rest }: SessionTerminalProps) {
+  const session = useStandingSession(named);
   const { zoom: sessionZoom } = useTerminalZoom(session);
-  const { unattached, count } = useSessionLaunch(session, hosted);
+  const { unattached, count } = useSessionLaunch(session);
   return (
     <TmuxTerminal
       key={`${session}:${count}`}

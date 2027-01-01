@@ -15,7 +15,6 @@ use tracing::{debug, info, warn};
 
 use super::ports::SupportPlace;
 use super::{Support, SupportError};
-use crate::domain::names::SUPPORT_SESSION_PREFIX;
 use crate::domain::support_idle::{
     is_terminal_reply, rfc3339, IdleStep, Idleness, SupportChange, SUPPORT_AGENT_CHANGED,
 };
@@ -228,17 +227,6 @@ impl Support {
             Err(why) => {
                 debug!("Support agent {session} is idle and not set aside yet: {why}");
                 self.remember(session, |record| record.aside_after_secs = None);
-            }
-        }
-    }
-
-    /// Close what an earlier version left: agents outside any Run, which
-    /// nothing drives any more. Blocking: it asks tmux.
-    pub fn close_former(&self) {
-        for name in self.sessions.tmux.list_pdo_sessions() {
-            if name.starts_with(SUPPORT_SESSION_PREFIX) {
-                info!("Closed support agent {name}, opened by an earlier version");
-                self.sessions.tmux.kill(&name);
             }
         }
     }

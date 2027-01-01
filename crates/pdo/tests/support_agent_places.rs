@@ -1,16 +1,14 @@
 //! The Agent de support takes no place of the daemon's machine: under a session
 //! cap of 1, or an embedded Runner whose only place is taken, it opens all the
 //! same, and what shares the cap with it (a session of an extension, the items
-//! of a collection) is counted once each, as without it. An agent an earlier
-//! version left, outside any Run, is closed as the daemon starts.
+//! of a collection) is counted once each, as without it.
 
-use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::common::{ensure_pdo_on_path, flow, lock_session_cap, TestDaemon};
-use crate::hosted_sessions::{delete_as, in_path, open_as, post_as, serve_on, session_when, tmux};
+use crate::hosted_sessions::{delete_as, in_path, open_as, post_as, session_when};
 use crate::support_agent::{daemon, fake, DESCRIPTORS};
 use crate::test_extension::runners::Answer;
 use crate::test_extension::{Control, Refusal, TestExtension};
@@ -157,36 +155,4 @@ async fn a_session_and_a_collection_share_the_cap_each_agent_counted_once_and_it
     assert_eq!(status, 200);
     until_items(&daemon, &run_id, 3).await;
     assert_eq!(live(&daemon).await, 3);
-}
-
-#[tokio::test]
-async fn the_agent_an_earlier_version_left_is_closed_as_the_daemon_starts() {
-    let root = tempfile::tempdir().unwrap();
-    let envs = tempfile::tempdir().unwrap();
-    let (first, _) = serve_on(root.path(), 0, envs.path()).await;
-    let port = first.addr.port();
-    first.task.abort();
-    let _ = first.task.await;
-    let socket = pdo_session::domain::names::tmux_socket_name(port);
-    let left = [
-        "new-session",
-        "-d",
-        "-s",
-        "pdo-support-operator",
-        "sleep 600",
-    ];
-    assert!(tmux(&socket, &left).status.success());
-
-    let (_second, _) = serve_on(root.path(), port, envs.path()).await;
-    let gone = || {
-        let has = ["has-session", "-t", "=pdo-support-operator"];
-        !tmux(&socket, &has).status.success()
-    };
-    for _ in 0..100 {
-        if gone() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("it still runs in {}", Path::new(&socket).display());
 }

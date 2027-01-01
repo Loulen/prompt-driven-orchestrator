@@ -264,7 +264,7 @@ The core fills `projects` for its own Operations:
 | Resource | Projets |
 | --- | --- |
 | `run`, `node` | the Projet recorded on the Run at its launch (ADR-0087); a creation: the Projet it names (`project_id`), else the parent Run's for a Run created from a node session, else none |
-| `session` | the Projets of the session's Run (node, manager, run shell); a session outside any Run is in none |
+| `session` | the Projets of the session's Run (node, manager, run shell), or the Projet of a Session hébergée; the Agent de support is in none |
 | `review_comment` | the Projets of the Run in its target |
 | `project` (targeted) | that Projet |
 | `repository` (`fetch`, `fast_forward`) | every Projet the repository is a member of |
@@ -908,7 +908,8 @@ The core publishes three events about its sessions, `SessionEvent` in the crate:
   a restart). Revoke there what `session_env` handed over.
 
 A session of a Run goes to every extension's `on_event` and on `/ws`, to the connections whose
-Actor may read the Run; a session outside any Run, only to the extensions.
+Actor may read the Run; a Session hébergée and the Agent de support (`run_id` is `null`), only to
+the extensions.
 Without an extension, nothing is published. `SessionEvent::from_event` reads one back in
 `on_event`; it answers `None` for a `kind` of session added by a later version of the API, so
 read the JSON yourself if you must see every session.
@@ -1000,7 +1001,12 @@ let session = host
   over. Otherwise (a harness that pins no identity, another
   harness) it starts a new conversation and reads the extensions' text and its `prompt` again;
   never a blind continue. Same `id`, same terminal. `409` for a session
-  that is not `ended`.
+  that is not `ended`. One a core before the contract 1.13 opened was stopped by the update (see
+  [the runbook](runbook.md#sessions-an-earlier-version-left-open)): it keeps its key, its Projet, its
+  configuration, its zoom and who started it, and its relaunch opens its Run, with a new `id` and a new
+  conversation: find it again by its key (the shared module's bricks
+  [follow it](extension-ui.md#the-detail-of-a-session-hébergée) by themselves). When that Run does not
+  start, `hosted_session_changed` gives the session again as it was.
 - **Configuring** an agent session (`configure_session`, a whole `HostedConfig`) asks `session`
   × `configure` on it; the configuration replaces the whole previous one, is recorded and
   published at once, and applies at its next relaunch: a running agent keeps the one it was

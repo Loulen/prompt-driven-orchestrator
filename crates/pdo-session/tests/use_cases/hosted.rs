@@ -1,6 +1,5 @@
 //! The Sessions hébergées (ADR-0092): each gesture asks its Operation, then
-//! reaches the Run that executes the session; the records a daemon before the
-//! Runs de session left stay readable and are watched to their end.
+//! reaches the Run that executes the session.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,23 +14,22 @@ use pdo_session::application::hosted::{
     Hosted, HostedByIdError, HostedPorts, HostedStore, HostedWaitError, HostedZoomError,
 };
 use pdo_session::application::session_ledger::SessionLedger;
-use pdo_session::application::sweep::{ReaperGauge, SweepOrphans};
 use pdo_session::domain::hosted::HostedRecord;
-use pdo_session::domain::reaper::SweepTtls;
+use pdo_session::domain::names::session_run_session_name;
 
 use crate::fake_runs::FakeRuns;
-use crate::fakes::{FakeTmux, Host, HostedRecords, Owners, Waits};
+use crate::fakes::{FakeTmux, Host, HostedRecords, Waits};
 
-const EXT: &str = "fake";
+pub(crate) const EXT: &str = "fake";
 
-struct World {
-    hosted: Arc<Hosted>,
+pub(crate) struct World {
+    pub(crate) hosted: Arc<Hosted>,
     typed: Arc<TypedInput>,
-    tmux: Arc<FakeTmux>,
-    host: Arc<Host>,
-    ledger: Arc<SessionLedger>,
-    store: Arc<HostedRecords>,
-    runs: Arc<FakeRuns>,
+    pub(crate) tmux: Arc<FakeTmux>,
+    pub(crate) host: Arc<Host>,
+    pub(crate) ledger: Arc<SessionLedger>,
+    pub(crate) runs: Arc<FakeRuns>,
+    waits: Arc<Waits>,
 }
 
 impl World {
@@ -40,22 +38,22 @@ impl World {
     }
 
     fn with(host: Arc<Host>) -> Self {
-        Self::over(Arc::default(), Arc::default(), host)
+        Self::over(Arc::new(HostedRecords::default()), Arc::default(), host)
     }
 
-    fn over(store: Arc<HostedRecords>, tmux: Arc<FakeTmux>, host: Arc<Host>) -> Self {
+    pub(crate) fn over(store: Arc<dyn HostedStore>, tmux: Arc<FakeTmux>, host: Arc<Host>) -> Self {
         let ledger = Arc::new(SessionLedger::new(tmux.clone(), host.clone()));
         let typed = Arc::new(TypedInput::default());
-        let runs = FakeRuns::over(tmux.clone());
+        let (runs, waits) = (FakeRuns::over(tmux.clone()), Arc::new(Waits::default()));
         let hosted = Arc::new(Hosted::new(
             HostedPorts {
-                store: store.clone(),
+                store,
                 runs: runs.clone(),
             },
             tmux.clone(),
             host.clone(),
             ledger.clone(),
-            Arc::new(Waits::default()),
+            waits.clone(),
             typed.clone(),
         ));
         let _ = runs.registry.set(hosted.registry().clone());
@@ -65,32 +63,15 @@ impl World {
             tmux,
             host,
             ledger,
-            store,
             runs,
+            waits,
         }
-    }
-
-    /// A daemon that starts on `records`, left by one before the Runs de
-    /// session, the process of each of `alive` still there.
-    fn started_on(records: Vec<HostedRecord>, alive: &[&str]) -> Self {
-        let store = HostedRecords::default();
-        *store.records.lock().unwrap() = records;
-        let tmux = FakeTmux::default();
-        for id in alive {
-            let mut sessions = tmux.sessions.lock().unwrap();
-            sessions.insert(id.to_string(), String::new());
-        }
-        Self::over(Arc::new(store), Arc::new(tmux), Host::allowing())
     }
 
     /// The Terminals' Enter rule over these Sessions hébergées.
     fn lift(&self) -> LiftWait {
-        LiftWait::new(
-            Arc::new(Waits::default()),
-            self.typed.clone(),
-            self.host.clone(),
-        )
-        .with_hosted(self.hosted.clone())
+        LiftWait::new(self.waits.clone(), self.typed.clone(), self.host.clone())
+            .with_hosted(self.hosted.clone())
     }
 
     /// Open `open`, in a Run.
@@ -98,7 +79,7 @@ impl World {
         self.hosted.open(EXT, &alice(), open).await.unwrap()
     }
 
-    fn session(&self, key: &str) -> pdo_extension_api::HostedSession {
+    pub(crate) fn session(&self, key: &str) -> pdo_extension_api::HostedSession {
         self.hosted.registry().find(EXT, key).unwrap().session
     }
 
@@ -112,34 +93,18 @@ impl World {
     }
 }
 
-fn alice() -> Actor {
+pub(crate) fn alice() -> Actor {
     Actor::Identified {
         namespace: "test".into(),
         id: "alice".into(),
     }
 }
 
-fn bob() -> Actor {
+pub(crate) fn bob() -> Actor {
     Actor::Identified {
         namespace: "test".into(),
         id: "bob".into(),
     }
-}
-
-/// The running session `key` of a daemon before the Runs de session.
-fn legacy(extension: &str, open: OpenSession) -> HostedRecord {
-    let id = format!("pdo-hosted-{}", open.key);
-    let mut record = HostedRecord::opening(&id, extension, &open, Path::new("/home/me"), "t");
-    record.opened_by(&alice(), "t");
-    record.run("t");
-    record
-}
-
-/// The same, ended.
-fn legacy_ended(open: OpenSession) -> HostedRecord {
-    let mut record = legacy(EXT, open);
-    record.end(EndReason::Exited, "t");
-    record
 }
 
 #[tokio::test]
@@ -175,7 +140,10 @@ async fn a_session_opens_as_a_run_once_its_operation_is_allowed_in_its_projet() 
             .all(|(on_bus, _)| *on_bus),
         "the changes ride the bus, hence /ws"
     );
-    assert!(w.store.load().is_empty(), "its Run keeps it, nothing else");
+    assert!(
+        w.hosted.registry().store().load().is_empty(),
+        "its Run keeps it, nothing else"
+    );
     assert_eq!(w.hosted.registry().list(EXT), vec![session]);
 }
 
@@ -565,208 +533,61 @@ async fn the_artefacts_live_are_listed_read_published_kept_and_forgotten() {
 }
 
 #[tokio::test]
-async fn a_wait_of_a_session_without_a_run_is_published_and_lifted_by_an_enter_after_typing() {
-    let session = legacy(EXT, OpenSession::agent("a").in_project("p1")).session;
-    let w = World::started_on(
-        vec![legacy(EXT, OpenSession::agent("a").in_project("p1"))],
-        &[&session.id],
-    );
-    let declared = w
-        .hosted
-        .declare_wait(&alice(), &session.id, Some("Which DB?"))
-        .await
-        .unwrap();
-    assert_eq!(
-        declared,
-        pdo_session::domain::declared_wait::DeclareOutcome::Declared
-    );
-    let record = w.hosted.registry().find(EXT, "a").unwrap().session;
-    assert_eq!(record.state, HostedState::AwaitingUser);
-    assert_eq!(record.wait_message.as_deref(), Some("Which DB?"));
-    assert_eq!(w.changes().last().unwrap().0, HostedState::AwaitingUser);
-    let asked = w.host.asked().last().unwrap().clone();
-    assert_eq!(asked.verb, Verb::Action("wait_user".into()));
-    assert_eq!(asked.projects, ["p1"]);
-    assert_eq!(
-        w.hosted
-            .declare_wait(&alice(), &session.id, Some("Which DB?"))
-            .await
-            .unwrap(),
-        pdo_session::domain::declared_wait::DeclareOutcome::Noop
-    );
+async fn an_enter_after_typing_lifts_the_wait_of_a_session() {
+    let w = World::new();
+    let run_id = "20260506-143000-a3f1b2c";
+    let id = session_run_session_name(run_id);
+    let open = OpenSession::agent("a").in_project("p1");
+    let mut record = HostedRecord::opening(&id, EXT, &open, Path::new("/w"), "t")
+        .executed_by(run_id, w.runs.live_dir(run_id));
+    record.run("t");
+    w.hosted.registry().follow(record.clone(), 1);
+    let (lift, resumed) = (w.lift(), || w.waits.resumed.lock().unwrap().len());
 
-    let lift = w.lift();
-    lift.note_input(&bob(), &session.id, b"\r").await;
-    assert_eq!(
-        w.hosted.registry().find(EXT, "a").unwrap().session.state,
-        HostedState::AwaitingUser,
-        "a bare Enter types nothing"
-    );
-    lift.note_input(&bob(), &session.id, b"postgres").await;
-    lift.note_input(&bob(), &session.id, b"\r").await;
-    let record = w.hosted.registry().find(EXT, "a").unwrap().session;
-    assert_eq!(record.state, HostedState::Running);
-    assert_eq!(record.wait_message, None);
-    assert_eq!(w.changes().last().unwrap().0, HostedState::Running);
-    assert_eq!(
-        w.host.asked().last().unwrap().verb,
-        Verb::Action("resume".into())
-    );
+    lift.note_input(&bob(), &id, b"postgres\r").await;
+    assert_eq!(resumed(), 0, "it does not wait");
+
+    record.await_user(Some("Which DB?".into()), "t");
+    w.hosted.registry().follow(record, 2);
+    lift.note_input(&bob(), &id, b"\r").await;
+    assert_eq!(resumed(), 0, "a bare Enter types nothing");
+    lift.note_input(&bob(), &id, b"postgres").await;
+    lift.note_input(&bob(), &id, b"\r").await;
+    assert_eq!(resumed(), 1);
+    assert_eq!(w.waits.resumed.lock().unwrap()[0].0, run_id);
+    let asked = w.host.asked().last().unwrap().clone();
+    assert_eq!(asked.verb, Verb::Action("resume".into()));
+    assert_eq!(asked.projects, ["p1"]);
 
     // A text laid by the extension counts as typed: its Enter lifts.
-    w.hosted
-        .declare_wait(&alice(), &session.id, None)
-        .await
-        .unwrap();
     w.hosted.type_text(EXT, &alice(), "a", "oui").await.unwrap();
-    lift.note_input(&bob(), &session.id, b"\r").await;
-    assert_eq!(
-        w.hosted.registry().find(EXT, "a").unwrap().session.state,
-        HostedState::Running
-    );
+    lift.note_input(&bob(), &id, b"\r").await;
+    assert_eq!(resumed(), 2);
 }
 
 #[tokio::test]
 async fn a_wait_needs_a_running_hosted_session() {
-    let gone = legacy(EXT, OpenSession::agent("gone"));
-    let ended = legacy_ended(OpenSession::agent("ended"));
-    let w = World::started_on(vec![gone.clone(), ended.clone()], &[ended.id()]);
+    let w = World::new();
+    let gone = w.opened(OpenSession::agent("gone")).await.id;
+    w.tmux.sessions.lock().unwrap().remove(&gone);
+    let ended = w.opened(OpenSession::agent("ended")).await.id;
+    w.hosted.terminate(EXT, &alice(), "ended").await.unwrap();
     for (id, why) in [
-        ("pdo-hosted-nobody", HostedWaitError::NotFound),
-        (gone.id(), HostedWaitError::NotRunning),
-        (ended.id(), HostedWaitError::NotRunning),
+        ("pdo-nobody", HostedWaitError::NotFound),
+        (&gone, HostedWaitError::NotRunning),
+        (&ended, HostedWaitError::NotRunning),
     ] {
         let refused = w.hosted.declare_wait(&alice(), id, None).await;
         assert_eq!(refused.unwrap_err(), why, "{id}");
     }
     let w = World::with(Host::refusing());
     let me = alice();
-    let refused = w.hosted.declare_wait(&me, "pdo-hosted-nobody", None);
+    let refused = w.hosted.declare_wait(&me, "pdo-nobody", None);
     let refused = refused.await.unwrap_err();
     assert!(
         matches!(refused, HostedWaitError::Refused(_)),
         "{refused:?}"
     );
-}
-
-#[tokio::test]
-async fn a_daemon_takes_back_the_sessions_of_one_before_the_runs_de_session() {
-    let alive = legacy(EXT, OpenSession::agent("alive"));
-    let mut waits = legacy(EXT, OpenSession::agent("waits"));
-    waits.await_user(Some("?".into()), "t");
-    let gone = legacy(EXT, OpenSession::shell("gone"));
-    let orphan = legacy("uninstalled", OpenSession::agent("orphan"));
-    let records = vec![alive.clone(), waits.clone(), gone, orphan.clone()];
-    let w = World::started_on(records, &[alive.id(), waits.id(), orphan.id()]);
-    assert_eq!(w.ledger.hosted_live(), 4, "counted as soon as loaded");
-    w.hosted.restore();
-
-    assert_eq!(w.session("alive").state, HostedState::Running);
-    assert_eq!(w.session("alive").started_by, Some(alice()));
-    assert_eq!(w.ledger.started_by(alive.id()), Some(alice()));
-    assert_eq!(w.session("waits").state, HostedState::AwaitingUser);
-    assert_eq!(w.session("gone").end_reason, Some(EndReason::Exited));
-    let of_absent = w.hosted.registry().find("uninstalled", "orphan").unwrap();
-    assert_eq!(of_absent.session.end_reason, Some(EndReason::Terminated));
-    assert!(!w.tmux.has(orphan.id()), "its process is killed");
-    assert_eq!(w.ledger.hosted_live(), 2);
-}
-
-#[tokio::test]
-async fn a_session_without_a_run_ends_once_and_gives_its_place_back() {
-    let exits = legacy(EXT, OpenSession::agent("exits"));
-    let stopped = legacy(EXT, OpenSession::agent("stopped"));
-    let ids = [exits.id().to_string(), stopped.id().to_string()];
-    let w = World::started_on(vec![exits, stopped], &[&ids[0], &ids[1]]);
-    let ended = w.hosted.terminate(EXT, &alice(), "stopped").await.unwrap();
-    assert_eq!(ended.end_reason, Some(EndReason::Terminated));
-    assert!(!w.tmux.has(&ids[1]));
-    assert_eq!(*w.runs.freed.lock().unwrap(), 1);
-
-    w.tmux.sessions.lock().unwrap().remove(&ids[0]);
-    assert!(w.hosted.reconcile().is_empty(), "no Run is told");
-    assert_eq!(w.session("exits").end_reason, Some(EndReason::Exited));
-    w.hosted.reconcile();
-    let again = w.hosted.terminate(EXT, &alice(), "exits").await.unwrap();
-    assert_eq!(
-        again.end_reason,
-        Some(EndReason::Exited),
-        "it keeps its reason"
-    );
-    assert_eq!(*w.runs.freed.lock().unwrap(), 2, "once each");
-}
-
-#[tokio::test]
-async fn a_session_without_a_run_relaunches_as_a_run_under_its_key() {
-    let open = OpenSession::agent("a")
-        .in_project("p1")
-        .with_config(HostedConfig::default().with_model("opus"));
-    let mut record = legacy_ended(open);
-    record.zoom(150, "t").unwrap();
-    let old = record.id().to_string();
-    let shell = legacy_ended(OpenSession::shell("sh"));
-    let w = World::started_on(vec![record, shell], &[]);
-
-    *w.runs.refuse_next.lock().unwrap() = Some(HostedRefusal::new(409, "no"));
-    let refused = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap_err();
-    assert_eq!(refused.message, "no");
-    assert_eq!(w.session("a").id, old, "it stays as it was");
-
-    let taken = w.hosted.relaunch(EXT, &bob(), "a").await.unwrap();
-    assert_ne!(taken.id, old);
-    assert!(taken.run_id.is_some());
-    assert_eq!(taken.state, HostedState::Running);
-    assert_eq!(taken.started_by, Some(bob()));
-    assert_eq!(taken.config.model.as_deref(), Some("opus"));
-    assert_eq!(taken.project.as_deref(), Some("p1"));
-    assert_eq!(taken.terminal_zoom, 150);
-    assert!(w.hosted.registry().by_id(&old).is_none());
-    assert_eq!(w.store.load().len(), 1, "only the shell is left");
-
-    let refused = w.hosted.relaunch(EXT, &bob(), "sh").await.unwrap_err();
-    assert_eq!(refused.status, 400, "{refused}");
-    assert!(refused.message.contains("shell"), "{refused}");
-}
-
-#[tokio::test]
-async fn the_sweep_keeps_a_recorded_session_and_kills_any_other_of_the_prefix() {
-    let live = legacy(EXT, OpenSession::agent("live"));
-    let ended = legacy_ended(OpenSession::agent("ended"));
-    let w = World::started_on(vec![live.clone(), ended.clone()], &[live.id()]);
-    // Still in tmux though ended, and one nobody recorded.
-    for name in [ended.id(), "pdo-hosted-stray"] {
-        w.tmux
-            .sessions
-            .lock()
-            .unwrap()
-            .insert(name.to_string(), String::new());
-    }
-    let sweep = SweepOrphans::new(
-        w.tmux.clone(),
-        Arc::new(Owners {
-            facts: Default::default(),
-            unreadable: false,
-            ttls: SweepTtls {
-                node_run: std::time::Duration::ZERO,
-            },
-            asked: Default::default(),
-        }),
-        Arc::new(ReaperGauge::default()),
-    )
-    .with_hosted(w.hosted.registry().clone());
-    let tally = sweep
-        .run_with(SweepTtls {
-            node_run: std::time::Duration::ZERO,
-        })
-        .await
-        .unwrap();
-    assert_eq!(tally.killed, 2);
-    assert!(
-        w.tmux.has(live.id()),
-        "a recorded live session is never swept"
-    );
-    assert!(!w.tmux.has(ended.id()));
-    assert!(!w.tmux.has("pdo-hosted-stray"));
 }
 
 #[tokio::test]
@@ -957,5 +778,18 @@ async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_ges
             matches!(refused, HostedByIdError::Refused(_)),
             "a refused caller learns nothing: {refused:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_session_is_read_by_its_key_and_a_refusal_says_no_more_than_an_unknown_key() {
+    let w = World::new();
+    let session = w.opened(OpenSession::agent("a")).await;
+    let read = w.hosted.read_by_key(&bob(), EXT, "a").unwrap();
+    assert_eq!(read.id(), session.id);
+    assert_eq!(w.host.asked().last().unwrap().verb, Verb::Read);
+    for (extension, key) in [(EXT, "b"), ("other", "a"), (EXT, session.id.as_str())] {
+        let unknown = w.hosted.read_by_key(&bob(), extension, key).unwrap_err();
+        assert_eq!(unknown.status, 404, "{extension} {key}");
     }
 }

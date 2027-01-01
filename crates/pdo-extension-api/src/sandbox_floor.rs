@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 /// holds. `impose_sandbox(None)` lifts the caller's own.
 ///
 /// It bears on the **placement** of a Run on the embedded Runner, from then
-/// on: never on a Run already there, on a provided Runner, nor on a session
-/// outside a Run. A Run that chose no mode is raised to it when it lands
+/// on: never on a Run already there, nor on a provided Runner. The Runs of the
+/// sessions are Runs like the others. A Run that chose no mode is raised to it when it lands
 /// there; one that chose `off` is not taken there and waits for a provided
 /// Runner ([`AssignmentRequest::embedded_excluded`](crate::AssignmentRequest::embedded_excluded)).
 ///

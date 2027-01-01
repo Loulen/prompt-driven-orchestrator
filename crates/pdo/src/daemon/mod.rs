@@ -162,6 +162,21 @@ pub async fn serve_with_config(
         .await
         .map_err(|e| anyhow::anyhow!("failed to create the platform tables: {e}"))?;
 
+    // CORE-748: what an earlier version held outside any Run is stopped, and
+    // told to the extensions, before the sweep meets names it does not know. A
+    // nested daemon shares the home of the one it runs under: it leaves it its
+    // sessions.
+    {
+        let (session, nested) = (session.clone(), config.nested_daemon);
+        let stop = move || match nested {
+            true => session.hosted().leave_former(),
+            false => session.stop_former(),
+        };
+        if let Err(e) = tokio::task::spawn_blocking(stop).await {
+            warn!("the sessions of an earlier version could not be stopped: {e}");
+        }
+    }
+
     // A nested daemon suppresses every AUTOMATIC cleanup pathway, so a Tester or
     // Implementer that accidentally runs `pdo daemon` can't trigger reaper-based
     // kills. It still serves HTTP and accepts explicit `cleanup_run` calls.
@@ -195,13 +210,9 @@ pub async fn serve_with_config(
         let run = run.clone();
         tokio::spawn(async move { run.resume_preparing_runs().await });
     }
-    // ADR-0092: the Sessions hébergées a previous daemon held are taken back
-    // with who started them, or ended if their process is gone. Before the
-    // ledger adopts the live sessions, so it knows who started them.
-    let hosted = session.hosted().clone();
-    if let Err(e) = tokio::task::spawn_blocking(move || hosted.restore()).await {
-        warn!("the hosted sessions could not be restored: {e}");
-    }
+    // ADR-0092: the Runs de session a previous daemon held are followed again,
+    // with who started each. Before the ledger adopts the live sessions, so it
+    // knows who started them.
     run.restore_sessions().await;
     // CORE-61: the sessions a previous daemon started end like the others, and
     // their end is announced to the extensions.

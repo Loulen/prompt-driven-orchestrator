@@ -16,7 +16,7 @@
 //! Nodes are named ([`RunNames`]), read the history of the Runs (the Runs of
 //! a period, [`HistoricRun`], their events, [`RunEvent`], and their Messages
 //! de pilotage, [`NodeSteering`]), and have the core
-//! hold agents and shells outside any Run ([`HostedSession`]), answer a Node
+//! hold agents without a Pipeline of a person ([`HostedSession`]), answer a Node
 //! that waits for a person on behalf of an Actor ([`NodeWrite`]) and lead a
 //! person to a Node ([`node_link`]), and offer Destinations de bug report
 //! that receive the reports people send there ([`BugReportDestination`]),

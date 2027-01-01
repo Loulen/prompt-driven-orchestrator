@@ -57,8 +57,8 @@ pub struct SupportRecord {
     pub aside_after_secs: Option<u32>,
 }
 
-/// The working folder of the Agent de support `session`, under `root` (the
-/// daemon's state folder): its cwd, its instructions, its record.
+/// The folder of the Agent de support `session`, under `root` (the daemon's
+/// state folder): what is remembered of it. It works elsewhere, in its Run's.
 pub fn support_dir(root: &Path, session: &str) -> PathBuf {
     root.join(session)
 }
@@ -80,12 +80,7 @@ pub fn support_instructions_import_path(dir: &Path) -> PathBuf {
 /// so the instructions are written once.
 pub const SUPPORT_INSTRUCTIONS_IMPORT: &str = "@AGENTS.md\n";
 
-/// The first question of the agent working in `dir`, its first message.
-pub fn support_question_path(dir: &Path) -> PathBuf {
-    dir.join("question.md")
-}
-
-/// The record of the agent working in `dir`.
+/// The record kept in `dir`, the [`support_dir`] of an agent.
 pub fn support_record_path(dir: &Path) -> PathBuf {
     dir.join(".support.json")
 }
@@ -97,9 +92,6 @@ pub fn first_message(question: &str) -> String {
     let lead = if question.starts_with('-') { " " } else { "" };
     format!("{lead}{question}\n")
 }
-
-/// The primer an earlier version wrote in the folder; nothing reads it now.
-pub const SUPERSEDED_PRIMER: &str = "support-agent.md";
 
 /// A question as it is typed into a live agent: trimmed; `None` when empty.
 pub fn question_text(question: &str) -> Option<&str> {
@@ -120,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_holds_the_instructions_the_question_and_the_record() {
+    fn the_folder_holds_the_instructions_and_the_record() {
         let dir = support_dir(Path::new("/state/support"), "pdo-support-operator");
         assert_eq!(dir, Path::new("/state/support/pdo-support-operator"));
         assert_eq!(support_instructions_path(&dir), dir.join("AGENTS.md"));
@@ -129,7 +121,6 @@ mod tests {
             dir.join("CLAUDE.md")
         );
         assert_eq!(SUPPORT_INSTRUCTIONS_IMPORT, "@AGENTS.md\n");
-        assert_eq!(support_question_path(&dir), dir.join("question.md"));
         assert_eq!(support_record_path(&dir), dir.join(".support.json"));
     }
 

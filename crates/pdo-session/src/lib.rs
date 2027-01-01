@@ -189,8 +189,7 @@ impl Session {
             .with_projects(projects.clone())
             .with_ledger(ledger.clone())
             .with_registry(shared_terminals),
-            sweep: SweepOrphans::new(tmux.clone(), owners, reaper.clone())
-                .with_hosted(hosted.registry().clone()),
+            sweep: SweepOrphans::new(tmux.clone(), owners, reaper.clone()),
             read_status: ReadStatus::new(gauges, reaper),
             read_pane: ReadPane::new(panes, tmux.clone(), extensions.clone())
                 .with_projects(projects.clone()),
@@ -216,6 +215,7 @@ impl Session {
                 },
                 support,
                 extensions,
+                ledger.clone(),
                 options.support_root.clone(),
             )
             .with_events(events)
@@ -244,6 +244,15 @@ impl Session {
     pub fn set_terminal_beat_interval(&self, interval: Duration) {
         self.terminal_beat_ms
             .store(interval.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Stop what a daemon before the Runs de session held outside any Run: the
+    /// sessions of the extensions, the Agents de support. At boot, before the
+    /// orphan sweep, which reads their names as no name PDO gives. Nothing to
+    /// do from the second start on. Blocking.
+    pub fn stop_former(&self) {
+        self.hosted.stop_former();
+        self.support.close_former();
     }
 
     /// tmux, on the daemon's private socket: the one way the rest of PDO

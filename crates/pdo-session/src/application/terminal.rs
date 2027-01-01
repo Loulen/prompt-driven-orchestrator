@@ -118,7 +118,7 @@ impl Terminals {
     /// tmux, or a Run's, which may run on another machine (its runner says
     /// so when the PTY opens).
     pub fn exists(&self, session: &str) -> bool {
-        let of_a_run = parse_session_name(session).is_some_and(|s| s.run_id().is_some());
+        let of_a_run = parse_session_name(session).is_some();
         of_a_run || self.tmux.session_exists(session)
     }
 

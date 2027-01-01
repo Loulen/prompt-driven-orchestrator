@@ -5,6 +5,7 @@ import type { EntityContext } from "../../shared/extensions/contract";
 import { usePaletteActions, useSearch, useSearchSources } from "../../shared/extensions/palette";
 import { useExtensions } from "../../shared/extensions/store";
 import PaletteConfirmDialog from "./PaletteConfirmDialog";
+import { giveFocusBack } from "../../shared/ui/kit/focusGivenBack";
 import { FOCUSABLE } from "../../shared/ui/kit/layer";
 import { toCss } from "../../shared/ui/zoom";
 import { useTheme } from "../../hooks/useTheme";
@@ -213,7 +214,7 @@ function PaletteBox() {
     const before = document.activeElement;
     field.current?.focus();
     return () => {
-      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+      if (before instanceof HTMLElement && before !== document.body && before.isConnected) giveFocusBack(before);
       else document.querySelector<HTMLElement>('[data-testid="command-field"]')?.focus();
     };
   }, []);

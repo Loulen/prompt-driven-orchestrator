@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use super::pdo_start::MOUNTED_PDO;
 use super::{
     container_name, daemon_url, sh_single_quote, CLAUDE_TRAFFIC_ENV, CONTAINER_SIDE_HOST,
     IDENTITY_NAME, RUN_CONSTANT_ENV_KEYS,
@@ -26,7 +27,7 @@ pub struct ContainerSpec<'a> {
     pub staged_home: &'a Path,
     /// `.claude.json` sibling (#404) → `<host_home>/.claude.json:rw`.
     pub staged_json: &'a Path,
-    /// Binaire `pdo` hôte → `/usr/local/bin/pdo:ro`.
+    /// Binaire `pdo` hôte → [`MOUNTED_PDO`], `:ro`.
     pub pdo_bin: &'a Path,
     /// `$HOME` hôte : `-e HOME=` + racine des cibles de mount `.claude`/`.claude.json`.
     pub host_home: &'a Path,
@@ -182,7 +183,7 @@ pub fn create_args(run_id: &str, spec: &ContainerSpec) -> Vec<String> {
             spec.host_home.join(".claude.json").display()
         ),
         "-v".to_string(),
-        format!("{}:/usr/local/bin/pdo:ro", spec.pdo_bin.display()),
+        format!("{}:{MOUNTED_PDO}:ro", spec.pdo_bin.display()),
         "-v".to_string(),
         format!("{p}:{p}:rw", p = spec.private_dir.display()),
     ]);

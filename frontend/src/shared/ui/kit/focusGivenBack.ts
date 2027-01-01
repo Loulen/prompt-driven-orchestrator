@@ -47,6 +47,24 @@ export function markFocusGivenBack(opener: Element | null | undefined): void {
   givenTo = real ? { el: opener, at: Date.now() } : null;
 }
 
+/**
+ * A dialog closing hands the focus to its `opener`. A button of a list row may
+ * be hidden by then: its bar shows on the row's hover or focus only
+ * (`leftList.css`), and a browser refuses the focus to what is not displayed.
+ * Focusing the row first brings the button back. An opener gone from the page
+ * gets nothing.
+ */
+export function giveFocusBack(opener: HTMLElement | null | undefined): void {
+  const give = (to: HTMLElement) => {
+    markFocusGivenBack(to);
+    to.focus?.({ preventScroll: true });
+    return document.activeElement === to;
+  };
+  if (!opener?.isConnected || give(opener)) return;
+  const row = opener.parentElement?.closest<HTMLElement>("[tabindex]");
+  if (row && give(row)) give(opener);
+}
+
 const within = (at: number | null): boolean => {
   if (at === null) return false;
   const since = Date.now() - at;

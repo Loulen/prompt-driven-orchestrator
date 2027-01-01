@@ -113,7 +113,9 @@ fn seed(repo: &Path) -> anyhow::Result<()> {
 /// would fail the sandbox prep of every live Run here. The harness-binary probe
 /// (`command -v -- <binary>`) is answered as present for the same reason: run on
 /// the host, it would find `claude` only where it happens to be installed (a dev
-/// machine, not CI), and interrupt the node with `harness_binary_missing`.
+/// machine, not CI), and interrupt the node with `harness_binary_missing`. So is the
+/// probe of the mounted `pdo` (`/usr/local/bin/pdo --version`), a path of the container
+/// the host has only where `pdo` is installed.
 /// Logs every argv (one line per arg) to `argv.log`.
 pub(crate) fn write_live_docker() -> (TempDir, String, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -133,7 +135,7 @@ pub(crate) fn write_live_docker() -> (TempDir, String, PathBuf) {
          image) exit 0 ;;\n\
          container) printf 'true'; exit 0 ;;\n\
          exec)\n\
-         case \"$*\" in *'/dev/tcp/host.docker.internal/'*|*'command -v -- '*) exit 0 ;; esac\n\
+         case \"$*\" in *'/dev/tcp/host.docker.internal/'*|*'command -v -- '*|*' /usr/local/bin/pdo --version') exit 0 ;; esac\n\
          shift\n\
          while [ \"$#\" -gt 0 ]; do\n\
          case \"$1\" in\n\

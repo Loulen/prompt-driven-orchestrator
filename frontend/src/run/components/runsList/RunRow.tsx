@@ -7,6 +7,7 @@ import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import ExtensionDecorations from "../../../shared/extensions/ExtensionDecorations";
 import type { DecorationContext } from "../../../shared/extensions/contract";
 import HoverBar from "../../../shared/ui/leftList/HoverBar";
+import RowNameInput from "../../../shared/ui/leftList/RowNameInput";
 import RunRowAction, { IncompleteMark } from "./RunRowAction";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
@@ -212,7 +213,8 @@ export default function RunRow({
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onSelectRun(run.run_id);
+          // Not a held Enter, which has just ended a Rename.
+          if (!e.repeat) onSelectRun(run.run_id);
         } else if (e.key === "F2" && !refused.rename) {
           e.preventDefault();
           startRename(run);
@@ -272,20 +274,13 @@ export default function RunRow({
       </span>
       <span className="lp-l1">
         {isRenaming ? (
-          <input
-            ref={renameInputRef}
-            className="lp-rename"
-            aria-label="Name"
+          <RowNameInput
+            inputRef={renameInputRef}
             value={renameValue}
-            onChange={(e) => setRenameValue(e.target.value)}
-            onBlur={() => commitRename()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") commitRename();
-              if (e.key === "Escape") cancelRename();
-            }}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="rename-input"
+            onChange={setRenameValue}
+            onCommit={commitRename}
+            onCancel={cancelRename}
+            testId="rename-input"
           />
         ) : (
           <span className="lp-name" title={run.name || run.run_id} data-testid="run-display-label">

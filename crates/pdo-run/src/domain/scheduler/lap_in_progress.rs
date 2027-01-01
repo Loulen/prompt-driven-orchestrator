@@ -109,6 +109,23 @@ impl<'a> Laps<'a> {
         due.iter().any(|id| self.run_state.nodes.contains_key(*id))
     }
 
+    /// Did a member that ran the lap in progress ask for the next one, which
+    /// `max_iter` allows? The back-edge of a member that stayed on an earlier lap
+    /// asked for a lap already taken, and a route forced from a member replaced its
+    /// own.
+    pub fn goes_round_again(&self, region: &LoopRegion, max_iter: i64) -> bool {
+        let lap = lap_in_progress(self.pipeline, self.run_state, region);
+        let entry = entry(self.pipeline, region);
+        lap < max_iter
+            && self.pipeline.edges.iter().any(|e| {
+                is_member(region, &e.source.node)
+                    && !self.run_state.forced_routes.contains_key(&e.source.node)
+                    && Some(e.target.node.as_str()) == entry
+                    && self.settled_at(&e.source.node, lap)
+                    && self.fired(e)
+            })
+    }
+
     /// The members of `region` at work, or that can still start, in `lap`: the
     /// ones at work, the ones a fired edge of the lap or a live edge from
     /// outside leads to, and everything after them, but for what comes only

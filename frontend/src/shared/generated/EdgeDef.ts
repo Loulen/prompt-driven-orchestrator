@@ -20,6 +20,14 @@ when?: Record<string, unknown> | null,
  */
 else?: boolean, 
 /**
+ * `limit: true` marks the "limit reached" edge of a bounded loop: it leaves
+ * a member for a node outside the loop, or for `End`, and is followed when
+ * the loop asks for one more lap and has none left. It takes neither
+ * `when:` nor `else:`, and a loop has one at most
+ * (`limit_edge::limit_edge_errors`).
+ */
+limit?: boolean, 
+/**
  * `repeated: true` marks an edge whose source artifact accumulates across
  * iterations: the resolver globs `iter-*` and pools every match into the
  * emergent input. Loop accumulation ("read all laps") lives on the edge,

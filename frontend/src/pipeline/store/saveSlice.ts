@@ -7,13 +7,14 @@ import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry
 import type { PipelineScope } from "../model/pipeline";
 import { ApiError } from "../../shared/http/client";
 import { fetchRunPipeline, saveRunPipeline } from "../../run/api/runPipeline";
+import { rereadRunBranches } from "../../run/store/useRunBranches";
 import { appliedCostCaps, applyCostCaps, keepFollowed, type CostCapsApplied } from "./runCostCapSave";
 import type { RunCostCapBaseline } from "../model/runCostCaps";
 import { fetchPipeline, savePipeline, deletePipeline as apiDeletePipeline, renamePipeline as apiRenamePipeline } from "../api/pipelines";
 import { serializePipeline } from "../../lib/serializePipeline";
 import type { EditState, OpenPipeline } from "./editState";
 import { isRunTabLocked } from "./editState";
-import { clearedHistory, droppedHistory, rekeyTab } from "./tabHistory";
+import { clearedHistory, droppedHistory, rekeyTab, selectionAfterUndo } from "./tabHistory";
 import { draftSessionOf } from "./draftSessions";
 import type { SaveAs } from "../api/versions";
 
@@ -103,9 +104,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
           lastAt: 0,
         },
       },
-      // The edge selection key is positional and goes stale after an undo that
-      // changes the edge list (subagent #5) — same reason delete clears it.
-      selection: { kind: "none", id: null },
+      selection: selectionAfterUndo(tabs[idx], s.selection),
     };
   }),
 
@@ -136,7 +135,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
           lastAt: 0,
         },
       },
-      selection: { kind: "none", id: null },
+      selection: selectionAfterUndo(tabs[idx], s.selection),
     };
   }),
 
@@ -199,6 +198,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
         // tells which caps this save changes.
         const before = await appliedCostCaps(tab.runId, tab.pipeline);
         await saveRunPipeline(tab.runId, yaml, tab.prompts);
+        rereadRunBranches(tab.runId);
         set((s) => ({
           openTabs: s.openTabs.map((t) =>
             t.id === id ? { ...t, dirty: false, saveError: undefined } : t,
@@ -335,6 +335,7 @@ export function saveSlice(set: Set, get: Get): Partial<EditState> {
     try {
       if (tab.runId) {
         await saveRunPipeline(tab.runId, libraryYaml, tab.prompts);
+        rereadRunBranches(tab.runId);
         const detail = await fetchRunPipeline(tab.runId);
         set((s) => ({
           openTabs: s.openTabs.map((t) =>

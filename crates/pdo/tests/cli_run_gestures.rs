@@ -156,6 +156,9 @@ async fn a_skipped_node_ends_the_run_which_is_archived_then_forgotten() {
 
     let events = pdo(&daemon, &["run", "events", &run_id]).await;
     assert!(events.ok().contains("\trun_started\t"), "{}", events.stdout);
+    let branches = pdo(&daemon, &["run", "branches", &run_id]).await;
+    let first = "start\tworker\t\ttaken\t\n";
+    assert!(branches.ok().starts_with(first), "{}", branches.stdout);
     let refs = pdo(&daemon, &["run", "refs", &run_id, "--json"])
         .await
         .json();
@@ -210,7 +213,7 @@ async fn a_failed_run_is_reopened_and_an_unknown_run_exits_4() {
 
     assert_eq!(
         pdo(&daemon, &["run", "reopen", &run_id]).await.ok(),
-        format!("{run_id} reopened\n")
+        format!("{run_id} reopened (run running)\n")
     );
     wait_run_status(&daemon, &run_id, "running").await;
 

@@ -75,6 +75,7 @@ function portsMatch(
     if (!deepEqual(np.frontmatter ?? null, lp.frontmatter ?? null)) return false;
     if (!deepEqual(np.when ?? null, lp.when ?? null)) return false;
     if ((np.instructions ?? null) !== (lp.instructions ?? null)) return false;
+    if ((np.required ?? false) !== (lp.required ?? false)) return false;
   }
   return true;
 }

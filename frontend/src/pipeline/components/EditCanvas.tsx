@@ -3,7 +3,7 @@
  * toolbar, lint banner, context menu and modals.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ReactFlow, Background, BackgroundVariant, useNodesState, useEdgesState, useReactFlow, type Node, type Edge, ReactFlowProvider, ViewportPortal } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./canvas.css";
@@ -13,6 +13,7 @@ import type { LibraryPipelineEntry } from "../api/libraryPipelines";
 import RunShellModal from "../../session/components/RunShellModal";
 import RetryAllConfirmModal from "../../run/components/runsList/RetryAllConfirmModal";
 import { useActiveRunState } from "../store/useActiveRunState";
+import { useCanvasEdges } from "../store/useCanvasEdges";
 import { useCanvasNodePlay } from "../store/useCanvasNodePlay";
 import { useRegionSelectionClearsCards } from "../store/useRegionSelectionClearsCards";
 import { useCanvasChildRuns } from "../store/useCanvasChildRuns";
@@ -20,7 +21,7 @@ import { useCanvasCompaction } from "../store/useCanvasCompaction";
 import { CanvasShiftContext, useStoredEdgeWrites } from "../store/useStoredEdgeWrites";
 import { buildNoteNodes, deriveEditNodes } from "./editNodeDerivation";
 import { buildLoopRegionNodes } from "./loopRegionDerivation";
-import { deriveEditEdges, edgeIndexFromId } from "./editEdgeDerivation";
+import { edgeIndexFromId } from "./editEdgeDerivation";
 import { useEditStore } from "../store/editStore";
 import { ViewportWiringGridOverlay } from "./WiringGridOverlay";
 import { LoopRegionNode } from "./LoopRegionNode";
@@ -197,13 +198,10 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
     const noteNodes: Node[] = buildNoteNodes(shown);
     return [...regionNodes, ...placed, ...noteNodes];
   }, [shown, compactCards, placed, activeRunState, editingRun]);
-  const derivedEdges = useMemo(() => (shown ? deriveEditEdges(shown, activeRunState) : []), [shown, activeRunState]);
+  useCanvasEdges(shown, activeRunState, setEdges);
 
   useDrawnNodes(derivedNodes, setNodes);
 
-  useEffect(() => {
-    setEdges(derivedEdges);
-  }, [derivedEdges, setEdges]);
   useRegionSelectionClearsCards(setNodes);
 
   const onNodeDragStop = useCanvasNodeDragStop(shift);
@@ -281,7 +279,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
           onNodeClick={(event, node) => {
             if (event.detail > 0) armTerminalFocus(null); // CORE-494: a node clicked open focuses its terminal.
             onCloseInfo?.(); // Each click opens an inspector, which Pipeline info gives way to.
-            if (node.type === "loopRegion") return; // A region corner or `raise cap`: LoopRegionNode opens its inspector.
+            if (node.type === "loopRegion" || event.defaultPrevented) return; // A loop's corner, badge or `raise cap` opened its inspector.
             // A note (#307), a canvas concept, opens the NoteInspector.
             if (node.type === "note") {
               setSelection({ kind: "note", id: null, noteId: node.id });

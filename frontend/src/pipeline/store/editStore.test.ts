@@ -1693,10 +1693,11 @@ describe("updateNode propagates port changes to edges", () => {
     expect(tab.pipeline.edges[0].source.port).toBe("out");
   });
 
-  it("removes edge when a connected input port is deleted", () => {
+  it("removes edge when a connected input port is deleted, on a node that declares its inputs", () => {
     const nodeA = makeNode({ id: "aaaaaaaa" });
     const nodeB = makeNode({
       id: "bbbbbbbb",
+      type: "end",
       inputs: [
         { name: "in" },
         { name: "extra" },
@@ -1715,6 +1716,50 @@ describe("updateNode propagates port changes to edges", () => {
     const tab = useEditStore.getState().openTabs[0];
     expect(tab.pipeline.edges).toHaveLength(1);
     expect(tab.pipeline.edges[0].target.port).toBe("in");
+  });
+
+  // The inputs of an agent or script node are its edges: what it declares about
+  // one of them says nothing of the others.
+  it.each(["agent", "script"] as const)("keeps every edge into a node of type %s whose first input gets declared, or its last one no longer is", (type) => {
+    const pick = makeNode({ id: "pick", outputs: [{ name: "spec" }] });
+    const notes = makeNode({ id: "side", outputs: [{ name: "notes" }] });
+    const build = makeNode({ id: "build", type, inputs: [] });
+    const edges: EdgeDef[] = [
+      { source: { node: "pick", port: "spec" }, target: { node: "build", port: "spec" } },
+      { source: { node: "side", port: "notes" }, target: { node: "build", port: "notes" } },
+    ];
+    seedTabWithPipeline(makePipeline([pick, notes, build], edges));
+    const shown = () => useEditStore.getState().openTabs[0].pipeline;
+
+    useEditStore.getState().updateNode("build", { inputs: [{ name: "spec", required: true }] });
+    expect(shown().edges).toEqual(edges);
+    expect(shown().nodes[2].inputs).toEqual([{ name: "spec", required: true }]);
+
+    useEditStore.getState().updateNode("build", { inputs: [] });
+    expect(shown().edges).toEqual(edges);
+  });
+
+  it("carries what a node declares about an input along when the output that names it is renamed", () => {
+    const pick = makeNode({ id: "pick", outputs: [{ name: "spec" }, { name: "plan" }] });
+    const other = makeNode({ id: "other", outputs: [{ name: "spec" }] });
+    const build = makeNode({ id: "build", inputs: [{ name: "spec", required: true }] });
+    const pooled = makeNode({ id: "pooled", inputs: [{ name: "spec", required: true }] });
+    const several = makeNode({ id: "several", inputs: [{ name: "spec", required: true }] });
+    const edges: EdgeDef[] = [
+      { source: { node: "pick", port: "spec" }, target: { node: "build", port: "spec" } },
+      { source: { node: "pick", port: "spec" }, target: { node: "pooled", port: "spec" } },
+      { source: { node: "other", port: "spec" }, target: { node: "pooled", port: "spec" } },
+      { source: { node: "pick", ports: ["spec", "plan"] }, target: { node: "several", port: "in" } },
+    ];
+    seedTabWithPipeline(makePipeline([pick, other, build, pooled, several], edges));
+
+    useEditStore.getState().updateNode("pick", { outputs: [{ name: "brief" }, { name: "plan" }] });
+
+    const [, , renamed, still, carried] = useEditStore.getState().openTabs[0].pipeline.nodes;
+    expect(renamed.inputs).toEqual([{ name: "brief", required: true }]);
+    // Another node still brings `spec` there.
+    expect(still.inputs).toEqual([{ name: "spec", required: true }]);
+    expect(carried.inputs).toEqual([{ name: "brief", required: true }]);
   });
 
   it("does not affect edges on other nodes", () => {

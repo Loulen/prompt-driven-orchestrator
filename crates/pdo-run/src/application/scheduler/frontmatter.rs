@@ -172,6 +172,18 @@ pub fn resolve_completed_frontmatter(
     run_state: &state::RunState,
     artifacts_dir: &std::path::Path,
 ) -> HashMap<String, HashMap<String, serde_yaml::Value>> {
+    completed_frontmatter_read_by(pipeline, run_state, |node_id, lap| {
+        resolve_source_frontmatter(pipeline, node_id, lap, artifacts_dir)
+    })
+}
+
+/// [`resolve_completed_frontmatter`], where `read` gives what a node wrote at a
+/// lap: a reader of many laps keeps what it already read.
+pub fn completed_frontmatter_read_by(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    mut read: impl FnMut(&str, i64) -> HashMap<String, serde_yaml::Value>,
+) -> HashMap<String, HashMap<String, serde_yaml::Value>> {
     let mut by_node = HashMap::new();
     for (node_id, node_state) in &run_state.nodes {
         // A `Skipped` node counts as a settled producer: it wrote an empty artifact,
@@ -180,11 +192,12 @@ pub fn resolve_completed_frontmatter(
             continue;
         }
         // A pruned one never ran: a file at its iteration is an earlier lap's, which
-        // its skip left alone (CORE-681), and says nothing of this pass.
-        let fm = if node_state.pruned {
+        // its skip left alone (CORE-681), and says nothing of this pass. A member of
+        // a loop skipped at its last lap is read at the last one it completed.
+        let fm = if run_state.delivers_nothing(node_id) {
             HashMap::new()
         } else {
-            resolve_source_frontmatter(pipeline, node_id, node_state.iter, artifacts_dir)
+            read(node_id, run_state.delivered_lap(node_id))
         };
         by_node.insert(node_id.clone(), fm);
     }
@@ -201,7 +214,7 @@ pub fn resolve_completed_frontmatter(
                     .any(|lap| lap.iter == 1 && lap.status.is_settled_complete())
         });
         if first_item_settled {
-            let fm = resolve_source_frontmatter(pipeline, member, 1, artifacts_dir);
+            let fm = read(member, 1);
             by_node.insert(crate::domain::scheduler::first_item_key(member), fm);
         }
     }

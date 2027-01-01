@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn pipeline_doctor_carries_the_spec_text_and_a_tracing_mode_never_a_gate() {
         let md = PIPELINE_DOCTOR_SKILL_MD;
-        assert!(md.contains("skill_version: 3"));
+        assert!(md.contains("skill_version: 4"));
         assert!(!md.contains("> v8"), "no drafting marker");
         assert!(!md.contains("validée"), "no drafting marker");
         assert!(md.contains("## 0. Start from the human"));
@@ -430,14 +430,17 @@ mod tests {
             "ports: [spec, mockup]",
             "`<port>.<field>`",
             "else: true",
+            "limit: true",
             "max_iter:",
             "region_exhausted",
             "## Convergence",
         ] {
             assert!(yaml.contains(needle), "{needle}");
         }
-        // An exhausted loop is the human's signal (CORE-623): no exhaustion
-        // edge, the run awaits the user, who raises the cap or cancels.
+        // An exhausted loop follows its « limit reached » edge. Without one, it is the
+        // human's signal (CORE-623): the run awaits the user, who raises the cap or
+        // cancels. Never a condition on the lap.
+        assert!(md.contains("`limit: true`"));
         assert!(md.contains("region_exhausted") && md.contains("--max <n>"));
         assert!(!md.contains("exhaustion exit") && !md.contains("its own edge"));
         assert!(!yaml.contains("iter: { gte") && !yaml.contains("exhaustion exit"));

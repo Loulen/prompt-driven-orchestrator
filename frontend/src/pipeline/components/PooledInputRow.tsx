@@ -1,6 +1,9 @@
 import type { PooledInput, PooledInputSource } from "../../lib/derivePooledInputs";
 import { FileText, X } from "lucide-react";
-import { Chip } from "../../shared/ui/kit";
+import { Chip, Segmented } from "../../shared/ui/kit";
+
+/** What the node does when the input never comes. */
+export type IfMissing = "start" | "skip";
 
 /**
  * One derived (emergent) input in the node inspector. Inputs are NOT declared
@@ -13,6 +16,7 @@ export default function PooledInputRow({
   highlighted,
   isLast,
   onDeleteSource,
+  ifMissing,
 }: {
   input: PooledInput;
   highlighted?: boolean;
@@ -22,6 +26,9 @@ export default function PooledInputRow({
    * #843), unticks just this output. The canonical "delete an input" since
    * inputs are emergent. Absent → read-only render. */
   onDeleteSource?: (source: PooledInputSource) => void;
+  /** The question « If it never comes » and its answer. Absent: it would change
+   * nothing. Without `onChange`, the answer is read-only. */
+  ifMissing?: { choice: IfMissing; onChange?: (choice: IfMissing) => void };
 }) {
   const pooled = input.sources.length > 1;
   return (
@@ -72,6 +79,22 @@ export default function PooledInputRow({
           </span>
         ))}
       </span>
+      {ifMissing && (
+        <span className="ei-input__missing" data-testid={`pooled-input-${input.name}-if-missing`}>
+          <span aria-hidden>If it never comes</span>
+          <Segmented<IfMissing>
+            label={`If it never comes: ${input.name}`}
+            size="sm"
+            value={ifMissing.choice}
+            disabled={!ifMissing.onChange}
+            onChange={(choice) => ifMissing.onChange?.(choice)}
+            items={[
+              { value: "start", label: "Start without it", description: "The node runs with its other inputs" },
+              { value: "skip", label: "Skip this node", description: "The node does not run; in a loop, for that lap only" },
+            ]}
+          />
+        </span>
+      )}
     </div>
   );
 }

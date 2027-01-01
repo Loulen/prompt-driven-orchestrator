@@ -49,6 +49,7 @@ pub mod asked_end;
 pub mod attempt;
 pub mod auto_fail;
 pub mod blackboard;
+pub mod branches;
 pub mod build_cache;
 pub mod child_awaiting;
 pub mod children_wait_retry;

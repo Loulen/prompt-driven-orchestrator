@@ -26,6 +26,10 @@ pub const BACK: &str = "back";
 /// again.
 pub const RESET_NODES: &str = "reset_nodes";
 
+/// In the payload of the re-open a command embeds: the nodes their user stopped
+/// that stay stopped. Without it, a re-open runs every stopped node again.
+pub const STILL_STOPPED: &str = "still_stopped";
+
 /// The `source` of a [`NodeInterrupted`](EventKind::NodeInterrupted) that gives
 /// a launch or a resume up.
 pub const SOURCE_SPAWN: &str = "spawn";
@@ -201,10 +205,9 @@ pub enum EventKind {
     /// absent before API 0.41's `runner_name`), `workspace_root` (where it
     /// cloned the Run), and on a relaunch `relaunch_of`. Projects
     /// `RunState::runner`, `runner_name` and `runner_workspace`; the last one
-    /// wins. Absent from every Run
-    /// on the embedded Runner without a provider, and from every journal
-    /// written before Affectations existed: those read as embedded. Wire
-    /// form: `"run_assigned"`.
+    /// wins. Absent from every Run on the embedded Runner without a provider, and
+    /// from every journal written before Affectations existed: those read as
+    /// embedded. Wire form: `"run_assigned"`.
     RunAssigned,
     /// The Run waits for a Runner (API 0.46): its provider answered
     /// `Assignment::Wait` at its creation. Appended right after its

@@ -133,7 +133,7 @@ fn spawned(laps: &[(&str, i64)]) -> Value {
         .iter()
         .map(|(node, iter)| json!({ "node_id": node, "iter": iter }))
         .collect();
-    json!({ "ok": true, "spawned": laps })
+    json!({ "ok": true, "run_status": "running", "spawned": laps })
 }
 
 use EventKind::{
@@ -224,7 +224,10 @@ async fn a_reopen_leaves_the_live_and_the_waiting_neighbours_alone() {
             .new_session(&session, &dir, "exec sleep 60", None)
             .unwrap();
 
-        assert_eq!(parked.reopen().await, spawned(&[("a", 1)]));
+        // `a` runs again, and the Run still asks for its user while `b` does.
+        let mut expected = spawned(&[("a", 1)]);
+        expected["run_status"] = json!(status);
+        assert_eq!(parked.reopen().await, expected);
         assert_eq!(parked.run().await.nodes["b"].status, status);
         assert!(parked.tmux.session_exists(&session), "b keeps its session");
         parked.tmux.kill(&session);
@@ -299,7 +302,8 @@ async fn at_the_session_cap_the_dead_node_waits_and_the_answer_says_so() {
     saturate_session_cap(&parked.state).await;
 
     let answer = parked.reopen().await;
-    assert_eq!(answer["noop"], true, "{answer}");
+    assert_eq!(answer["run_status"], "running", "{answer}");
+    assert_eq!(answer.get("noop"), None, "{answer}");
     let reason = answer["reason"].as_str().unwrap();
     assert!(
         reason.contains("'a' iter 1 throttled into waiting"),
@@ -412,7 +416,7 @@ async fn reopening_a_finished_run_at_the_session_cap_says_the_node_waits() {
         parked.reopen().await,
         json!({
             "ok": true,
-            "noop": true,
+            "run_status": "running",
             "reason": "node 'a' iter 1 throttled into waiting (session cap)",
         })
     );

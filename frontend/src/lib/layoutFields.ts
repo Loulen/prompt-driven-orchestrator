@@ -72,7 +72,7 @@ export const SEMANTIC_FIELDS: Record<SerializerScope, readonly string[]> = {
   outputPort: ["name", "required", "port_type", "frontmatter", "when", "instructions"] satisfies (keyof PortDef)[],
   // `repeated` (#149): the accumulation across iterations, which only the edge
   // carries.
-  edge: ["source", "target", "when", "else", "repeated"] satisfies (keyof EdgeDef)[],
+  edge: ["source", "target", "reason", "when", "else", "limit", "repeated"] satisfies (keyof EdgeDef)[],
   loopRegion: ["id", "kind", "members", "max_iter", "max_cost_usd", "over"] satisfies (keyof LoopRegion)[],
   note: [], // the whole `notes` block is layout — no semantic note field
 };

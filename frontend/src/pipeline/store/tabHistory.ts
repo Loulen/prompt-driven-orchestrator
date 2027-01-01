@@ -3,9 +3,9 @@
  * history (ADR-0014), rekeying a tab, keeping edges in step with ports.
  */
 
-import type { EditorPipelineDef } from "../model/pipeline";
+import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
-import { carriedPorts, withCarriedPorts } from "../../lib/edgePorts";
+import { carriedPorts, emergentInputs, withCarriedPorts } from "../../lib/edgePorts";
 import { requalifyWhen, renameWhenPorts } from "../../lib/whenClause";
 import { isEmergentInputNode } from "../../lib/anchorSide";
 import { hasUnsavedWork, isTabLocked } from "./editState";
@@ -208,6 +208,13 @@ function stillHolds(tab: OpenPipeline, selection: Selection): boolean {
   }
 }
 
+/** The selection once Undo or Redo replaced the pipeline of `tab`: a loop still
+ *  there stays open, its panel shows the value that came back. Anything else is
+ *  dropped, an edge's index going stale with the list of edges. */
+export function selectionAfterUndo(tab: OpenPipeline, selection: Selection): Selection {
+  return selection.kind === "region" && stillHolds(tab, selection) ? selection : { kind: "none", id: null };
+}
+
 // Single-tab replace (#342): `tab` becomes the sole open tab, every `victims`
 // tab is discarded (its undo stack dropped per id — a reused `__run__<runId>`
 // must not inherit a stale stack, ADR-0014). One `set()` patch, no loop.
@@ -290,8 +297,17 @@ export function propagatePortChangesToEdges(
     }
   }
 
+  // The inputs of an agent or script node are its edges (#149): what it declares
+  // about one of them (`required`) takes no other away.
+  const isEmergent = (id: string) => {
+    const type = tab.pipeline.nodes.find((n) => n.id === id)?.type;
+    return type != null && isEmergentInputNode(type);
+  };
+  const keepsUndeclared = edgeSide === "target" && isEmergent(nodeId);
+
+  const before = tab.pipeline.edges;
   const kept: EdgeDef[] = [];
-  for (const edge of tab.pipeline.edges) {
+  for (const edge of before) {
     if (edge[edgeSide].node !== nodeId) {
       kept.push(edge);
       continue;
@@ -300,7 +316,7 @@ export function propagatePortChangesToEdges(
       const renamed = renameMap.get(edge.target.port);
       if (renamed) {
         kept.push({ ...edge, target: { ...edge.target, port: renamed } });
-      } else if (newPortNames.has(edge.target.port)) {
+      } else if (keepsUndeclared || newPortNames.has(edge.target.port)) {
         kept.push(edge);
       }
       // else: the port the edge referenced is gone — drop the edge (no node-side
@@ -321,10 +337,9 @@ export function propagatePortChangesToEdges(
     // An emergent input is named after the output it carries (#149): renaming
     // the output renames that input downstream (CORE-88). A declared input
     // (End's `result`, a switch's `in`) keeps its own name.
-    const targetType = tab.pipeline.nodes.find((n) => n.id === edge.target.node)?.type;
     const inputRename = ports.includes(edge.target.port) ? renameMap.get(edge.target.port) : undefined;
     const target =
-      inputRename && targetType && isEmergentInputNode(targetType)
+      inputRename && isEmergent(edge.target.node)
         ? { ...edge.target, port: inputRename }
         : edge.target;
     kept.push({
@@ -335,5 +350,23 @@ export function propagatePortChangesToEdges(
     });
   }
   tab.pipeline.edges = kept;
+  if (edgeSide === "source" && renameMap.size > 0) {
+    const fed = new Set(before.filter((e) => e.source.node === nodeId && isEmergent(e.target.node)).map((e) => e.target.node));
+    tab.pipeline.nodes = tab.pipeline.nodes.map((n) => (fed.has(n.id) ? withRenamedInputs(n, before, kept, renameMap) : n));
+  }
+}
+
+/** `node` once its emergent inputs follow the outputs renamed upstream: what it
+ *  declares about one of them goes with it, unless another edge still brings the old name. */
+function withRenamedInputs(node: EditorNodeDef, before: EdgeDef[], after: EdgeDef[], renames: Map<string, string>): EditorNodeDef {
+  const namesIn = (edges: EdgeDef[]) =>
+    new Set(edges.filter((e) => e.target.node === node.id).flatMap((e) => emergentInputs(e).map((i) => i.input)));
+  const [had, has] = [namesIn(before), namesIn(after)];
+  const moved = (name: string) => {
+    const to = renames.get(name);
+    return to && had.has(name) && !has.has(name) && has.has(to) && !node.inputs.some((p) => p.name === to) ? to : name;
+  };
+  if (node.inputs.every((p) => moved(p.name) === p.name)) return node;
+  return { ...node, inputs: node.inputs.map((p) => ({ ...p, name: moved(p.name) })) };
 }
 

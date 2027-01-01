@@ -15,10 +15,14 @@ use pdo_runner::Runner;
 use crate::adapters::run_cost::{as_read_from, compute_run_cost_breakdown_cached, CostScope};
 use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::ports::{BoxFuture, LiveFacts};
+use crate::application::scheduler::frontmatter::{
+    resolve_completed_frontmatter, resolve_run_variables,
+};
 use crate::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event};
 use crate::domain::prices::PriceTable;
 use crate::domain::run_cost::loop_cost::loop_costs;
 use crate::domain::run_refs;
+use crate::domain::scheduler::last_verdict;
 use crate::domain::state::{CostStat, LocStat, LoopCost, NodeCost, RunState};
 
 /// The disk of this daemon's Runs.
@@ -322,7 +326,13 @@ pub fn augment_run_state_from_disk(
     // effective cap the scheduler applies at re-entry (`$var` resolved against
     // the Run's variables).
     run_state.loop_costs = loop_costs(&breakdown, events, &pipe.loops);
-    let vars = crate::application::scheduler::frontmatter::resolve_run_variables(pipe, events);
+    let vars = resolve_run_variables(pipe, events);
+    if run_state.awaiting_region_id.is_some() {
+        let tree = crate::application::paths::shared_tree_in(run_dir, run_state.place.no_repo);
+        let artifacts = tree.join(".pdo").join("artifacts");
+        let fields = resolve_completed_frontmatter(pipe, run_state, &artifacts);
+        run_state.awaiting_verdict = last_verdict(pipe, run_state, &fields, &vars);
+    }
     // The live `set_region_max_cost` override wins, as it does at re-entry.
     let caps: Vec<(String, Option<f64>)> = pipe
         .loops

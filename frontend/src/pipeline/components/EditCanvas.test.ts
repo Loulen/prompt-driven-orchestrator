@@ -601,6 +601,23 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
     expect(box).toEqual({ x: 280, y: 174, width: 488, height: 76 });
   });
 
+  it("draws a loop around the frame of the one it holds, whichever comes first", () => {
+    const outer = { id: "outer", kind: "bounded" as const, members: ["start", "impl", "rev"], max_iter: 5 };
+    const alone = deriveLoopRegions(regionPipeline(3), null)[0].box!;
+    for (const outerFirst of [true, false]) {
+      const p = regionPipeline(3);
+      p.loops = outerFirst ? [outer, ...p.loops!] : [...p.loops!, outer];
+      const regions = deriveLoopRegions(p, null);
+      expect(regions.map((r) => r.id)).toEqual(p.loops.map((l) => l.id));
+      const box = (id: string) => regions.find((r) => r.id === id)!.box!;
+      expect(box("review_loop")).toEqual(alone);
+      // Their counters, top right, and their handles, on the right side, are apart.
+      expect(alone.y - box("outer").y).toBe(26);
+      expect(box("outer").x + box("outer").width - (alone.x + alone.width)).toBe(20);
+      expect(box("outer").y + box("outer").height - (alone.y + alone.height)).toBe(20);
+    }
+  });
+
   describe("members the document gives no position for (CORE-708)", () => {
     const CARD = { w: 208, h: 66 };
 
@@ -690,6 +707,20 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
     expect(deriveLoopRegions(regionPipeline(3), run)[0].exhausted).toBe(true);
   });
 
+  it("marks a region closed by hand with no exit to follow, and hands its buttons the Run", () => {
+    const run = makeRunState({ impl: "completed", rev: "completed" });
+    run.nodes.impl.iter = 1;
+    run.nodes.rev.iter = 1;
+    run.status = "awaiting_user";
+    run.awaiting_reason_code = "region_ended_unrouted";
+    run.awaiting_region_id = "review_loop";
+    const decisionOf = () => buildLoopRegionNodes(regionPipeline(3), run).find((n) => n.data.layer === "chrome")!.data.decision;
+    expect(deriveLoopRegions(regionPipeline(3), run)[0].exhausted).toBe(true);
+    expect(decisionOf()).toMatchObject({ run, loop: { regionId: "review_loop", waiting: true } });
+    run.status = "running";
+    expect(decisionOf()).toBeNull();
+  });
+
   it("marks the region budget reached, never exhausted, on a budget park", () => {
     const run = makeRunState({ impl: "completed", rev: "completed" });
     run.nodes.impl.iter = 2;
@@ -713,7 +744,7 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
 
   it("makes room under the cards for the block of a parked region, so it never covers a card", () => {
     // The cards end at y = 200 + 66; the block (20 px high, 4 px off the box's
-    // bottom) gets a 28 px band under the bottom pad.
+    // bottom) gets a 28 px band under the bottom pad, the buttons (28 px) 36 px.
     const cardsBottom = 266;
     const bottom = (r: ReturnType<typeof deriveLoopRegions>[number]) => r.box!.y + r.box!.height;
     const run = makeRunState({ impl: "completed", rev: "completed" });
@@ -725,7 +756,7 @@ describe("deriveLoopRegions — bounded region rendering (ADR-0011 / #148)", () 
     run.awaiting_region_id = "review_loop";
     expect(bottom(deriveLoopRegions(regionPipeline(3), run)[0]) - cardsBottom).toBe(20 + 28);
     run.awaiting_reason_code = "region_exhausted";
-    expect(bottom(deriveLoopRegions(regionPipeline(3), run)[0]) - cardsBottom).toBe(20 + 28);
+    expect(bottom(deriveLoopRegions(regionPipeline(3), run)[0]) - cardsBottom).toBe(20 + 36);
   });
 
   it("renders a single-member region as a badge, not a box", () => {
@@ -840,8 +871,7 @@ describe("buildLoopRegionNodes — box behind, chrome above (#167 / #455)", () =
   });
 
   /**
-   * #455: the header (and the exhausted badge, which carries the #152 "route
-   * from manager" BUTTON) used to live INSIDE the box node. A positioned wrapper
+   * #455: the header (and the buttons of a loop that waits for a person) used to live INSIDE the box node. A positioned wrapper
    * with `z-index: 0` is a stacking context, so no descendant of it can paint
    * above a sibling card — a node overlapping the header band stole every click,
    * and the RegionInspector became unreachable. The two requirements are

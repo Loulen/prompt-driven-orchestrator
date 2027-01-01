@@ -71,9 +71,11 @@ fn waits_for_more_laps(laps: Laps<'_>, region: &LoopRegion) -> bool {
     let (run_state, empty) = (laps.run_state, HashMap::new());
     let vars = vars_under_cap(run_state, region, laps.vars);
     let is_refused = |settled: &NodeState| {
+        let max_iter = effective_region_max_iter(run_state, region, laps.vars);
         let runtime = RegionRuntime {
             current_iter: settled.iter,
-            ..RegionRuntime::new(effective_region_max_iter(run_state, region, laps.vars))
+            max_iter,
+            exhausted: settled.iter >= max_iter,
         };
         let fields = laps.frontmatter_by_node.get(&settled.node_id);
         let fields = fields.unwrap_or(&empty);
@@ -119,20 +121,16 @@ pub fn reopened_by_a_lap(
         counter.current_iter = lap;
     }
     for id in &reopened {
-        run.nodes.remove(id);
+        run.take_back_skip(id);
     }
     // One that stays dead kills in turn what it alone leads to.
     loop {
         let dead = unreachable_nodes(pipeline, &run, frontmatter_by_node, vars);
         let before = reopened.len();
-        reopened.retain(|id| !dead.iter().any(|(node, _)| node == id));
+        reopened.retain(|id| !dead.iter().any(|skip| skip.node_id == *id));
         if reopened.len() == before {
             return reopened;
         }
-        for (id, _) in dead {
-            if let Some(skipped) = run_state.nodes.get(&id) {
-                run.nodes.insert(id, skipped.clone());
-            }
-        }
+        record_skips(&mut run, &dead);
     }
 }

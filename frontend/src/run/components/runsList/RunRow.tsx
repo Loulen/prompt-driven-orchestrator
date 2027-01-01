@@ -151,6 +151,7 @@ export default function RunRow({
     forget: whyNot("delete"),
     pause: whyNot("pause_run"),
     resume: whyNot("resume_run"),
+    cancel: whyNot("cancel_run"),
     retryAll: whyNot("retry_all"),
   };
   const canCleanup = !isArchived;

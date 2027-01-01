@@ -5,19 +5,23 @@ use std::collections::BTreeSet;
 
 use tokio::sync::OwnedRwLockWriteGuard;
 
+use super::reeval::re_evaluate_after_routing;
 use super::*;
 use crate::application::rearm_sandbox::Rearmed;
-use crate::application::reopen::{append_reopen_for_route, routing_reopens, take_back_skips};
+use crate::application::reopen::{
+    append_reopen_for_loop, append_reopen_for_route, routing_reopens, stopped_by_a_person,
+    take_back_skips,
+};
 use crate::domain::graph_resolver::downstream_subgraph_excluding;
 
 /// Who takes back the skips of the branches not taken when a command re-opens
 /// its Run.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Skips {
-    /// The re-open, all of them.
+    /// The re-open, all of them. The nodes a person stopped stay so.
     Reopen,
-    /// The gesture's own event did, for those it reaches: the others stay.
-    Gesture,
+    /// The gesture's own event did, for those it reaches: the others stay, as do
+    /// the nodes `still_stopped`.
+    Gesture { still_stopped: Vec<String> },
 }
 
 /// A Run a command on the routing is about to write to: its container up if the
@@ -37,7 +41,7 @@ impl Held {
     pub(super) async fn take(
         state: &Arc<Runs>,
         mut run_state: state::RunState,
-        reopens: fn(&state::RunState) -> bool,
+        reopens: impl Fn(&state::RunState) -> bool,
     ) -> Result<Self, Box<Response>> {
         let run_id = run_state.run_id.clone();
         loop {
@@ -75,6 +79,17 @@ impl Held {
         &self.rearmed.run_state
     }
 
+    /// The command is refused: nothing written, the container as it was.
+    async fn give_up(self) {
+        drop(self.reset);
+        self.rearmed.settle().await;
+    }
+
+    /// Does the command re-open the Run?
+    pub(super) fn reopens(&self) -> bool {
+        self.reopens
+    }
+
     /// Write `command`, then the re-open of the Run if it needs one: the event
     /// of every command on the routing. `Err`: nothing written.
     pub(super) async fn issue(
@@ -97,8 +112,10 @@ impl Held {
         if reopens {
             let ended = &rearmed.run_state;
             let reopened = match skips {
-                Skips::Reopen => append_reopen(state, ended, "resume_run").await,
-                Skips::Gesture => append_reopen_for_route(state, &ended.run_id).await,
+                Skips::Reopen => append_reopen_for_loop(state, ended).await,
+                Skips::Gesture { still_stopped } => {
+                    append_reopen_for_route(state, &ended.run_id, &still_stopped).await
+                }
             };
             if let Err(e) = reopened {
                 error!(
@@ -152,6 +169,10 @@ pub(super) async fn force_route(
             )
                 .into_response();
         }
+        // Before the container of an ended Run comes up, which may take minutes.
+        if let Some(refused) = too_late(pipeline, &run_state, &target) {
+            return refused;
+        }
     } else {
         warn!("force_route: pipeline snapshot unreadable for run {run_id}; skipping endpoint validation");
     }
@@ -160,6 +181,15 @@ pub(super) async fn force_route(
         Ok(held) => held,
         Err(refused) => return *refused,
     };
+    // Asked again: a node may have started since.
+    let refused = snapshot
+        .as_ref()
+        .and_then(|pipeline| too_late(pipeline, held.run_state(), &target));
+    if let Some(refused) = refused {
+        held.give_up().await;
+        return refused;
+    }
+    let before = Standing::of(held.run_state());
 
     let mut cmd_event = event::Event {
         id: None,
@@ -174,17 +204,77 @@ pub(super) async fn force_route(
             "target": target,
         })),
     };
+    let mut still_stopped = Vec::new();
     if let Some(pipeline) = &snapshot {
+        still_stopped = stopped_out_of_reach(pipeline, held.run_state(), &target);
         let skips = skips_in_the_way(pipeline, held.run_state(), &from, &target);
         take_back_skips(&state, held.run_state(), &skips, &mut cmd_event);
     }
-    if let Err(e) = held.issue(&state, cmd_event, Skips::Gesture).await {
+    let reopened = held.reopens();
+    let skips = Skips::Gesture { still_stopped };
+    if let Err(e) = held.issue(&state, cmd_event, skips).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let summary = re_evaluate_after_routing(&state, &run_id, reopened).await;
     info!("force_route: {from} -> {target} in run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    let says_why = summary.terminal.is_some() || !summary.spawned.is_empty();
+    let (events, after) = match load_projected(&state, &run_id).await {
+        Ok(loaded) => loaded,
+        Err(refusal) => return *refusal,
+    };
+    let mut answer = summary.into_body(&before, &after);
+    let awaited = match &snapshot {
+        Some(pipeline) => awaited_by(&state, &events, &after, pipeline, &from),
+        None => Vec::new(),
+    };
+    if let (false, Some(answer)) = (awaited.is_empty(), answer.as_object_mut()) {
+        // The route is taken, and its target will start: not a `noop`.
+        answer.remove("noop");
+        if !says_why {
+            let nodes: Vec<String> = awaited.iter().map(|id| format!("'{id}'")).collect();
+            let why = format!("'{target}' waits for {}", nodes.join(", "));
+            answer.insert("reason".into(), why.into());
+        }
+        answer.insert("waits_for".into(), awaited.into());
+    }
+    (StatusCode::OK, Json(answer)).into_response()
+}
+
+/// The `409` of a route forced to `target` once a node it leads to already ran.
+fn too_late(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    target: &str,
+) -> Option<Response> {
+    let ran = scheduler::already_ran_after(pipeline, run_state, target);
+    if ran.is_empty() {
+        return None;
+    }
+    let body = serde_json::json!({
+        "error": "next_node_already_ran",
+        "message": scheduler::too_late_reason(pipeline, run_state, target, &ran),
+        "already_ran": ran,
+    });
+    Some((StatusCode::CONFLICT, Json(body)).into_response())
+}
+
+/// The nodes the target of the route forced from `from` waits for, on the Run as
+/// the command left it. None in a Run that is over: nothing starts there.
+fn awaited_by(
+    state: &Runs,
+    events: &[event::Event],
+    run_state: &state::RunState,
+    pipeline: &pipeline::PipelineDef,
+    from: &str,
+) -> Vec<String> {
+    if run_state.status.is_terminal() {
+        return Vec::new();
+    }
+    let vars = resolve_run_variables(pipeline, events);
+    let artifacts_dir = run_artifacts_dir(state, run_state);
+    let frontmatter = resolve_completed_frontmatter(pipeline, run_state, &artifacts_dir);
+    scheduler::awaited_by_a_route(pipeline, run_state, from, &frontmatter, &vars)
 }
 
 /// The skips a route forced from `from` to `target` takes back: `target`, when
@@ -205,6 +295,33 @@ fn skips_in_the_way(
     if over || !run_state.is_pruned(target) || run_state.is_pruned(from) {
         return Vec::new();
     }
+    let mut reached = reached_from(pipeline, run_state, target);
+    reached.retain(|id| run_state.is_pruned(id));
+    reached.into_iter().collect()
+}
+
+/// The nodes a route forced to `target` in a Run that waits for its user leaves
+/// stopped: those it does not lead to. Their user stopped them, and starts them
+/// again. A Run that ended stopped its nodes itself: they run again.
+fn stopped_out_of_reach(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    target: &str,
+) -> Vec<String> {
+    let mut stopped = stopped_by_a_person(run_state);
+    if !stopped.is_empty() {
+        let reached = reached_from(pipeline, run_state, target);
+        stopped.retain(|id| !reached.contains(id));
+    }
+    stopped
+}
+
+/// `target` and what comes after it, along the edges or the routes forced earlier.
+fn reached_from(
+    pipeline: &pipeline::PipelineDef,
+    run_state: &state::RunState,
+    target: &str,
+) -> BTreeSet<String> {
     let back_edges = loop_region::bounded_reentry_edges(pipeline);
     let mut reached: BTreeSet<String> = BTreeSet::new();
     let mut to_walk = vec![target.to_string()];
@@ -217,6 +334,5 @@ fn skips_in_the_way(
             }
         }
     }
-    reached.retain(|id| run_state.is_pruned(id));
-    reached.into_iter().collect()
+    reached
 }

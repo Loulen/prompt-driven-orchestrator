@@ -121,6 +121,29 @@
     gap: var(--g-2);
     min-width: 0;
   }
+  /* A lap of an edge in its Run: the outcome, then what was read. */
+  .ei-lap {
+    display: flex;
+    align-items: center;
+    gap: var(--g-1);
+    min-width: 0;
+  }
+  .ei-lap > .d-chip {
+    flex: none;
+  }
+  /* The target of a taken edge waits for a branch at work. */
+  .ei-wait {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--g-1);
+    margin: var(--g-1) 0 0;
+    font-size: var(--fs-sm);
+    color: var(--color-st-await);
+  }
+  .ei-wait > svg {
+    flex: none;
+    margin-top: 1px;
+  }
   /* The External source of a Run (its Provenance): its label, underlined, links. */
   .ei-src {
     display: inline-flex;
@@ -349,6 +372,23 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs);
   }
+  /* « If it never comes »: under the source, its choice at the right */
+  .ei-input__missing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px var(--g-3);
+    padding: 3px 0 2px 20px;
+    color: var(--text-2);
+  }
+  /* read-only, the choice made still reads: only the other one is dimmed */
+  .ei-input__missing .d-seg[aria-disabled] {
+    opacity: 1;
+  }
+  .ei-input__missing .d-seg__btn:disabled:not([aria-checked="true"]) {
+    color: var(--text-3);
+  }
   .ei-input__src {
     display: inline-flex;
     align-items: center;
@@ -359,6 +399,19 @@
   }
 
   /* ---------------------------------------------------------------- toggles, notes */
+  /* what a « limit reached » edge says in place of its conditions */
+  .ei-limit {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--g-2);
+    padding: 2px var(--pad-x) var(--g-3);
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+  }
+  .ei-limit > svg {
+    flex: none;
+    margin-top: 2px;
+  }
   .ei-note {
     display: flex;
     align-items: flex-start;
@@ -1748,6 +1801,24 @@
     cursor: pointer;
   }
   .ei-budget__region:hover { text-decoration: underline; }
+
+  /* ---------------------------------------------------- a loop that waits for a decision */
+  .ei-decision { padding: 0 var(--g-4) var(--g-3); }
+  .ei-decision__details { padding: 0 var(--g-4) var(--g-3); color: var(--text-3); font-size: var(--fs-xs); }
+  .ei-decision__details > summary { cursor: pointer; }
+  .ei-decision__details > pre {
+    margin: var(--g-2) 0 0;
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ei-laps { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--g-3); }
+  .ei-laps__count { color: var(--text-2); }
+  .ei-laps__count strong { color: var(--text-1); font-weight: var(--w-medium); }
+  .loop-decision { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--g-2) var(--g-3); min-width: 0; }
+  .loop-decision .loop-decision__continue { flex: 0 1 auto; min-width: 0; }
+  .loop-decision__exit { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* --------------------------- « Edit for this run » on a region (raise cap) */
   .ei[data-run-edit] {

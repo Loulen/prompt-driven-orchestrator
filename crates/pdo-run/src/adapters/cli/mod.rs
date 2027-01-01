@@ -11,6 +11,7 @@
 //! [`RunGesture`]) and on a node (`pdo node`, [`NodeAction`]) are thin clients
 //! of the shared one (`pdo_platform::adapters::cli::daemon`).
 
+mod branch_lines;
 mod complete;
 mod disk;
 mod node;

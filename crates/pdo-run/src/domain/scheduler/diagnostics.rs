@@ -2,7 +2,7 @@
 //! the prose it carries: which edges were candidates and why none fired.
 
 use super::*;
-use crate::domain::state::PARK_UNROUTED;
+use crate::domain::state::{NodeStatus, PARK_UNROUTED};
 
 /// Explicit park on an unrouted convergence (ADR-0011). A convergence whose
 /// branches are ALL dead is never spawned and becomes dead itself; the cascade
@@ -48,17 +48,43 @@ pub(super) fn unrouted_interrupt(
         fired_indices,
         frontmatter_fields,
     );
-    Some(SchedulerAction::Interrupt {
-        reason_code: PARK_UNROUTED.to_string(),
-        region_id: None,
-        node_id: Some(completed_node_id.to_string()),
-        message: format!(
+    let closed = closed_inputs(pipeline, run_state, frontmatter_by_node, resolved_vars);
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+    let leads_to_a_skip = || {
+        let mut skipped = closed.iter();
+        skipped.any(|(id, _)| laps.leads_unplayed(completed_node_id, id))
+    };
+    let mut edges = pipeline.edges.iter();
+    let took_no_edge =
+        fired_indices.is_empty() && edges.any(|e| e.source.node == completed_node_id);
+    let message = if closed.is_empty() || (took_no_edge && !leads_to_a_skip()) {
+        // Its own verdict stops the Run; a skip that closes another way is a note.
+        format!(
             "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
              but conditional routing suppressed every path to End (no live branch \
              reaches End). Candidate edges:\n{candidates}\n\
              Route it explicitly with force_route (source '{completed_node_id}' \
-             -> a target), or adjust the verdict the edges read."
-        ),
+             -> a target), or adjust the verdict the edges read.{}",
+            closed_inputs_note(&closed)
+        )
+    } else {
+        // The edges of this node may all have fired: a skip on the way is the cause.
+        let skipped: Vec<String> = closed.iter().map(|(id, _)| format!("'{id}'")).collect();
+        format!(
+            "unrouted: node '{completed_node_id}' (iter {source_iter}) completed \
+             but no live branch reaches End: {} {} skipped, a required input can no \
+             longer arrive.{}\nCandidate edges:\n{candidates}\n\
+             Route the Run explicitly with force_route (a completed node -> a target).",
+            skipped.join(", "),
+            if skipped.len() > 1 { "are" } else { "is" },
+            closed_inputs_note(&closed)
+        )
+    };
+    Some(SchedulerAction::Interrupt {
+        reason_code: PARK_UNROUTED.to_string(),
+        region_id: None,
+        node_id: Some(completed_node_id.to_string()),
+        message,
     })
 }
 
@@ -108,7 +134,15 @@ fn is_after_a_loop(pipeline: &PipelineDef, id: &str) -> bool {
 /// The `unrouted` park when pruning the branches not taken leaves `End` with no
 /// live branch: a required input of a node died while its other inputs fired,
 /// and that node was the way to `End` (ADR-0011, ADR-0082).
-pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
+pub(super) fn unrouted_by_pruning(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    pruned: &[String],
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> SchedulerAction {
+    let closed = closed_inputs(pipeline, run_state, frontmatter_by_node, vars);
+    let details = closed_inputs_note(&closed);
     SchedulerAction::Interrupt {
         reason_code: PARK_UNROUTED.to_string(),
         region_id: None,
@@ -116,7 +150,7 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
         message: format!(
             "unrouted: {} skipped because its branch was not taken, and no live branch \
              reaches End any more. Route the Run explicitly with force_route (a completed \
-             node -> a target).",
+             node -> a target).{details}",
             pruned
                 .iter()
                 .map(|id| format!("'{id}'"))
@@ -143,6 +177,9 @@ pub fn end_is_dead(
         matches!(action, SchedulerAction::Spawn { node_id, .. }
             if !run_state.nodes.contains_key(node_id))
     };
+    if a_forced_route_goes_on(pipeline, run_state, frontmatter_by_node, vars) {
+        return false;
+    }
     pipeline
         .nodes
         .iter()
@@ -174,6 +211,16 @@ pub(super) fn yaml_token(v: &serde_yaml::Value) -> String {
             .unwrap_or_default()
             .trim()
             .replace('\n', " "),
+    }
+}
+
+/// What lets `edge` fire, as the diagnostics name it.
+fn guard_of(edge: &pdo_pipeline::domain::pipeline::EdgeDef) -> String {
+    match &edge.when {
+        _ if edge.limit => "limit reached".to_string(),
+        _ if edge.is_else => "else".to_string(),
+        Some(when) => format!("when {}", yaml_token(when)),
+        None => "(unconditional)".to_string(),
     }
 }
 
@@ -219,13 +266,7 @@ pub(super) fn describe_candidate_edges(
         if edge.source.node != source_node_id {
             continue;
         }
-        let guard = if edge.is_else {
-            "else".to_string()
-        } else if let Some(when) = &edge.when {
-            format!("when {}", yaml_token(when))
-        } else {
-            "(unconditional)".to_string()
-        };
+        let guard = guard_of(edge);
         let fired = fired_indices.contains(&idx);
         // The values the routing read: the edge's own view, carried outputs first.
         let fields = edge_router::edge_fields(frontmatter_fields, edge);
@@ -288,13 +329,7 @@ pub(super) fn describe_region_exit_edges(
         {
             continue;
         }
-        let guard = if edge.is_else {
-            "else".to_string()
-        } else if let Some(when) = &edge.when {
-            format!("when {}", yaml_token(when))
-        } else {
-            "(unconditional)".to_string()
-        };
+        let guard = guard_of(edge);
         let single = [edge];
         let fired =
             !edge_router::fired_edges(&single, frontmatter_fields, resolved_vars, current_iter)
@@ -337,4 +372,22 @@ pub(super) fn describe_region_exit_edges(
     } else {
         lines.join("\n")
     }
+}
+
+/// What the park of `region` adds when a person stopped some of its members: their
+/// names, a Retry of which takes the lap up again. Empty when there are none.
+pub(super) fn stopped_members(
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+) -> String {
+    let mut stopped: Vec<&str> = region.members.iter().map(String::as_str).collect();
+    stopped.retain(|id| run_state.node_status(id) == Some(&NodeStatus::Stopped));
+    if stopped.is_empty() {
+        return String::new();
+    }
+    stopped.sort_unstable();
+    format!(
+        "\nIts lap was cut short, blocked behind: {}. Retry what was stopped to finish it.",
+        stopped.join(", ")
+    )
 }

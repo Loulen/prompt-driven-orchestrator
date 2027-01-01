@@ -11,6 +11,7 @@ use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
 
 use crate::fakes::*;
+use crate::loop_laps::{end, launch, starts, yaml_of};
 
 /// `start → end`, nothing else.
 const START_END: &str = r#"name: start-end
@@ -209,6 +210,28 @@ async fn a_start_to_end_run_that_waits_for_its_root_ends_once_the_root_completes
         kinds(&w, "r1")
     );
     assert_eq!(completions(&w, "r1"), 1);
+}
+
+/// Without the option either: `Start` led to `End` as soon as the Run started, and
+/// the Run still waits for the nodes it launched, and what follows them.
+#[tokio::test]
+async fn a_start_that_leads_to_end_and_to_nodes_waits_for_them() {
+    let edges = [
+        ("start", "end", ""),
+        ("start", "a", ""),
+        ("start", "b", ""),
+        ("a", "after", ""),
+    ];
+    for sweep_first in [false, true] {
+        let w = launch(&yaml_of(&edges, "a, b, after", "")).await;
+        assert_eq!(starts(&w), ["a1", "b1"]);
+        for node in ["b", "a", "after"] {
+            assert_eq!(state(&w, "r1").status, RunStatus::Running, "before {node}");
+            end(&w, sweep_first, node, 1, "x").await;
+        }
+        assert_eq!(state(&w, "r1").status, RunStatus::Completed);
+        assert_eq!(completions(&w, "r1"), 1);
+    }
 }
 
 /// The end evaluated at launch never doubles the end owned by a completion:

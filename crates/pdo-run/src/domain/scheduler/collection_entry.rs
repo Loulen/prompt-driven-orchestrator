@@ -18,7 +18,8 @@ type Fields = HashMap<String, serde_yaml::Value>;
 ///
 /// An empty list still emits `CollectionEmpty` + `CollectionDone` and fires the
 /// barrier targets, so a vacuous region never stalls the Run. Not while a route
-/// forced here is still to come: its source may bring the list.
+/// forced here is still to come: its source may bring the list. A required input
+/// that can no longer arrive starts nothing: the entry is skipped (CORE-750).
 ///
 /// A route forced here comes through this entry too: it stands in for the
 /// condition of an edge, not for the wait. When it must wait, the producer that
@@ -37,7 +38,10 @@ pub(super) fn handle_collection_entry(
 ) -> Vec<SchedulerAction> {
     let entry = collection_entry(laps.pipeline, region);
     let completed_id = completed.map(|(id, _)| id);
-    if is_decided(laps, region, &entry) || !is_ready(laps, region, &entry, completed_id, settled) {
+    if is_decided(laps, region, &entry)
+        || !is_ready(laps, region, &entry, completed_id, settled)
+        || closed_required_input(laps, &entry).is_some()
+    {
         return Vec::new();
     }
     let list = the_list(laps, region, &entry, completed);
@@ -79,7 +83,7 @@ pub(super) fn extend_with_one_fan_out(
 }
 
 /// Did the collection already fan out, or was its branch skipped?
-fn is_decided(laps: Laps<'_>, region: &LoopRegion, entry: &str) -> bool {
+pub(super) fn is_decided(laps: Laps<'_>, region: &LoopRegion, entry: &str) -> bool {
     let fanned_out = &laps.run_state.collection_states;
     fanned_out.contains_key(region.id.as_str()) || laps.run_state.is_pruned(entry)
 }
@@ -92,10 +96,20 @@ fn is_ready(
     completed: Option<&str>,
     settled: &[&str],
 ) -> bool {
-    feeders(laps, region, entry).into_iter().all(|src| {
-        feeder_resolved(laps, src, entry, completed, settled)
-            || left_behind_by_a_route(laps, src, entry)
-    })
+    collection_held_by(laps, region, entry, completed, settled).is_empty()
+}
+
+/// The producers the entry of `region` still waits for.
+pub(super) fn collection_held_by<'a>(
+    laps: Laps<'a>,
+    region: &LoopRegion,
+    entry: &str,
+    completed: Option<&str>,
+    settled: &[&str],
+) -> Vec<&'a str> {
+    let mut held = feeders(laps, region, entry);
+    held.retain(|src| !feeder_resolved(laps, src, entry, completed, settled));
+    held
 }
 
 /// Start `entry` once per item of `list`, no list being an empty one.
@@ -167,7 +181,7 @@ pub fn released_collections(
     let dead = unreachable_nodes(pipeline, run_state, frontmatter_by_node, vars);
     held.filter(|r| {
         let entry = collection_entry(pipeline, r);
-        !dead.iter().any(|(id, _)| *id == entry)
+        !dead.iter().any(|skip| skip.node_id == entry)
     })
     .flat_map(|r| handle_collection_entry(laps, r, None, &[]))
     .collect()
@@ -205,10 +219,6 @@ pub(super) fn is_fed(laps: Laps<'_>, region: &LoopRegion) -> bool {
 /// nor a node that comes after the entry: neither can precede its first run.
 fn feeders<'a>(laps: Laps<'a>, region: &LoopRegion, entry: &str) -> Vec<&'a str> {
     let pipeline = laps.pipeline;
-    let is_start = |id: &str| {
-        let mut nodes = pipeline.nodes.iter();
-        nodes.any(|n| n.id == id && n.node_type == NodeType::Start)
-    };
     let after = graph_resolver::downstream_subgraph_excluding(
         pipeline,
         entry,
@@ -221,7 +231,7 @@ fn feeders<'a>(laps: Laps<'a>, region: &LoopRegion, entry: &str) -> Vec<&'a str>
         .filter(|e| crate::domain::on_demand::edge_counts(pipeline, laps.run_state, e))
         .map(|e| e.source.node.as_str())
         .filter(|src| !region.members.iter().any(|m| m == src))
-        .filter(|src| !is_start(src) && !after.contains(*src))
+        .filter(|src| !is_start(pipeline, src) && !after.contains(*src))
         .collect();
     let mut seen = HashSet::new();
     feeders.retain(|src| seen.insert(*src));

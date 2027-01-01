@@ -30,7 +30,7 @@ export interface PipelineFacts {
     agent_choice?: AgentChoice | null;
     isolated_worktree?: boolean | null;
   }[];
-  edges: Pick<EdgeDef, "source" | "target" | "when" | "else">[];
+  edges: Pick<EdgeDef, "source" | "target" | "when" | "else" | "limit">[];
   /** Each node's prompt, by node id. */
   prompts: Record<string, string>;
 }
@@ -117,7 +117,7 @@ export function pipelineDetails(pipeline: PipelineFacts): string {
     lines.push("", "Edges:");
     for (const edge of pipeline.edges) {
       const from = edge.source.port ?? edge.source.ports?.join(",") ?? "";
-      const guard = edge.else ? " (else)" : edge.when ? " (conditional)" : "";
+      const guard = edge.limit ? " (limit reached)" : edge.else ? " (else)" : edge.when ? " (conditional)" : "";
       lines.push(`- ${name(edge.source.node)}${from ? `.${from}` : ""} -> ${name(edge.target.node)}.${edge.target.port}${guard}`);
     }
   }

@@ -13,7 +13,7 @@ use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
 use tokio::sync::Notify;
 
-use crate::end_race::command;
+use crate::end_race::send;
 use crate::fakes::*;
 use crate::loop_laps::{end, launch, log_end, route, starts, yaml_of, Edge};
 
@@ -211,6 +211,15 @@ async fn a_member_that_ends_while_its_sibling_is_launched_does_not_park_the_run(
     lap_2_ends_the_run(&w, "c ends before d is launched").await;
 }
 
+/// A route forced from `d` to `target` is in the log, nothing follows yet.
+fn log_forced_route(w: &World, target: &str) {
+    let mut forced = event("r1", EventKind::CommandIssued, None);
+    forced.payload = Some(serde_json::json!({
+        "command": "force_route", "from": "d", "target": target
+    }));
+    w.store.events.lock().unwrap().push(forced);
+}
+
 /// Nobody asks for another lap, but a person routes `d` to `End` while the wait
 /// is about to be written.
 #[tokio::test]
@@ -220,11 +229,7 @@ async fn a_route_forced_before_the_wait_is_written_keeps_the_run_going() {
     log_end(&w, "c", 1, "FAIL").await;
     let writes = w.runs.admission_lock().lock().await;
     tokio::join!(route(&w, false, "c"), async {
-        let mut forced = event("r1", EventKind::CommandIssued, None);
-        forced.payload = Some(serde_json::json!({
-            "command": "force_route", "from": "d", "target": "end"
-        }));
-        w.store.events.lock().unwrap().push(forced);
+        log_forced_route(&w, "end");
         drop(writes);
     });
     assert_completed_without_a_wait(&w, "route forced meanwhile");
@@ -265,20 +270,40 @@ async fn a_lap_that_leads_nowhere_waits_for_the_user() {
     }
 }
 
-/// A route forced from `d` to the entry replaces its edge back and opens no lap:
-/// the Run waits again, at once.
-#[tokio::test]
-async fn a_route_forced_to_the_entry_does_not_pass_for_a_lap_asked_for() {
-    let w = c_and_d_at_work(&ONE_EXITS_ONE_LOOPS, "a, c, d").await;
-    end(&w, false, "c", 1, "FAIL").await;
-    end(&w, false, "d", 1, "PASS").await;
-    assert_eq!(state(&w, "r1").status, RunStatus::AwaitingUser);
-    let forced = serde_json::json!({ "kind": "force_route", "from": "d", "target": "a" });
-    command(&w, forced).await;
-    let run = state(&w, "r1");
-    assert_eq!(starts(&w), ["a1", "c1", "d1"]);
+fn assert_waits_on_lap_1(w: &World) {
+    let run = state(w, "r1");
+    assert_eq!(starts(w), ["a1", "c1", "d1"]);
     assert_eq!(
         (run.status, run.awaiting_reason_code.as_deref()),
         (RunStatus::AwaitingUser, Some("unrouted"))
     );
+}
+
+/// The nodes after the entry already ran in this lap: a route forced there comes
+/// too late, and the Run goes on waiting.
+#[tokio::test]
+async fn a_route_forced_to_the_entry_is_refused_and_the_run_still_waits() {
+    let w = c_and_d_at_work(&ONE_EXITS_ONE_LOOPS, "a, c, d").await;
+    end(&w, false, "c", 1, "FAIL").await;
+    end(&w, false, "d", 1, "PASS").await;
+    assert_waits_on_lap_1(&w);
+    let forced = serde_json::json!({ "kind": "force_route", "from": "d", "target": "a" });
+    let (status, answer) = send(&w, forced).await.await.unwrap();
+    assert_eq!(
+        (status, &answer["error"]),
+        (409, &serde_json::json!("next_node_already_ran"))
+    );
+    assert_waits_on_lap_1(&w);
+}
+
+/// The same route, already in the log of a Run begun before that refusal: it
+/// replaces the edge back of `d` and opens no lap, so the Run waits.
+#[tokio::test]
+async fn a_route_forced_to_the_entry_does_not_pass_for_a_lap_asked_for() {
+    let w = c_and_d_at_work(&ONE_EXITS_ONE_LOOPS, "a, c, d").await;
+    log_end(&w, "d", 1, "PASS").await;
+    log_end(&w, "c", 1, "FAIL").await;
+    log_forced_route(&w, "a");
+    route(&w, false, "c").await;
+    assert_waits_on_lap_1(&w);
 }

@@ -18,7 +18,7 @@ use crate::application::scheduler::interpreter::{
     self as scheduler_interpreter, ActionOutcome, SpawnDedup,
 };
 use crate::application::scheduler::node_completion::settle_loops_collections_and_end;
-use crate::domain::scheduler;
+use crate::domain::scheduler::{self, Unreachable};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
 
@@ -70,7 +70,7 @@ async fn prune(state: &Runs, run_id: &str, drive_on: bool) {
         };
         let pipeline = parse_result.pipeline;
 
-        // Bound: at most one skip per node over the whole sweep.
+        // Bound: each pass skips a node, at most once each.
         if passes > pipeline.nodes.len() {
             return;
         }
@@ -161,23 +161,21 @@ async fn release_pruned(state: &Runs, ctx: &SpawnContext<'_>, pruned: &[String])
     false
 }
 
-/// Skip each of `skips` — `(node_id, reason)` as [`scheduler::unreachable_nodes`]
-/// returns them — with an empty output, so a downstream resolver finds a
-/// concrete artifact rather than a missing file, unless one is already there: a
-/// member of a loop that ran in an earlier lap, reset by a Retry before the
-/// loop, keeps its files (CORE-681). Returns the nodes skipped. Fires no edge:
-/// that is the caller's business.
+/// Skip each of `skips`, at its lap, with an empty output, so a downstream
+/// resolver finds a concrete artifact rather than a missing file, unless one is
+/// already there: a member of a loop that ran in an earlier lap, reset by a
+/// Retry before the loop, keeps its files (CORE-681). Returns the nodes skipped.
+/// Fires no edge: that is the caller's business.
 pub(crate) async fn append_auto_skips(
     state: &Runs,
     run_id: &str,
     pipeline: &pipeline::PipelineDef,
     artifacts_dir: &std::path::Path,
-    skips: &[(String, String)],
+    skips: &[Unreachable],
 ) -> Vec<String> {
     let mut skipped_ids = Vec::new();
-    for (node_id, reason) in skips {
-        // A structurally-unreachable node never started, so it skips at iter 1.
-        let iter = 1;
+    for skip in skips {
+        let (node_id, iter, reason) = (&skip.node_id, skip.iter, &skip.reason);
         if let Err(e) = crate::application::node::primitives::write_missing_skip_outputs(
             pipeline,
             node_id,

@@ -26,6 +26,8 @@ export type RunGesture =
   | "cleanup_run"
   | "rename_run"
   | "end_region"
+  | "bump_region"
+  | "force_route"
   | "start_manager"
   | "stop_manager"
   | "delete";
@@ -49,6 +51,8 @@ export const RUN_VIEW_GESTURES: readonly RunGesture[] = [
   "retry_all",
   "cleanup_run",
   "end_region",
+  "bump_region",
+  "force_route",
   "start_manager",
   "stop_manager",
 ];
@@ -56,6 +60,7 @@ export const RUN_VIEW_GESTURES: readonly RunGesture[] = [
 /** The gestures of a row of the Runs list (its icons, its menu, the bulk bar). */
 export const RUN_ROW_GESTURES: readonly RunGesture[] = [
   "pause_run",
+  "cancel_run",
   "resume_run",
   "retry_all",
   "cleanup_run",

@@ -1,6 +1,8 @@
 //! The commands on a loop: extend a legacy `loop` node's cycle, bump or end a
 //! region, set a bounded region's cap in flight.
 
+use super::closed_loop::{answer_closed, is_closed};
+use super::reeval::re_evaluate_after_routing;
 use super::routing::{Held, Skips};
 use super::*;
 use crate::application::reopen::routing_reopens;
@@ -12,6 +14,26 @@ fn extension_reopens(run_state: &state::RunState) -> bool {
         run_state.status,
         state::RunStatus::Halted | state::RunStatus::Failed
     ) || run_state.is_parked_by_routing()
+}
+
+/// Does a new cap on `region_id` re-open this Run? As any command on the routing,
+/// unless the Run waits because a node of that loop failed or was stopped: the cap
+/// changes nothing to it. The Run keeps its reason, and the node its Retry.
+fn cap_reopens(
+    pipeline: Option<&pipeline::PipelineDef>,
+    run_state: &state::RunState,
+    region_id: &str,
+) -> bool {
+    use state::NodeStatus::{Failed, Stale, Stopped};
+    let region = pipeline.and_then(|p| p.loops.iter().find(|r| r.id == region_id));
+    let undone = region.is_some_and(|region| {
+        let mut members = region.members.iter();
+        members.any(|id| matches!(run_state.node_status(id), Some(Failed | Stale | Stopped)))
+    });
+    let waits_for_it = undone
+        && run_state.status == state::RunStatus::AwaitingUser
+        && !run_state.is_parked_by_routing();
+    routing_reopens(run_state) && !waits_for_it && !is_closed(pipeline, run_state, region_id)
 }
 
 pub(super) async fn extend_cycle(
@@ -59,6 +81,8 @@ pub(super) async fn extend_cycle(
         Ok(held) => held,
         Err(refused) => return *refused,
     };
+    let before = Standing::of(held.run_state());
+    let reopened = held.reopens();
 
     let cmd_event = event::Event {
         id: None,
@@ -81,10 +105,10 @@ pub(super) async fn extend_cycle(
             .into_response();
     }
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
+    let summary = re_evaluate_after_routing(&state, &run_id, reopened).await;
 
     info!("extend_cycle: node {node_id} +{additional_iter} in run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    summary.answer(&state, &run_id, &before).await
 }
 
 pub(super) async fn region(
@@ -143,7 +167,11 @@ pub(super) async fn region(
     // `Running` before re-evaluating. An interactive `AwaitingUser` (no
     // incident reason) is left alone: routing a region never overrides a
     // node's genuine user wait.
-    let held = match Held::take(&state, run_state, routing_reopens).await {
+    let reopens = |run: &state::RunState| match &action {
+        RegionAction::Bump { .. } => cap_reopens(snapshot.as_ref(), run, &region_id),
+        RegionAction::End => routing_reopens(run),
+    };
+    let held = match Held::take(&state, run_state, reopens).await {
         Ok(held) => held,
         Err(refused) => return *refused,
     };
@@ -151,6 +179,11 @@ pub(super) async fn region(
         let cap = cap_in_force(pipeline, held.run_state(), &held.events, region);
         payload["max_iter"] = cap.saturating_add(laps).into();
     }
+    let before = Standing::of(held.run_state());
+    let reopened = held.reopens();
+    let closed = bumped
+        .map(|(pipeline, ..)| pipeline)
+        .filter(|p| is_closed(Some(p), held.run_state(), &region_id));
 
     let cmd_event = event::Event {
         id: None,
@@ -169,16 +202,18 @@ pub(super) async fn region(
             .into_response();
     }
 
-    let summary = re_evaluate_after_command(&state, &run_id).await;
-
     info!("{kind_str}: region {region_id} in run {run_id}");
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    if let Some(pipeline) = closed {
+        return answer_closed(&state, &run_id, pipeline, &region_id, &before).await;
+    }
+    let summary = re_evaluate_after_routing(&state, &run_id, reopened).await;
+    summary.answer(&state, &run_id, &before).await
 }
 
-/// The laps `region` may run now, which a `bump_region` adds to. The total goes
-/// on the log, so it holds for a number and a `$var` alike, and for every lap to
-/// come. A bump older than that total raised a `$var` cap only: it is counted here,
-/// until one records it.
+/// The laps `region` may run now, which a `bump_region` adds to: its cap, or the lap
+/// it is at when the cap was lowered under it. The total goes on the log, so it holds
+/// for a number and a `$var` alike, and for every lap to come. A bump older than that
+/// total raised a `$var` cap only: it is counted here, until one records it.
 fn cap_in_force(
     pipeline: &pipeline::PipelineDef,
     run_state: &state::RunState,
@@ -186,7 +221,9 @@ fn cap_in_force(
     region: &pipeline::LoopRegion,
 ) -> i64 {
     let vars = resolve_run_variables(pipeline, events);
-    let cap = scheduler::effective_region_max_iter(run_state, region, &vars);
+    let lap = run_state.loop_states.get(&region.id);
+    let lap = lap.map_or(1, |ls| ls.current_iter);
+    let cap = scheduler::effective_region_max_iter(run_state, region, &vars).max(lap);
     let declared_by_variable = matches!(region.max_iter, Some(serde_yaml::Value::String(_)));
     if !declared_by_variable || run_state.region_max_iter_overrides.contains_key(&region.id) {
         return cap;
@@ -257,7 +294,7 @@ pub(super) async fn set_region_max_cost(
 
 /// Which cap a region command sets.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum CapKind {
+pub(super) enum CapKind {
     /// `set_region_max_iter`.
     Laps,
     /// `set_region_max_cost`: a `collection` is never capped, so refused.
@@ -270,7 +307,7 @@ enum CapKind {
 /// region, or a `collection` for a cost cap, answers 400 and leaves no trace),
 /// append the `CommandIssued`, lift a parked Run so the new cap re-drives the
 /// region now, then re-evaluate. An interactive `AwaitingUser` is left alone.
-async fn set_region_cap(
+pub(super) async fn set_region_cap(
     state: &Arc<Runs>,
     run_id: &str,
     region_id: &str,
@@ -286,11 +323,11 @@ async fn set_region_cap(
         Err(resp) => return *resp,
     };
     let pipeline_path = resolve_run_pipeline_path(state, &run_state);
-    if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
+    let snapshot = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
-        .map(|p| p.pipeline)
-    {
+        .map(|p| p.pipeline);
+    if let Some(pipeline) = &snapshot {
         let refusal = match pipeline.loops.iter().find(|r| r.id == region_id) {
             None => Some(format!("region '{region_id}' not found in pipeline")),
             Some(region)
@@ -314,10 +351,16 @@ async fn set_region_cap(
         warn!("{kind}: pipeline snapshot unreadable for run {run_id}; skipping region validation");
     }
 
-    let held = match Held::take(state, run_state, routing_reopens).await {
+    let reopens = |run: &state::RunState| cap_reopens(snapshot.as_ref(), run, region_id);
+    let held = match Held::take(state, run_state, reopens).await {
         Ok(held) => held,
         Err(refused) => return *refused,
     };
+    let before = Standing::of(held.run_state());
+    let reopened = held.reopens();
+    let closed = snapshot
+        .as_ref()
+        .filter(|p| is_closed(Some(p), held.run_state(), region_id));
 
     let cmd_event = event::Event {
         id: None,
@@ -332,6 +375,9 @@ async fn set_region_cap(
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
     }
 
-    let summary = re_evaluate_after_command(state, run_id).await;
-    (StatusCode::OK, Json(summary.into_response_body())).into_response()
+    if let Some(pipeline) = closed {
+        return answer_closed(state, run_id, pipeline, region_id, &before).await;
+    }
+    let summary = re_evaluate_after_routing(state, run_id, reopened).await;
+    summary.answer(state, run_id, &before).await
 }

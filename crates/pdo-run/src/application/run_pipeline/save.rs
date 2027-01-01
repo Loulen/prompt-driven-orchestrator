@@ -5,6 +5,7 @@
 //! side effect of a save.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::Json;
 use axum::http::StatusCode;
@@ -14,11 +15,12 @@ use pdo_pipeline::domain::pipeline;
 use serde::Deserialize;
 use tracing::{info, warn};
 
-use crate::application::events::append_event;
+use crate::application::commands::apply_edited_laps;
+use crate::application::gesture;
 use crate::application::operations::on_run;
 use crate::application::paths::{run_scoped_pipeline_path, run_scoped_prompts_dir};
 use crate::application::scheduler::frontmatter::launch_variables;
-use crate::domain::event::{Event, EventKind};
+use crate::domain::event::Event;
 use crate::domain::loop_relap::laps_before_pass;
 use crate::domain::projection::project;
 use crate::domain::state::RunState;
@@ -86,10 +88,11 @@ pub struct SaveRunPipelineRequest {
 impl Runs {
     /// `PUT /runs/{run_id}/pipeline`: edit the Run's pipeline mid-run, within
     /// what its progress allows. Writes the Run's snapshot only: neither the
-    /// shared pipeline nor another Run moves. A gesture of an actor: it asks
+    /// shared pipeline nor another Run moves; a loop out of laps goes on to its
+    /// next lap when its number of laps is raised. A gesture of an actor: it asks
     /// the Autorisation d'opération (`run` × `edit_pipeline`).
     pub async fn save_run_pipeline(
-        &self,
+        self: &Arc<Self>,
         actor: &Actor,
         run_id: &str,
         req: SaveRunPipelineRequest,
@@ -201,37 +204,20 @@ impl Runs {
             }
         }
 
-        // A number of laps changed here counts for the pass under way (CORE-681). A
-        // cap in the log (a Retry before the loop, `--max`) wins over the file: it
-        // moves too, or the edit would be saved and ignored.
+        // A number of laps changed here counts for the pass under way (CORE-681), and
+        // starts the next lap of a loop out of laps.
         for (region_id, count) in pdo_pipeline::domain::mutation::changed_lap_counts(
             &old_pipeline,
             &new_pipeline,
             &progress.launch_variables,
         ) {
-            if !run_state.region_max_iter_overrides.contains_key(&region_id) {
-                continue;
-            }
             let before = progress.laps_before_pass.get(&region_id).unwrap_or(&0);
-            let moved = Event {
-                id: None,
-                run_id: run_id.to_string(),
-                ts: pdo_kernel::clock::now_iso(),
-                kind: EventKind::CommandIssued,
-                node_id: None,
-                iter: None,
-                payload: Some(serde_json::json!({
-                    "command": "set_region_max_iter",
-                    "region_id": region_id,
-                    "max_iter": before + count,
-                    "cause": "pipeline_edit",
-                })),
-            };
-            if let Err(e) = append_event(state, &moved).await {
+            let laps = apply_edited_laps(state, &run_state, &region_id, before + count);
+            if let Err(why) = Box::pin(gesture::by(actor, run_id, laps)).await {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
-                        "error": format!("saved, but the laps of '{region_id}' stay as they were: {e}")
+                        "error": format!("saved, but the laps of '{region_id}' stay as they were: {why}")
                     })),
                 )
                     .into_response();

@@ -31,7 +31,7 @@ pub fn edge_counts(pipeline: &PipelineDef, run_state: &RunState, edge: &EdgeDef)
 /// or one of its laps, is `running`, `waiting` or `awaiting_user`. The laps are
 /// read too: a collection runs several at once, and its node reads the last
 /// event of any of them.
-fn holds_the_end(node: &NodeState) -> bool {
+pub(crate) fn holds_the_end(node: &NodeState) -> bool {
     std::iter::once(&node.status)
         .chain(node.iterations.iter().map(|lap| &lap.status))
         .any(|status| {

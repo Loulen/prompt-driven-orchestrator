@@ -76,11 +76,7 @@ pub(super) fn route_outgoing_edges(
 ) -> Vec<SchedulerAction> {
     let mut actions = Vec::new();
 
-    let source_iter = run_state
-        .nodes
-        .get(completed_node_id)
-        .map(|n| n.iter)
-        .unwrap_or(1);
+    let source_iter = run_state.delivered_lap(completed_node_id);
 
     let end_node_id = pipeline
         .nodes
@@ -103,9 +99,15 @@ pub(super) fn route_outgoing_edges(
 
     // ADR-0082: a pruned node never ran, so it routes nothing: its edges are
     // dead, what it fed is released by its live siblings (`released_by_pruning`).
-    if run_state.is_pruned(completed_node_id) {
+    // A member of a loop that completed an earlier lap still routes out of it.
+    let is_pruned = run_state.is_pruned(completed_node_id);
+    if run_state.delivers_nothing(completed_node_id) {
         return actions;
     }
+
+    // Started by hand, it entered its loop too.
+    let entered = |id: &str| loops_entered_through(pipeline, run_state, id, resolved_vars);
+    actions.extend(entered(completed_node_id));
 
     let completed_node = pipeline.nodes.iter().find(|n| n.id == completed_node_id);
     let is_switch = completed_node.is_some_and(|n| n.node_type == NodeType::Switch);
@@ -133,20 +135,17 @@ pub(super) fn route_outgoing_edges(
         // Switch routing is handled by `matched_port`; don't double-gate.
         HashSet::new()
     } else {
-        let outgoing: Vec<(usize, &pdo_pipeline::domain::pipeline::EdgeDef)> = pipeline
-            .edges
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.source.node == completed_node_id)
-            .collect();
-        let edge_refs: Vec<&pdo_pipeline::domain::pipeline::EdgeDef> =
-            outgoing.iter().map(|(_, e)| *e).collect();
-        let fired =
-            edge_router::fired_edges(&edge_refs, frontmatter_fields, &edge_vars, source_iter);
-        outgoing
-            .iter()
+        let fired = let_through_on(
+            pipeline,
+            run_state,
+            completed_node_id,
+            frontmatter_fields,
+            resolved_vars,
+        );
+        let edges = pipeline.edges.iter().enumerate();
+        edges
             .filter(|(_, e)| fired.iter().any(|f| std::ptr::eq(*f, *e)))
-            .map(|(i, _)| *i)
+            .map(|(i, _)| i)
             .collect()
     };
 
@@ -163,6 +162,7 @@ pub(super) fn route_outgoing_edges(
 
         if (!is_switch && !fired_indices.contains(&edge_index))
             || only_target.is_some_and(|t| t != edge.target.node)
+            || (is_pruned && !leaves_its_loop(pipeline, completed_node_id, &edge.target.node))
         {
             continue;
         }
@@ -304,7 +304,10 @@ pub(super) fn route_outgoing_edges(
                 );
 
                 let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
-                if all_upstream_done && !laps.late_into_a_join(completed_node_id, target_id) {
+                if all_upstream_done
+                    && !laps.late_into_a_join(completed_node_id, target_id)
+                    && has_its_required_inputs(laps, target_id)
+                {
                     if let Some(next_iter) = forward_spawn_iter(
                         pipeline,
                         run_state,
@@ -342,6 +345,11 @@ pub(super) fn route_outgoing_edges(
                                 });
                             }
                         }
+                        for lap_1 in entered(target_id) {
+                            if !actions.contains(&lap_1) {
+                                actions.push(lap_1);
+                            }
+                        }
                         // #785: two edges of this producer wired to the SAME target
                         // (e.g. `out` and `Chosen design` both → the loop input) must
                         // yield ONE `Spawn`, exactly as the adjacent `LoopIterStarted`
@@ -362,7 +370,7 @@ pub(super) fn route_outgoing_edges(
         }
     }
 
-    if !is_switch && only_target.is_none() {
+    if !is_switch && !is_pruned && only_target.is_none() {
         actions.extend(unrouted_interrupt(
             pipeline,
             run_state,

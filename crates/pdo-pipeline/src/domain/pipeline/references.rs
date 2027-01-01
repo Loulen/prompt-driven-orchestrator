@@ -86,7 +86,7 @@ pub fn dangling_edge_references(pipeline: &PipelineDef) -> Vec<String> {
 }
 
 /// The `when:` clauses that never fire: a clause is a mapping of predicates
-/// (`{ iter: { gte: $max } }`); written as anything else (`when: "iter >=
+/// (`{ iter: { gte: 5 } }`); written as anything else (`when: "iter >=
 /// max"`), it is evaluated false on every completion, silently. A warning,
 /// so a pipeline that carries one still loads (ADR-0001: the editor never
 /// blocks).
@@ -95,7 +95,7 @@ pub(super) fn when_clauses_never_firing(pipeline: &PipelineDef) -> Vec<String> {
         let written = serde_yaml::to_string(when).unwrap_or_default();
         format!(
             "{what} never fires: write its `when:` as a mapping of predicates, \
-             e.g. `when: {{ iter: {{ gte: $max }} }}`, not `{}`",
+             e.g. `when: {{ iter: {{ gte: 5 }} }}`, not `{}`",
             written.trim()
         )
     };

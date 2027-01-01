@@ -432,6 +432,31 @@ describe("EdgeDetailPanel", () => {
     });
   });
 
+  describe("a « limit reached » edge", () => {
+    it("says when it is followed in place of the conditions", () => {
+      seedEdge({ ...baseEdge, limit: true });
+      render(<EdgeDetailPanel />);
+
+      expect(screen.getByTestId("limit-note")).toHaveTextContent(
+        "Limit reached: followed when the loop asks for one more lap and has none left. It takes no condition.",
+      );
+      expect(screen.queryByTestId("else-toggle")).toBeNull();
+      expect(screen.queryByTestId("add-condition")).toBeNull();
+      expect(screen.queryByTestId("kept-condition")).toBeNull();
+    });
+
+    it("shows the condition a hand wrote on it, and removes it", () => {
+      seedEdge({ ...baseEdge, limit: true, when: { verdict: { eq: "FAIL" } } });
+      render(<EdgeDetailPanel />);
+
+      fireEvent.click(screen.getByTestId("delete-kept-condition"));
+
+      const edge = useEditStore.getState().openTabs[0].pipeline.edges[0];
+      expect(edge.when).toBeNull();
+      expect(edge.limit).toBe(true);
+    });
+  });
+
   it("deletes a condition row, clearing the when clause", () => {
     seedEdge({ ...baseEdge, when: { verdict: { eq: "FAIL" } } });
     render(<EdgeDetailPanel />);
@@ -480,5 +505,38 @@ describe("EdgeDetailPanel", () => {
       expect(edge.mode === "auto" || edge.mode == null).toBe(true);
       expect(edge.waypoints == null || edge.waypoints.length === 0).toBe(true);
     });
+  });
+});
+
+describe("EdgeDetailPanel on a Run", () => {
+  const laps = [7, 6, 5, 4, 3, 2, 1].map((lap) => ({ lap, outcome: "not_taken" as const, forced: false, read: [], reason: null }));
+  const branches = {
+    edges: [
+      { source_node: "reviewer", source_ports: ["verdict"], target_node: "impl", target_port: baseEdge.target.port, laps, waits_for: [] },
+    ],
+  };
+
+  it("opens on what the Run did with the edge", () => {
+    seedEdge(baseEdge);
+    render(<EdgeDetailPanel run={{ branches, failed: false, retry: () => {} }} />);
+    const titles = [...screen.getByTestId("edge-detail-panel").querySelectorAll(".d-sec__title")].map((t) => t.textContent);
+    expect(titles[0]).toBe("In this run");
+    expect(titles).not.toContain("Runtime");
+  });
+
+  it("lets the reader of a followed Run unfold its laps, and edit nothing", () => {
+    seedEdge(baseEdge);
+    render(<EdgeDetailPanel run={{ branches, failed: false, retry: () => {} }} locked />);
+    expect(screen.getByTestId("inspector-locked")).toBeDisabled();
+    const earlier = screen.getByTestId("edge-run-earlier");
+    expect(earlier).toBeEnabled();
+    fireEvent.click(earlier);
+    expect(screen.getAllByRole("term").filter((t) => t.textContent?.startsWith("Lap"))).toHaveLength(7);
+  });
+
+  it("says nothing of a Run on a template", () => {
+    seedEdge(baseEdge);
+    render(<EdgeDetailPanel />);
+    expect(screen.queryByTestId("edge-run-section")).toBeNull();
   });
 });

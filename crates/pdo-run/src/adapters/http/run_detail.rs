@@ -1,5 +1,6 @@
-//! `GET /runs/{run_id}`, `GET /runs/{run_id}/events` and the search over the
-//! Run's transcripts, `GET /runs/{run_id}/transcripts/search`.
+//! `GET /runs/{run_id}`, `GET /runs/{run_id}/events`, the branches it took, `GET
+//! /runs/{run_id}/branches`, and the search over the Run's transcripts, `GET
+//! /runs/{run_id}/transcripts/search`.
 
 use std::sync::Arc;
 
@@ -15,6 +16,13 @@ use serde::Deserialize;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::run_summary::archived_at;
 use crate::Runs;
+
+pub(super) async fn branches(
+    State(runs): State<Arc<Runs>>,
+    Path(run_id): Path<String>,
+) -> Response {
+    crate::application::run_branches::run_branches(&runs, &run_id).await
+}
 
 pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<String>) -> Response {
     match runs.read_run().detail(&run_id).await {

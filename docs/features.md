@@ -61,11 +61,52 @@ parallel. Each lap gets its own item: an agent reads it in its preamble, a `scri
 (and the number of laps in `$PDO_ITEM_TOTAL`). A collection holds one node: a pipeline with a larger
 one is refused at launch.
 
+A bounded loop may have one **« limit reached » edge**, written `limit: true` on an edge from a
+node of the loop to a node outside it, or to `End`:
+
+```yaml
+  - source: { node: tester, port: review }
+    target: { node: ask-a-person, port: review }
+    limit: true
+```
+
+It is followed when the loop asks for one more lap and has none left, and its target reads the
+output of the node that asked. A verdict that leaves the loop follows its own edge alone, at the
+last lap too. The edge follows the cap in force: laps given during the Run are played first. It
+takes no condition, and it is not followed when the loop reaches its cost cap or is closed by hand.
+A second one in the same loop, one that leaves no bounded loop, or one with a `when:` or an `else:`
+is an error in the editor, and the launch is refused with the same words. Without this edge, a loop
+out of laps waits for you. The canvas draws it in amber, from the frame of the loop.
+
+The editor writes it for you, in two ways that change the same edge. In the panel of the loop, the
+menu **« Out of laps »** says « Wait for me » (no edge) or « Go to » a node outside the loop, or End.
+On the canvas, the round handle on the right side of the loop's frame is pulled to that node; it is
+full when the edge exists. A new target replaces the former one, and one Undo takes each change back.
+A loop of one node has no frame, so the menu alone.
+A node that leads back to the loop is refused, with the reason, when it runs before the loop or always
+goes back to it: the loop has no lap left, so nothing would follow. One that may also leave is accepted.
+
+A loop that used all its laps on a verdict that leads nowhere makes the run wait for you: its Info tab
+and the loop on the canvas say so, and offer « Add laps… », « Continue to <exit> » and « Cancel run ».
+Laps can be given earlier too, from the loop's panel (its `↻` counter), or by raising `max_iter` in
+« Edit for this run ». « Continue to » is refused when a node after the exit has already run without
+it: the notification names that node, and the ▶ of the exit still runs it.
+
+On a Run, select an edge: its panel opens on **In this run**, one line per lap, the latest first,
+« taken » or « not taken » with the value its condition read (`verdict = FAIL`), or a single line
+out of a loop. It names the nodes the target of a taken edge still waits for, and says when a route
+was forced. On the canvas the latest lap shows: the edges taken in green, the others faded. The
+answer is worked out when you read it, from the Run's log and its artifacts, with the scheduler's
+own routing: a Run archived long ago has it too. An edge whose output is gone says that it cannot be
+judged. So does one you drew or rewrote during the Run, for the laps played before your last save,
+and the end of a loop whose number of laps you changed. Edges between the same two nodes run side by
+side, each with its own condition.
+
 Each loop shows what it spent since it was entered, after its counter (`↻ 3/5 · ~$1.20`), with each
 member's share in the tooltip. A bounded loop also takes a cost cap, `max_cost_usd` (a dollar amount
 or a `$variable`): once the loop's cost reaches it, the lap in progress finishes, the next one does
 not start, and the run waits « budget reached » for you to raise the cap or end the region. It never
-follows the loop's exhaustion exit and never fails the run. The cap changes live: « raise cap »
+follows the loop's « limit reached » edge and never fails the run. The cap changes live: « raise cap »
 opens « Edit for this run » on it, and saving a higher cap starts the next lap at once; a cap
 lowered under what the loop already spent stops it at its next re-entry, never mid-lap. The same
 lever is `pdo run region <run> <region> --max-cost <usd|none>` and the `set_region_max_cost` run

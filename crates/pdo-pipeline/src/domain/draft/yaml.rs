@@ -25,7 +25,7 @@ const FIRST: [&str; 8] = [
 /// (`frontend/src/lib/serializePipeline.ts`), each mapping's own merged into
 /// one list: a pipeline's, a node's, a loop's, a note's, a port's, an edge's.
 /// Then any other key, by name.
-const MIDDLE: [&str; 47] = [
+const MIDDLE: [&str; 48] = [
     "prompt_required",
     "grid_size",
     "wait_for_started_nodes",
@@ -55,6 +55,7 @@ const MIDDLE: [&str; 47] = [
     "frontmatter",
     "when",
     "else",
+    "limit",
     "repeated",
     "mode",
     "waypoints",

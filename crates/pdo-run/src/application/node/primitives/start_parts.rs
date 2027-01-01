@@ -128,19 +128,27 @@ pub(super) fn resolve_inputs(
     // single wire, COMPLETED iters for a `repeated` pool — never a raw `iter-*`
     // disk glob). This path only layers overrides and the entry-node `task`
     // fallback on top; a `repeated` pool flattens to a `\n`-joined string.
-    let source_iters = crate::domain::input_resolution::resolved_source_iters(
+    let pipeline = crate::application::scheduler::inputs_read::pipeline_as_read(
         params.pipeline,
+        params.run_state,
+        params.node_id,
+        params.iter,
+        params.artifacts_dir,
+        params.resolved_vars,
+    );
+    let source_iters = crate::domain::input_resolution::resolved_source_iters(
+        &pipeline,
         params.run_state,
         params.node_id,
         params.iter,
     );
     let repeated_iters = crate::domain::input_resolution::resolved_repeated_iters(
-        params.pipeline,
+        &pipeline,
         params.run_state,
         params.node_id,
     );
     let resolved = crate::domain::input_resolution::resolve_consumer_inputs(
-        params.pipeline,
+        &pipeline,
         params.artifacts_dir,
         params.node_id,
         params.iter,

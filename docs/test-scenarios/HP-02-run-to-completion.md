@@ -29,8 +29,9 @@ Features validated while crossing the run screens:
 - **Conditional routing** (#144): a producer fans out to **all** matching guarded edges
   (multi-match); an `else` edge catches the unmatched case; pills are always visible.
 - **Loop region** (#148): a bounded review loop exits early on its PASS edge; its corner reads the
-  lap `i/N` and the loop's cost (`· ~$x`). A verdict that never passes parks the Run on the region,
-  which reads « exhausted · unrouted » with « Route from manager » — never a silent stall.
+  lap `i/N` and the loop's cost (`· ~$x`). A verdict that never passes parks the Run on the region:
+  its Info tab says « Loop out of laps · awaiting you », and the region carries « Add laps… »,
+  « Continue to <exit> » and « Cancel run » — never a silent stall.
 - **Collection fan-out / convergence** (#151, ADR-0026, ADR-0082): a `kind: collection` region fans
   its single-member body out in parallel — one lap per item, the corner reading `⇉ X/N items` —
   the barrier fires once when all laps finish, and an empty collection fires it immediately. The

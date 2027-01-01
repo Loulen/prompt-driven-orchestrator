@@ -122,6 +122,7 @@ impl Importer {
             reason: None,
             when,
             is_else,
+            limit: false,
             repeated: false,
             mode: None,
             waypoints: None,

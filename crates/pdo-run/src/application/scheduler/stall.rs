@@ -14,7 +14,8 @@ use crate::application::scheduler::frontmatter::{
 use crate::application::scheduler::interpreter::{interpret, SpawnDedup};
 use crate::application::scheduler::node_completion::{reevaluate_end, retry_waiting_nodes};
 use crate::application::scheduler::with_loop_costs_for_caps;
-use crate::domain::stall_cause::stall_cause;
+use crate::domain::scheduler::{LeftToRoute, SchedulerAction};
+use crate::domain::stall_cause::{rest_reason, stall_cause};
 use crate::domain::{event, projection, run_stall, scheduler, state};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
@@ -40,6 +41,9 @@ pub enum StallPass {
     /// The daemon at work: the tail of a completion may still be routing, so
     /// only once the Run is idle past the grace.
     Live,
+    /// The tail of a completion, done routing (CORE-750): at once, unless a node
+    /// that ended meanwhile still has something to start.
+    Routed,
 }
 
 /// Reconcile a Run at rest: no live node, nothing the scheduler can start, yet
@@ -73,35 +77,62 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPa
         .join("artifacts");
 
     let ready = ready_to_spawn(&pipeline, &run_state, &vars, &artifacts_dir);
-    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &vars);
+    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &frontmatter, &vars);
     // A Run being advanced is not idle, however old its last event.
     let idle_secs = still.as_ref().and_then(|_| max_event_age_secs(&events));
 
     // An end that could not be written is tried again at the next sweep: a park
     // would say something else than what happened.
-    let may_end = pass == StallPass::Boot || run_stall::is_past_spawn_grace(idle_secs);
-    if still.is_some()
-        && may_end
-        && run_stall::nothing_moves(&run_state, &ready, &loop_seed)
-        && reevaluate_end(state, run_id).await
-    {
+    let at_rest = still.is_some() && run_stall::nothing_moves(&run_state, &ready, &loop_seed);
+    let cause = || stall_cause(&pipeline, &run_state, &frontmatter, &vars);
+    let stalled = |reason: String| projection::park_payload("run_stalled", &reason, None);
+    let left = || {
+        let settled = projection::settled_last_first(&run_state, &events);
+        scheduler::left_to_route(&pipeline, &run_state, &settled, &frontmatter, &vars)
+    };
+    let decided = match pass {
+        StallPass::Boot | StallPass::Live => None,
+        StallPass::Routed if !at_rest => return,
+        // A node that ended meanwhile may have yet to route. What it is about to
+        // start is no stall, and the park it is about to ask for is the one to
+        // write: `run_end::park` then finds it there.
+        StallPass::Routed => match left() {
+            LeftToRoute::Park(SchedulerAction::Interrupt {
+                reason_code,
+                message,
+                region_id,
+                ..
+            }) => {
+                let region_id = region_id.as_deref();
+                Some(projection::park_payload(&reason_code, &message, region_id))
+            }
+            LeftToRoute::Work | LeftToRoute::Park(_) => return,
+            LeftToRoute::Nothing => {
+                let reason = rest_reason(&pipeline, &run_state, &frontmatter, &vars);
+                Some(stalled(reason))
+            }
+        },
+    };
+    // Never with a failed node, whose Run waits for its user instead.
+    let may_end = !run_stall::has_failure(&run_state)
+        && (pass != StallPass::Live || run_stall::is_past_spawn_grace(idle_secs));
+    if at_rest && may_end && reevaluate_end(state, run_id).await {
         return;
     }
 
-    let cause = || {
-        let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
-        stall_cause(&pipeline, &run_state, &frontmatter, &vars)
-    };
-    let Some(reason) =
-        run_stall::run_stall_reason(&run_state, &ready, &loop_seed, idle_secs, cause)
-    else {
+    let payload = decided.or_else(|| {
+        run_stall::run_stall_reason(&run_state, &ready, &loop_seed, idle_secs, cause).map(stalled)
+    });
+    let Some(payload) = payload else {
         return;
     };
+    let reason = payload["reason"].to_string();
     let last_seen = events.last().and_then(|e| e.id);
-    let parked = park_if_unchanged(state, run_id, last_seen, &reason).await;
+    let parked = park_if_unchanged(state, run_id, last_seen, payload).await;
     drop(still);
     if parked {
-        warn!("Run {run_id} reconciled to AwaitingUser (interrupted) — {reason}");
+        warn!("Run {run_id} reconciled to AwaitingUser (interrupted): {reason}");
         // Freed slots: re-drive throttled `waiting` nodes in other runs.
         retry_waiting_nodes(state).await;
     }
@@ -136,12 +167,12 @@ pub(super) async fn wait_for_a_refused_lap(state: &Runs, run_id: &str) {
     let worktree_dir = run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let ready = ready_to_spawn(&pipeline, &run_state, &vars, &artifacts_dir);
-    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &vars);
+    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+    let loop_seed = scheduler::seed_pending_loops(&pipeline, &run_state, &frontmatter, &vars);
     if !run_stall::nothing_moves(&run_state, &ready, &loop_seed) {
         return;
     }
     let with_costs = with_loop_costs_for_caps(state, &run_state, &events, &pipeline).await;
-    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
     let Some(wait) = scheduler::refused_loop_at_rest(&pipeline, &with_costs, &frontmatter, &vars)
     else {
         return;
@@ -158,14 +189,14 @@ pub(super) async fn wait_for_a_refused_lap(state: &Runs, run_id: &str) {
     interpret(state, &ctx, &run_state, SpawnDedup::InternalOnly, 1, &wait).await;
 }
 
-/// Park the Run on `reason`, unless its log moved on since `last_seen`, its
+/// Park the Run on `payload`, unless its log moved on since `last_seen`, its
 /// last event when the reason was found: a ▶ launched a node, or a pause came.
 /// Returns whether it did.
 async fn park_if_unchanged(
     state: &Runs,
     run_id: &str,
     last_seen: Option<i64>,
-    reason: &str,
+    payload: serde_json::Value,
 ) -> bool {
     // Held from this read to the write: no launch and no pause in between.
     let _end_held = state.hold_end().await;
@@ -186,8 +217,7 @@ async fn park_if_unchanged(
         kind: event::EventKind::RunInterrupted,
         node_id: None,
         iter: None,
-        // Every non-advancement carries a machine slug beside its prose.
-        payload: Some(projection::interrupt_payload("run_stalled", reason)),
+        payload: Some(payload),
     };
     if let Err(e) = append_event(state, &run_interrupted).await {
         error!("reconcile_run_level_stall: failed to park run {run_id}: {e}");

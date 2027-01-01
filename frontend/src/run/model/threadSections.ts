@@ -23,6 +23,8 @@ export interface ThreadSection {
   interactive: boolean;
   /** Its session lives: the node's current iteration, running or waiting for someone, the Run not archived. */
   live: boolean;
+  /** « Skipped. » and why, on a skipped iteration (`skippedText`). */
+  skipped?: string;
 }
 
 /** The key of a node's iteration in the thread. */

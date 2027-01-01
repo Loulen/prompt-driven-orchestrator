@@ -1,20 +1,48 @@
 //! What a Run at rest waits for, when no node of it failed: the causes its
 //! user reads after `run_stalled:` ([`crate::domain::run_stall`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::domain::edge_router;
 use crate::domain::graph_resolver::reaches;
-use crate::domain::loop_region::bounded_region_reentered_by_edge;
+use crate::domain::loop_region::{bounded_region_for_member, bounded_region_reentered_by_edge};
 use crate::domain::on_demand::is_unlaunched;
-use crate::domain::scheduler::{effective_region_max_iter, unreachable_nodes};
-use crate::domain::state::{LoopState, NodeState, RunState};
-use pdo_pipeline::domain::pipeline::{EdgeDef, LoopKind, NodeDef, NodeType, PipelineDef};
+use crate::domain::run_stall::{blocked_behind, is_failed, nothing_can_start};
+use crate::domain::scheduler::{
+    awaited_by_a_route, effective_region_max_iter, is_followed_past_the_limit, unreachable_nodes,
+};
+use crate::domain::state::{LoopState, NodeState, NodeStatus, RunState};
+use pdo_pipeline::domain::pipeline::{
+    limit_edge_of, EdgeDef, LoopKind, NodeDef, NodeType, PipelineDef,
+};
 
 /// The causes said at most: the first ones explain the others.
 const MAX_CAUSES: usize = 3;
 
 type Fields = HashMap<String, serde_yaml::Value>;
+
+/// Why a Run whose routing is over waits for its user: the nodes that failed, and
+/// those stopped on the way to `End`, which only a person starts again, else
+/// [`stall_cause`].
+pub fn rest_reason(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, Fields>,
+    vars: &Fields,
+) -> String {
+    let run = Stalled {
+        pipeline,
+        run_state,
+        frontmatter_by_node,
+        vars,
+    };
+    let blockers = run.blockers();
+    if blockers.is_empty() {
+        let cause = stall_cause(pipeline, run_state, frontmatter_by_node, vars);
+        return nothing_can_start(&cause);
+    }
+    blocked_behind(&blockers.join(", "))
+}
 
 /// Why nothing starts in this Run, the likeliest first: its open loops and
 /// collections, the on-demand nodes it reached, the nodes held by an edge back
@@ -50,6 +78,70 @@ struct Stalled<'a> {
 }
 
 impl Stalled<'_> {
+    /// The nodes that hold the Run, by name: every failed one, as none lets it end,
+    /// and the stopped ones. Not a stopped one beside the path to `End`, nor one
+    /// whose followers started without it.
+    fn blockers(&self) -> Vec<&str> {
+        let awaited: Vec<String> = self
+            .run_state
+            .forced_routes
+            .keys()
+            .flat_map(|source| {
+                let (pipeline, run_state) = (self.pipeline, self.run_state);
+                let by_node = self.frontmatter_by_node;
+                awaited_by_a_route(pipeline, run_state, source, by_node, self.vars)
+            })
+            .collect();
+        // `End` reached by `Start` waits for every node of the Run.
+        let every_node = self
+            .pipeline
+            .edges
+            .iter()
+            .any(|e| self.is_start(&e.source.node) && self.is_end(&e.target.node));
+        let nodes = self.run_state.nodes.values();
+        let in_the_way =
+            |id: &str| every_node || awaited.iter().any(|a| a == id) || self.holds_end(id);
+        let mut blockers: Vec<&str> = nodes
+            .filter(|n| is_failed(n) || (n.status == NodeStatus::Stopped && in_the_way(&n.node_id)))
+            .map(|n| n.node_id.as_str())
+            .collect();
+        blockers.sort_unstable();
+        blockers
+    }
+
+    /// Does `End` wait for `stopped`: does it lead there through nodes that have
+    /// yet to start, or to run again in the open loop they share?
+    fn holds_end(&self, stopped: &str) -> bool {
+        let open = self.open_members();
+        let is_to_come = |source: &str, target: &str| {
+            let shares_its_loop = || {
+                bounded_region_for_member(self.pipeline, source)
+                    .is_some_and(|r| r.members.iter().any(|m| m == target))
+            };
+            !self.run_state.nodes.contains_key(target)
+                || (open.contains(&target) && shares_its_loop())
+        };
+        let mut seen = HashSet::from([stopped]);
+        let mut queue = vec![stopped];
+        while let Some(source) = queue.pop() {
+            for edge in self
+                .pipeline
+                .edges
+                .iter()
+                .filter(|e| e.source.node == source)
+            {
+                let target = edge.target.node.as_str();
+                if self.is_end(target) {
+                    return true;
+                }
+                if is_to_come(source, target) && seen.insert(target) {
+                    queue.push(target);
+                }
+            }
+        }
+        false
+    }
+
     fn open_loops(&self) -> Vec<String> {
         let mut open: Vec<&LoopState> = self
             .run_state
@@ -73,8 +165,8 @@ impl Stalled<'_> {
     }
 
     /// Did the routing leave this loop? Its state stays open then (see
-    /// [`LoopState::done`]): a route was forced out of it, or its current lap
-    /// fired an edge out and none back.
+    /// [`LoopState::done`]): a route was forced out of it, it ran out of laps and has
+    /// a « limit reached » edge, or its current lap fired an edge out and none back.
     fn was_left(&self, state: &LoopState) -> bool {
         let Some(region) = self
             .pipeline
@@ -89,6 +181,9 @@ impl Stalled<'_> {
         if forced.contains_key(&region.id)
             || forced.iter().any(|(s, t)| is_member(s) && !is_member(t))
         {
+            return true;
+        }
+        if limit_edge_of(self.pipeline, region).is_some_and(|e| self.fired(e)) {
             return true;
         }
         let of_the_lap = |id: &str| {
@@ -142,7 +237,7 @@ impl Stalled<'_> {
             self.vars,
         )
         .into_iter()
-        .map(|(id, _)| id)
+        .map(|skip| skip.node_id)
         .collect();
         let missing: Vec<&NodeDef> = self
             .pipeline
@@ -230,8 +325,7 @@ impl Stalled<'_> {
         }
         self.edges_into(id).find(|e| {
             let source = e.source.node.as_str();
-            e.when.is_none()
-                && !e.is_else
+            !e.is_guarded()
                 && !self.run_state.nodes.contains_key(source)
                 && (source == id || reaches(self.pipeline, id, source))
         })
@@ -239,6 +333,11 @@ impl Stalled<'_> {
 
     /// Did this edge fire at the last lap of its source, a node that settled?
     fn fired(&self, edge: &EdgeDef) -> bool {
+        if edge.limit {
+            let (pipeline, run_state) = (self.pipeline, self.run_state);
+            let by_node = self.frontmatter_by_node;
+            return is_followed_past_the_limit(pipeline, run_state, edge, by_node, self.vars);
+        }
         let source = edge.source.node.as_str();
         let settled = |n: &&NodeState| n.status.is_settled_complete() && !n.pruned;
         let Some(node) = self.run_state.nodes.get(source).filter(settled) else {
@@ -257,6 +356,11 @@ impl Stalled<'_> {
     fn edges_into<'b>(&'b self, id: &'b str) -> impl Iterator<Item = &'b EdgeDef> {
         let edges = self.pipeline.edges.iter();
         edges.filter(move |e| e.target.node == id)
+    }
+
+    fn is_end(&self, id: &str) -> bool {
+        let mut nodes = self.pipeline.nodes.iter();
+        nodes.any(|n| n.id == id && n.node_type == NodeType::End)
     }
 
     fn is_start(&self, id: &str) -> bool {

@@ -168,6 +168,27 @@ fn evaluate_any_with_iter(clauses: &serde_yaml::Value, ctx: &EvalContext) -> boo
     seq.iter().any(|clause| evaluate_with_iter(clause, ctx))
 }
 
+/// The fields the clause `when` reads, in the order it is written, `iter` included,
+/// each once.
+pub fn fields_read(when: &serde_yaml::Value) -> Vec<&str> {
+    let mut read = Vec::new();
+    for (key, predicate) in when.as_mapping().into_iter().flatten() {
+        let fields = match key.as_str() {
+            Some("any") => {
+                let clauses = predicate.as_sequence().into_iter().flatten();
+                clauses.flat_map(fields_read).collect()
+            }
+            field => Vec::from_iter(field),
+        };
+        for field in fields {
+            if !read.contains(&field) {
+                read.push(field);
+            }
+        }
+    }
+    read
+}
+
 pub struct HaltContext {
     pub iter: i64,
     pub node_id: String,
@@ -202,7 +223,7 @@ pub fn render_halt_message(template: &str, ctx: &HaltContext) -> String {
     result
 }
 
-fn yaml_value_to_display_string(value: &serde_yaml::Value) -> String {
+pub(crate) fn yaml_value_to_display_string(value: &serde_yaml::Value) -> String {
     match value {
         serde_yaml::Value::String(s) => s.clone(),
         serde_yaml::Value::Number(n) => {

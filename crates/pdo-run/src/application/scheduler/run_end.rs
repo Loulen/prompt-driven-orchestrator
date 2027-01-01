@@ -35,9 +35,10 @@ use crate::application::scheduler::prune::append_auto_skips;
 use crate::domain::asked_end::{asked_end, AskedEnd};
 use crate::domain::event::EventKind;
 use crate::domain::on_demand::started_nodes_alive;
-use crate::domain::projection::interrupt_payload;
+use crate::domain::projection::park_payload;
 use crate::domain::scheduler::{
     end_is_dead, reopened_by_a_lap, unreachable_nodes, waits_with_its_loop, SchedulerAction,
+    Unreachable,
 };
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
@@ -132,7 +133,7 @@ pub(super) async fn halt(state: &Runs, ctx: &SpawnContext<'_>, message: &str) ->
         // Judged again: a ▶ or a Retry may have launched one of them since, or
         // what feeds it, and another pass may have skipped it.
         let still_untaken = untaken_branches(ctx, run);
-        skips.retain(|(node_id, _)| still_untaken.iter().any(|(id, _)| id == node_id));
+        skips.retain(|skip| still_untaken.iter().any(|s| s.node_id == skip.node_id));
         append_auto_skips(state, run_id, ctx.pipeline, ctx.artifacts_dir, &skips).await;
     }
     emit_run_event(
@@ -280,10 +281,7 @@ pub(super) async fn park(
             && run.awaiting_region_id.as_deref() == region_id
     });
     if !parked {
-        let mut payload = interrupt_payload(reason_code, message);
-        if let Some(region_id) = region_id {
-            payload["region_id"] = serde_json::json!(region_id);
-        }
+        let payload = park_payload(reason_code, message, region_id);
         emit_run_event(state, run_id, EventKind::RunInterrupted, Some(payload)).await;
     }
     ActionOutcome::Interrupted {
@@ -336,7 +334,7 @@ pub(super) async fn open_lap(
 }
 
 /// The nodes of the branches `run` did not take, each with why.
-fn untaken_branches(ctx: &SpawnContext<'_>, run: &RunState) -> Vec<(String, String)> {
+fn untaken_branches(ctx: &SpawnContext<'_>, run: &RunState) -> Vec<Unreachable> {
     let frontmatter = resolve_completed_frontmatter(ctx.pipeline, run, ctx.artifacts_dir);
     unreachable_nodes(ctx.pipeline, run, &frontmatter, ctx.resolved_vars)
 }

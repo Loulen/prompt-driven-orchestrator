@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::application::node::outputs::output_missing;
 use crate::application::scheduler::frontmatter::incoming_frontmatter;
+use crate::application::scheduler::inputs_read::pipeline_as_read;
 use crate::domain::input_resolution::{absent_sources, Absence, Routing};
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::{PipelineDef, PortType};
@@ -111,6 +112,8 @@ pub fn resolve(
     // stat (`FileInfo`) per resolved path, and POOL same-named edges into one
     // logical list input.
     // An iteration that already ended shows what it read: the laps completed by its end (CORE-489).
+    let as_read = pipeline_as_read(pipeline, run_state, node_id, iter, artifacts_dir, vars);
+    let pipeline = as_read.as_ref();
     let (source_iters, repeated_iters) =
         crate::domain::input_resolution::resolved_iters_as_of(pipeline, run_state, node_id, iter);
     let resolved = crate::domain::input_resolution::resolve_consumer_inputs(

@@ -15,6 +15,7 @@ import { Bookmark, Play, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { ElementMarks } from "../../hooks/useElementMarks";
 import { RUN_CARD } from "../model/runCardElements";
 import type { EditNodeData } from "./EditNode";
+import { LoopBadgeMark } from "./LoopBadgeMark";
 import { NodeCard } from "./NodeCard";
 import { NodeCardHead, OrchestratorRuns } from "./NodeCardParts";
 import { NodeMeta } from "./NodeMeta";
@@ -94,30 +95,7 @@ export function WorkNodeCard({
           <Play size={10} strokeWidth={1.5} aria-label="On demand" />
         </span>
       )}
-      {data.loopBadge && loop && (
-        <span
-          data-testid={data.loopBadge.kind === "collection" ? "collection-badge" : "loop-badge"}
-          className="cv-n__loop"
-          data-budget={data.loopBadge.budgetReached || undefined}
-          title={[
-            data.loopBadge.kind === "collection" ? "Collection region" : "Loop region",
-            data.loopBadge.costTitle,
-          ]
-            .filter(Boolean)
-            .join("\n")}
-          {...loop}
-        >
-          {data.loopBadge.text}
-          {data.loopBadge.costText != null && (
-            <>
-              {" · "}
-              <span data-testid="loop-badge-cost" className="cv-n__loop-cost" data-warn={data.loopBadge.costWarn || undefined}>
-                {data.loopBadge.costText}
-              </span>
-            </>
-          )}
-        </span>
-      )}
+      {data.loopBadge && loop && <LoopBadgeMark badge={data.loopBadge} marks={loop} />}
     </>
   );
   return (
@@ -136,6 +114,11 @@ export function WorkNodeCard({
       {data.loopBadge?.budgetReached && (
         <div className="cv-n__budget" data-testid="loop-badge-budget">
           budget reached · awaiting you
+        </div>
+      )}
+      {data.loopBadge?.waiting && (
+        <div className="cv-n__budget" data-testid="loop-badge-waiting">
+          out of laps · awaiting you
         </div>
       )}
       {data.setAside && (

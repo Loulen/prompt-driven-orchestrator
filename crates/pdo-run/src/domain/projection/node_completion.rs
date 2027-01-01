@@ -121,17 +121,15 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
         if operator_skip(event) && skip_ended_iteration(state, node_id, event) {
             return;
         }
+        // A lap the reachability sweep settled is **pruned**: dead for routing
+        // (ADR-0082). The operator's skip of a never-started node (`skip_node`)
+        // is not: it settles the node as if it had run.
+        let source = event.payload.as_ref().and_then(|p| p.get("source"));
+        if is_skip && source.and_then(|v| v.as_str()) == Some(AUTO_SKIP_UNREACHABLE_SOURCE) {
+            let lap = event.iter.unwrap_or(1);
+            return state.prune(node_id, lap, payload_reason(event), &event.ts);
+        }
         let never_started_skip = is_skip && !state.nodes.contains_key(node_id);
-        // A never-started node the reachability sweep settled is **pruned**:
-        // dead for routing (ADR-0082). The operator's skip of a never-started
-        // node (`skip_node`) is not: it settles the node as if it had run.
-        let pruned = never_started_skip
-            && event
-                .payload
-                .as_ref()
-                .and_then(|p| p.get("source"))
-                .and_then(|v| v.as_str())
-                == Some(AUTO_SKIP_UNREACHABLE_SOURCE);
         let done_status = if never_started_skip {
             NodeStatus::Skipped
         } else {
@@ -141,46 +139,9 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
         if never_started_skip {
             let iter = event.iter.unwrap_or(1);
             // The operator's skip settles this lap in place of the kept one.
-            if !pruned {
-                state.invalidated.forget_from(node_id, iter);
-            }
-            state.nodes.insert(
-                node_id.clone(),
-                NodeState {
-                    harness: None,
-                    isolated_worktree: None,
-                    skills: None,
-                    missing_skills: Vec::new(),
-                    skipped_skills: Vec::new(),
-                    declared_env: Vec::new(),
-                    agent: None,
-                    cost: None,
-                    node_id: node_id.clone(),
-                    status: done_status.clone(),
-                    iter,
-                    started_at: Some(event.ts.clone()),
-                    completed_at: Some(event.ts.clone()),
-                    failure_reason: None,
-                    skip_reason: skip_reason.clone(),
-                    pruned,
-                    iterations: vec![IterationInfo {
-                        iter,
-                        status: done_status.clone(),
-                        started_at: Some(event.ts.clone()),
-                        completed_at: Some(event.ts.clone()),
-                        interactive: false,
-                        completion_released: false,
-                        waited_ms: 0,
-                        open_wait_since: None,
-                    }],
-                    frontmatter_retries: 0,
-                    frontmatter_violations: Vec::new(),
-                    missing_outputs: Vec::new(),
-                    delivery: None,
-                    awaiting: None,
-                    set_aside: false,
-                },
-            );
+            state.invalidated.forget_from(node_id, iter);
+            let node = NodeState::settled(node_id, iter, done_status.clone(), &event.ts);
+            state.nodes.insert(node_id.clone(), node);
         }
         if let Some(node) = state.nodes.get_mut(node_id) {
             // CORE-527: a node marked done while `waiting` for a session slot

@@ -3,21 +3,31 @@
 //! application's interpreter executes those actions; nothing here does I/O.
 //!
 //! - [`edges`]: what a completed node's outgoing edges ask for.
-//! - [`regions`], [`loops`]: the loop regions, the legacy `loop` node;
+//! - [`regions`], [`left_loops`], [`loops`]: the loop regions, the ones that
+//!   already left, the legacy `loop` node;
 //!   [`region_caps`]: the caps a bounded region applies.
 //! - [`collection_entry`], [`collections`]: a collection's fan-out, its barrier.
-//! - [`diagnostics`]: why a convergence went `unrouted`.
-//! - [`liveness`]: the nodes the Run can no longer reach; [`forced_route`]: the
-//!   ones a `force_route` is about to launch; [`untaken_branch`]: the skipped
-//!   ones a loop out of laps may still lead to.
+//! - [`diagnostics`]: why a convergence went `unrouted`; [`last_verdict`]: what the
+//!   last lap of a loop that waits for a person ended on.
+//! - [`liveness`]: the edges and nodes that are dead; [`pruning`]: the nodes the
+//!   Run skips for it, and what that releases; [`required_input`]: the inputs a
+//!   node cannot run without; [`forced_route`]: the nodes a `force_route` is about
+//!   to launch; [`route_wait`]: the nodes its target waits for;
+//!   [`untaken_branch`]: the skipped ones a loop out of laps may still
+//!   lead to.
 //! - [`lap_in_progress`]: what the lap in progress of a bounded loop still owes
 //!   to the nodes that wait in it, or after it; [`lap_release`]: what starts
-//!   when it no longer does.
+//!   when it no longer does, and when the last branch of a join is not taken.
+//! - [`limit_reached`]: the « limit reached » edge of a loop that asks for a lap it
+//!   does not have.
+//! - [`branch_taken`]: whether an edge was taken, as a Run displays it.
 //! - [`end_wait`]: the end of a Run whose started nodes are still alive
 //!   (ADR-0086).
 //! - [`dispatcher`]: the nodes ready to spawn, and the ones the session cap
 //!   holds `waiting`.
 
+mod branch_taken;
+mod closed_loop;
 #[cfg(test)]
 mod collection_end_tests;
 mod collection_entry;
@@ -42,6 +52,8 @@ mod end_wait;
 mod forced_end_tests;
 mod forced_route;
 #[cfg(test)]
+mod forced_route_fuzz_tests;
+#[cfg(test)]
 mod forced_route_tests;
 mod forward;
 #[cfg(test)]
@@ -56,16 +68,34 @@ mod lap_in_progress_tests;
 #[cfg(test)]
 mod lap_play_tests;
 mod lap_release;
+mod last_verdict;
+#[cfg(test)]
+mod last_verdict_tests;
+mod left_loops;
+mod limit_reached;
 mod liveness;
 #[cfg(test)]
 mod loop_exit_reason_tests;
 #[cfg(test)]
 mod loop_exit_tests;
 mod loops;
+#[cfg(test)]
+mod order_fuzz_tests;
+mod pruning;
 mod region_caps;
 mod regions;
+mod required_input;
+#[cfg(test)]
+mod required_input_tests;
+mod route_too_late;
+#[cfg(test)]
+mod route_too_late_tests;
+mod route_wait;
 mod untaken_branch;
 
+pub use branch_taken::*;
+use closed_loop::closed_unrouted;
+pub use closed_loop::{closed_loop_reason, is_closed_loop};
 pub use collection_entry::*;
 pub use collections::*;
 use diagnostics::*;
@@ -76,11 +106,21 @@ pub use forced_route::*;
 use forward::*;
 use lap_in_progress::*;
 pub use lap_release::*;
-pub use liveness::*;
+pub use last_verdict::last_verdict;
+use left_loops::*;
+use limit_reached::*;
+pub(crate) use limit_reached::{delivers_past_the_limit, is_followed_past_the_limit};
+pub use limit_reached::{limited_loops_into, read_past_the_limit};
+use liveness::*;
 pub use loops::*;
+pub use pruning::*;
 pub use region_caps::*;
 use regions::*;
 pub use regions::{refused_loop, starts_a_lap};
+use required_input::*;
+pub use route_too_late::{already_ran_after, too_late_reason};
+pub use route_wait::awaited_by_a_route;
+use route_wait::{a_forced_route_goes_on, nodes_that_hold};
 pub use untaken_branch::reopened_by_a_lap;
 use untaken_branch::*;
 
@@ -89,6 +129,7 @@ use std::collections::{HashMap, HashSet};
 use crate::domain::condition;
 use crate::domain::edge_router;
 use crate::domain::graph_resolver;
+use crate::domain::loop_region::leaves_its_loop;
 use crate::domain::state::RunState;
 use crate::domain::switch_router;
 use pdo_pipeline::domain::pipeline::{NodeType, PipelineDef};
@@ -190,8 +231,10 @@ pub fn collection_started_payload(action: &SchedulerAction) -> Option<serde_json
     }
 }
 
-/// Bootstraps Loop nodes whose `in` port is fed by a Start node (or a node
-/// already completed) but whose first iteration has not yet been started.
+/// Bootstraps Loop nodes whose `in` port is fed by a Start node (or by an edge
+/// that fired, [`edges_fired_by`]) but whose first iteration has not yet been
+/// started. A producer that ended without firing its edge took another branch:
+/// it opens nothing.
 ///
 /// Closes the gap between [`ready_nodes`] (which deliberately skips Loop nodes —
 /// they are not spawnable as tmux sessions) and [`evaluate_outgoing_edges_with_context`]
@@ -200,6 +243,7 @@ pub fn collection_started_payload(action: &SchedulerAction) -> Option<serde_json
 pub fn seed_pending_loops(
     pipeline: &PipelineDef,
     run_state: &RunState,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
     resolved_vars: &HashMap<String, serde_yaml::Value>,
 ) -> Vec<SchedulerAction> {
     let mut actions = Vec::new();
@@ -235,6 +279,9 @@ pub fn seed_pending_loops(
                 .nodes
                 .get(src.as_str())
                 .is_some_and(|ns| ns.status.is_settled_complete())
+                && edges_fired_by(pipeline, run_state, src, frontmatter_by_node, resolved_vars)
+                    .iter()
+                    .any(|fired| std::ptr::eq(*fired, *edge))
         });
         if !any_satisfied {
             continue;
@@ -1573,7 +1620,7 @@ mod tests {
         // auto-skipped (the retired Merge was the one type exempt from it).
         let dead = unreachable_nodes(&pipeline, &state, &fm_by_node, &HashMap::new());
         assert!(
-            dead.iter().any(|(id, _)| id == "gather"),
+            dead.iter().any(|s| s.node_id == "gather"),
             "an all-dead convergence must be skipped: {dead:?}"
         );
     }
@@ -3080,7 +3127,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
 
         assert!(actions.contains(&SchedulerAction::LoopIterStarted {
             loop_node_id: "loop1".into(),
@@ -3118,7 +3165,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
 
         assert!(actions.contains(&SchedulerAction::LoopIterStarted {
             loop_node_id: "loop1".into(),
@@ -3161,7 +3208,7 @@ mod tests {
             },
         );
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert!(actions.is_empty());
     }
 
@@ -3182,7 +3229,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert!(actions.is_empty());
     }
 
@@ -3213,7 +3260,7 @@ mod tests {
             .nodes
             .insert("upstream".into(), running_node("upstream"));
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert!(actions.is_empty());
     }
 
@@ -3243,7 +3290,7 @@ mod tests {
         };
         let state = empty_run_state();
 
-        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new());
+        let actions = seed_pending_loops(&pipeline, &state, &HashMap::new(), &HashMap::new());
 
         assert!(actions.contains(&SchedulerAction::Spawn {
             node_id: "a".into(),
@@ -4940,12 +4987,12 @@ loops:
         fm_by_node.insert("a".to_string(), a_fm);
 
         let skips = unreachable_nodes(&pipeline, &rs, &fm_by_node, &HashMap::new());
-        let ids: Vec<&str> = skips.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = skips.iter().map(|s| s.node_id.as_str()).collect();
         assert_eq!(ids, vec!["c"], "only the not-taken branch C is unreachable");
         assert!(
-            skips[0].1.contains("unreachable"),
+            skips[0].reason.contains("unreachable"),
             "reason names the unreachability: {}",
-            skips[0].1
+            skips[0].reason
         );
     }
 
@@ -5139,7 +5186,7 @@ loops:
             .insert("tester".into(), completed_node_iter("tester", 3));
 
         let skips = unreachable_nodes(&pipeline, &rs, &tester_verdict("Pass"), &HashMap::new());
-        let ids: Vec<&str> = skips.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = skips.iter().map(|s| s.node_id.as_str()).collect();
         assert_eq!(
             ids,
             vec!["abort"],
@@ -5161,7 +5208,7 @@ loops:
             .insert("tester".into(), completed_node_iter("tester", 3));
 
         let skips = unreachable_nodes(&pipeline, &rs, &tester_verdict("Fail"), &HashMap::new());
-        let ids: Vec<&str> = skips.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = skips.iter().map(|s| s.node_id.as_str()).collect();
         assert_eq!(
             ids,
             vec!["ship"],
@@ -5659,7 +5706,7 @@ loops:
 
         let dead = unreachable_nodes(&pipeline, &state, &HashMap::new(), &HashMap::new());
         assert_eq!(
-            dead.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            dead.iter().map(|s| s.node_id.as_str()).collect::<Vec<_>>(),
             vec!["e2"]
         );
         assert!(
@@ -5845,7 +5892,7 @@ loops:
         );
         let dead = unreachable_nodes(&pipeline, &state, &by_node, &HashMap::new());
         assert_eq!(
-            dead.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            dead.iter().map(|s| s.node_id.as_str()).collect::<Vec<_>>(),
             vec!["done"]
         );
 
@@ -6004,7 +6051,7 @@ loops:
             .collect();
         let dead = unreachable_nodes(&pipeline, &state, &fm_by_node, &HashMap::new());
         assert_eq!(
-            dead.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            dead.iter().map(|s| s.node_id.as_str()).collect::<Vec<_>>(),
             vec!["n"]
         );
 

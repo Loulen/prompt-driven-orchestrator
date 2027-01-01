@@ -38,6 +38,9 @@ pub enum Absence {
     /// into the consumer fired at the iteration the consumer reads. A
     /// convergence consumes only the branches that fired (ADR-0082).
     NotTaken,
+    /// It runs once per item of a `collection` whose list was empty: it never
+    /// runs, and nothing will come (CORE-749).
+    EmptyList,
 }
 
 /// What deciding « did this edge fire » needs beyond the graph and the state:
@@ -100,10 +103,14 @@ fn absence_of(
     consumer_iter: i64,
     routing: &Routing<'_>,
 ) -> Option<Absence> {
+    let latest = run_state.latest_completed_iter(src);
+    if latest.is_none() && ran_for_no_item(pipeline, run_state, src) {
+        return Some(Absence::EmptyList);
+    }
     if run_state.delivers_nothing(src) {
         return Some(Absence::NotTaken);
     }
-    let Some(latest) = run_state.latest_completed_iter(src) else {
+    let Some(latest) = latest else {
         return Some(Absence::NotYet);
     };
     let src_iter = routing.source_iters.get(src).copied().unwrap_or(latest);
@@ -168,7 +175,29 @@ fn absence_of(
         let edges = edge_router::fired_edges(&outgoing, fm, vars, src_iter);
         edges.iter().any(|e| e.target.node == consumer)
     };
-    not_taken(fired(&in_force) || (already_ran && fired(routing.vars)))
+    let past_the_limit = || {
+        let mut limits = into_consumer.iter().filter(|e| e.limit);
+        limits.any(|e| {
+            let vars = routing.vars;
+            scheduler::delivers_past_the_limit(
+                pipeline,
+                run_state,
+                e,
+                src_iter,
+                fm,
+                vars,
+                already_ran,
+            )
+        })
+    };
+    not_taken(fired(&in_force) || (already_ran && fired(routing.vars)) || past_the_limit())
+}
+
+/// Is `src` a member of a collection that found its list empty?
+fn ran_for_no_item(pipeline: &PipelineDef, run_state: &RunState, src: &str) -> bool {
+    loop_region::collection_region_for_member(pipeline, src)
+        .and_then(|region| run_state.collection_states.get(region.id.as_str()))
+        .is_some_and(|fan_out| fan_out.done && fan_out.total_items == 0)
 }
 
 #[cfg(test)]
@@ -481,6 +510,41 @@ loops:
                 ("slow".to_string(), Absence::NotYet),
             ])
         );
+    }
+
+    /// `slow` runs once per item of a collection: over an empty list it never runs,
+    /// and until that list is known it is not done yet. A lap played by hand counts.
+    #[test]
+    fn a_source_of_an_empty_collection_has_an_empty_list_once_it_is_known() {
+        let mut pipeline = parse(CONVERGE);
+        pipeline.loops = parse(&LOOP.replace(
+            "bounded, members: [a, b, c], max_iter: 3",
+            "collection, over: xs, members: [slow]",
+        ))
+        .loops;
+        let fm = fm(&[("gen", "verdict", "pass")]);
+        let mut s = state(&[("gen", &[(1, DONE)])]);
+        let found = |total_items, done| crate::domain::state::CollectionState {
+            region_id: "lap_loop".into(),
+            total_items,
+            done,
+            entry: String::new(),
+            members: Vec::new(),
+        };
+        let slow = |absence| HashMap::from([("slow".to_string(), absence)]);
+
+        assert_eq!(absent(&pipeline, &s, "both", 1, &fm), slow(Absence::NotYet));
+        s.collection_states
+            .insert("lap_loop".into(), found(2, false));
+        assert_eq!(absent(&pipeline, &s, "both", 1, &fm), slow(Absence::NotYet));
+        s.collection_states
+            .insert("lap_loop".into(), found(0, true));
+        assert_eq!(
+            absent(&pipeline, &s, "both", 1, &fm),
+            slow(Absence::EmptyList)
+        );
+        s.nodes.insert("slow".into(), node("slow", &[(1, DONE)]));
+        assert_eq!(absent(&pipeline, &s, "both", 1, &fm), HashMap::new());
     }
 
     #[test]

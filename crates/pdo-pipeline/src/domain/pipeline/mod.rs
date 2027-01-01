@@ -12,6 +12,7 @@ mod end;
 mod field_type;
 mod interface_template;
 mod legacy_ports;
+mod limit_edge;
 mod node;
 mod node_env;
 mod normalize;
@@ -37,6 +38,7 @@ pub use interface_template::{
 pub use legacy_ports::{
     convert_legacy_ports, node_has_legacy_port_key, strip_legacy_port_keys, LegacyPortsReport,
 };
+pub use limit_edge::{limit_edge_errors, limit_edge_of, limited_loop};
 pub use node::{
     is_image_file, FrontmatterFieldDecl, LiveArtifact, NodeDef, NodeType, Port, PortSide, PortType,
     ViewPosition, IMAGE_EXTENSIONS, LIVE_DIR,
@@ -686,7 +688,7 @@ edges:
             "names the edge and its clause: {}",
             told[0]
         );
-        assert!(told[0].contains("{ iter: { gte: $max } }"), "{}", told[0]);
+        assert!(told[0].contains("{ iter: { gte: 5 } }"), "{}", told[0]);
     }
 
     #[test]
@@ -4144,6 +4146,23 @@ edges:
         assert_eq!(tester.outputs[0].port_type, PortType::ImageList);
         assert_eq!(tester.outputs[1].name, "result");
         assert_eq!(tester.outputs[1].port_type, PortType::Markdown);
+    }
+
+    /// The editor writes a `required` input again in this very form
+    /// (`frontend/src/pipeline/model/missingInput.ts`): the shared draft compares
+    /// the two as they are, a key more or less is a change nobody made.
+    #[test]
+    fn a_required_input_is_served_with_its_defaults_spelled_out() {
+        let port: Port = serde_yaml::from_str("{ name: spec, required: true }").unwrap();
+        assert_eq!(
+            serde_json::to_value(&port).unwrap(),
+            serde_json::json!({
+                "name": "spec",
+                "port_type": "markdown",
+                "frontmatter": null,
+                "required": true,
+            })
+        );
     }
 
     #[test]

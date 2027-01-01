@@ -1,6 +1,8 @@
 //! A region re-entered by an edge: the next lap, or what its exhaustion routes to.
 
 use super::*;
+use crate::domain::loop_region::LapDecision;
+use pdo_pipeline::domain::pipeline::EdgeDef;
 
 /// `$1.20`, `$0.0084`: a spend in the budget message, with the front's
 /// adaptive precision (4 decimals under $1, `formatCostAmount`).
@@ -69,30 +71,44 @@ fn budget_exhausted(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn handle_region_reentry(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-    entry_id: &str,
-    completed_member: &str,
-    source_iter: i64,
-    frontmatter_fields: &HashMap<String, serde_yaml::Value>,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    resolved_vars: &HashMap<String, serde_yaml::Value>,
-) -> Vec<SchedulerAction> {
-    let mut actions = Vec::new();
-    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+/// What a back-edge that fired asks of its loop.
+pub(super) struct Reentry {
+    current_iter: i64,
+    max_iter: i64,
+    /// Closed by hand, or left by a route forced from the loop itself.
+    pub ended: bool,
+    /// The lap asked for is open, but none of its nodes was launched.
+    opened_only: bool,
+    pub decision: LapDecision,
+}
 
-    let max_iter = effective_region_max_iter(run_state, region, resolved_vars);
+impl Reentry {
+    pub fn runtime(&self) -> crate::domain::loop_region::RegionRuntime {
+        crate::domain::loop_region::RegionRuntime {
+            current_iter: self.current_iter,
+            max_iter: self.max_iter,
+            exhausted: false,
+        }
+    }
+}
+
+/// The decision on a back-edge fired by a member of `region` that ran
+/// `source_iter`. `None` when the loop already took that lap.
+pub(super) fn decide_reentry(
+    laps: Laps<'_>,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    source_iter: i64,
+) -> Option<Reentry> {
+    let run_state = laps.run_state;
+    let max_iter = effective_region_max_iter(run_state, region, laps.vars);
     let region_loop_state = run_state.loop_states.get(region.id.as_str());
     let counter = region_loop_state.map(|ls| ls.current_iter).unwrap_or(1);
     // An ended region (`end_region` projected as `done`) never starts another lap —
     // it routes its exit at the current iter, like exhaustion. A `force_route` on
     // the region is likewise an exit-now request: stop looping rather than run out
     // the (possibly just-raised) cap.
-    let forced_region_route = run_state.forced_routes.get(region.id.as_str()).cloned();
-    let ended = region_loop_state.is_some_and(|ls| ls.done) || forced_region_route.is_some();
+    let ended = region_loop_state.is_some_and(|ls| ls.done)
+        || run_state.forced_routes.contains_key(region.id.as_str());
 
     // The lap asked for is open, but none of its nodes was launched (a Pause fell in
     // between, a Retry plays the lap before it again): decided as if it were not.
@@ -108,23 +124,58 @@ pub(super) fn handle_region_reentry(
     // region's lap (`forward_spawn_iter`), or a genuine back-edge would be dropped
     // (#1072). An `ended` region still routes its exit: no lap advances.
     if !ended && current_iter > source_iter {
-        return actions;
+        return None;
     }
-
-    let runtime = crate::domain::loop_region::RegionRuntime {
-        current_iter,
-        max_iter,
-        exhausted: false,
-    };
 
     // A fired back-edge means at least one re-entry was requested this lap.
     let decision = if ended {
-        crate::domain::loop_region::LapDecision::Exhausted
+        LapDecision::Exhausted
     } else {
-        crate::domain::loop_region::resolve_lap(pipeline, region, &runtime, 1)
+        let runtime = crate::domain::loop_region::RegionRuntime {
+            current_iter,
+            max_iter,
+            exhausted: false,
+        };
+        crate::domain::loop_region::resolve_lap(laps.pipeline, region, &runtime, 1)
     };
+    Some(Reentry {
+        current_iter,
+        max_iter,
+        ended,
+        opened_only,
+        decision,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn handle_region_reentry(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    region: &pdo_pipeline::domain::pipeline::LoopRegion,
+    entry_id: &str,
+    completed_member: &str,
+    source_iter: i64,
+    frontmatter_fields: &HashMap<String, serde_yaml::Value>,
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    resolved_vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    let mut actions = Vec::new();
+    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+
+    let Some(reentry) = decide_reentry(laps, region, source_iter) else {
+        return actions;
+    };
+    let runtime = reentry.runtime();
+    let Reentry {
+        current_iter,
+        max_iter,
+        ended,
+        opened_only,
+        decision,
+    } = reentry;
+    let forced_region_route = run_state.forced_routes.get(region.id.as_str()).cloned();
     match decision {
-        crate::domain::loop_region::LapDecision::NextLap { iter, entry } => {
+        LapDecision::NextLap { iter, entry } => {
             // The Plafond de coût is checked HERE, at the same decision point as
             // `max_iter` (which wins when both are reached: the `Exhausted` arm
             // below never consults the cap). Reached => park the Run, never
@@ -153,7 +204,7 @@ pub(super) fn handle_region_reentry(
                 iter,
             });
         }
-        crate::domain::loop_region::LapDecision::Exhausted => {
+        LapDecision::Exhausted => {
             // #600: a `force_route` on the region overrides the `when:`-based
             // exhaustion routing — spawn the forced target (or complete, if it is
             // `End`), never the "exhausted — unrouted" park. This is the region
@@ -162,6 +213,11 @@ pub(super) fn handle_region_reentry(
                 let producer = (completed_member, frontmatter_fields);
                 return launch_forced(laps, &region.id, &target, producer);
             }
+            // Closed by hand, it did not run out of laps.
+            let runtime = crate::domain::loop_region::RegionRuntime {
+                exhausted: !ended,
+                ..runtime
+            };
             let guard_vars = vars_under_cap(run_state, region, resolved_vars);
             match crate::domain::loop_region::exhaustion_outcome(
                 pipeline,
@@ -176,14 +232,41 @@ pub(super) fn handle_region_reentry(
                         .iter()
                         .find(|n| n.node_type == NodeType::End)
                         .map(|n| n.id.as_str());
+                    // An exit of a member that never ran brings nothing.
+                    let takes_exit = |edge: &EdgeDef| {
+                        let source = edge.source.node.as_str();
+                        is_member(region, source)
+                            && run_state.nodes.contains_key(source)
+                            && !run_state.delivers_nothing(source)
+                            && crate::domain::loop_region::leaves_exhausted(
+                                pipeline,
+                                region,
+                                source,
+                                &runtime,
+                                frontmatter_fields,
+                                &guard_vars,
+                            )
+                            .iter()
+                            .any(|e| std::ptr::eq(*e, edge))
+                    };
                     for exit in exits {
                         let into_end = end_node_id == Some(exit.target.as_str());
+                        // A loop is out of laps once its last one is over: another
+                        // member may still ask, and what follows reads one of them.
+                        if exit.limit && laps.asked_past_the_limit(region).is_empty() {
+                            continue;
+                        }
+                        // The « limit reached » edge brings the output that asked.
+                        let source = match exit.limit {
+                            true => completed_member,
+                            false => exit.source.as_str(),
+                        };
                         // A `reason:` halts at once, without waiting for the other
                         // branches into `End`: a blocked exit, not a completion.
                         if let Some(reason) = exit.reason.as_deref().filter(|_| into_end) {
                             actions.push(halt_at_end(
                                 reason,
-                                &exit.source,
+                                source,
                                 current_iter,
                                 &guard_vars,
                                 frontmatter_fields,
@@ -192,8 +275,8 @@ pub(super) fn handle_region_reentry(
                         }
                         // A collection starts every item of its list, as when the
                         // edge fires from its own node, once that one has ended.
-                        let source = exit.source.as_str();
-                        if let Some(next) = collection_started_at(pipeline, source, &exit.target) {
+                        let next = collection_started_at(pipeline, &exit.source, &exit.target);
+                        if let Some(next) = next {
                             let own = match source == completed_member {
                                 true => Some(frontmatter_fields),
                                 false => frontmatter_by_node.get(source),
@@ -215,16 +298,24 @@ pub(super) fn handle_region_reentry(
                             completed_member,
                             frontmatter_by_node,
                             resolved_vars,
+                        ) || !has_its_required_inputs_with(
+                            Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars),
+                            &exit.target,
+                            &takes_exit,
                         ) {
                             continue;
                         }
-                        actions.push(if into_end {
-                            SchedulerAction::Complete
-                        } else {
-                            SchedulerAction::Spawn {
-                                node_id: exit.target,
-                                iter: 1,
-                            }
+                        if into_end {
+                            actions.push(SchedulerAction::Complete);
+                            continue;
+                        }
+                        if exit.limit {
+                            actions.extend(laps.start_past_the_limit(region, &exit.target));
+                            continue;
+                        }
+                        actions.push(SchedulerAction::Spawn {
+                            node_id: exit.target,
+                            iter: 1,
                         });
                     }
                 }
@@ -238,42 +329,41 @@ pub(super) fn handle_region_reentry(
                         frontmatter_fields,
                         &guard_vars,
                     );
-                    let (reason_code, head) = if ended {
+                    let (reason_code, message) = if ended {
                         (
                             crate::domain::state::PARK_REGION_ENDED_UNROUTED,
-                            format!(
-                                "ended — unrouted: bounded region '{}' was closed by end_region \
-                                 at iter {current_iter} but no exit edge matched",
-                                region.id
+                            closed_unrouted(
+                                pipeline,
+                                &region.id,
+                                completed_member,
+                                current_iter,
+                                &exit_edges,
                             ),
                         )
                     } else {
                         (
                             crate::domain::state::PARK_REGION_EXHAUSTED,
                             format!(
-                                "exhausted — unrouted: bounded region '{}' reached max_iter \
+                                "exhausted — unrouted: bounded region '{id}' reached max_iter \
                                  {max_iter} with the continuation condition still true and no \
-                                 matching exit edge",
-                                region.id
+                                 matching exit edge. Exit edges:\n{exit_edges}\n\
+                                 Raise the cap with set_region_max_iter, or route the exit with \
+                                 force_route (source '{id}' -> a target).",
+                                id = region.id
                             ),
                         )
                     };
-                    let message = format!(
-                        "{head}. Exit edges:\n{exit_edges}\n\
-                         Raise the cap with set_region_max_iter, or route the exit with \
-                         force_route (source '{}' -> a target).",
-                        region.id
-                    );
+                    let cut_short = stopped_members(run_state, region);
                     actions.push(SchedulerAction::Interrupt {
                         reason_code: reason_code.to_string(),
-                        message,
+                        message: message + &cut_short,
                         region_id: Some(region.id.clone()),
                         node_id: None,
                     });
                 }
             }
         }
-        crate::domain::loop_region::LapDecision::NoReentry => {}
+        LapDecision::NoReentry => {}
     }
 
     actions
@@ -303,89 +393,4 @@ pub fn starts_a_lap(pipeline: &PipelineDef, source: &str, action: &SchedulerActi
         }
         _ => false,
     }
-}
-
-/// How the bounded loops that already left were left, replayed for the end of
-/// the Run ([`end_reached_action`]): the exit is decided by the member that
-/// closes the lap, with its frontmatter, and may start from another one, whose
-/// own routing knows nothing of it.
-///
-/// Only a member settled at the region's current lap closes it: one left behind
-/// (a fixer that runs on some laps only) has a back-edge that fired for a lap
-/// already taken. A member with a forced route of its own closes nothing: the
-/// route replaced its back-edge.
-pub(super) fn replay_left_loops(
-    pipeline: &PipelineDef,
-    run_state: &RunState,
-    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
-    vars: &HashMap<String, serde_yaml::Value>,
-) -> Vec<SchedulerAction> {
-    let empty = HashMap::new();
-    let mut actions = Vec::new();
-    let laps = Laps::new(pipeline, run_state, frontmatter_by_node, vars);
-    for region in &pipeline.loops {
-        for (settled, entry) in closing_members(laps, region) {
-            let member = settled.node_id.as_str();
-            actions.extend(handle_region_reentry(
-                pipeline,
-                run_state,
-                region,
-                entry,
-                member,
-                settled.iter,
-                frontmatter_by_node.get(member).unwrap_or(&empty),
-                frontmatter_by_node,
-                vars,
-            ));
-        }
-    }
-    actions
-}
-
-/// The members whose back-edge fired at the region's current lap, each with the
-/// entry it asks another lap of ([`replay_left_loops`]).
-pub(super) fn closing_members<'a>(
-    laps: Laps<'a>,
-    region: &pdo_pipeline::domain::pipeline::LoopRegion,
-) -> Vec<(&'a crate::domain::state::NodeState, &'a str)> {
-    let (pipeline, run_state, empty) = (laps.pipeline, laps.run_state, HashMap::new());
-    let lap = run_state
-        .loop_states
-        .get(region.id.as_str())
-        .map_or(1, |ls| ls.current_iter);
-    let settled = region.members.iter().filter_map(|member| {
-        run_state.nodes.get(member.as_str()).filter(|n| {
-            n.status.is_settled_complete()
-                && !n.pruned
-                && n.iter >= lap
-                && !run_state.forced_routes.contains_key(member.as_str())
-        })
-    });
-    settled
-        .filter_map(|node| {
-            let fields = laps.frontmatter_by_node.get(&node.node_id);
-            let outgoing: Vec<_> = pipeline
-                .edges
-                .iter()
-                .filter(|e| e.source.node == node.node_id)
-                .collect();
-            let guard_vars = vars_under_cap(run_state, region, laps.vars);
-            let fired = edge_router::fired_edges(
-                &outgoing,
-                fields.unwrap_or(&empty),
-                &guard_vars,
-                node.iter,
-            );
-            let back_edge = fired.into_iter().find(|e| {
-                // `None` for a collection: its barrier is replayed apart.
-                crate::domain::loop_region::bounded_region_reentered_by_edge(
-                    pipeline,
-                    &node.node_id,
-                    &e.target.node,
-                )
-                .is_some_and(|r| r.id == region.id)
-            });
-            back_edge.map(|e| (node, e.target.node.as_str()))
-        })
-        .collect()
 }

@@ -89,6 +89,7 @@
   line-height: 14px;
   color: var(--text-2);
 }
+button.cv-n__loop { border: 0; cursor: pointer; }
 .cv-n__loop[data-budget] { color: var(--color-st-await); }
 .cv-n__loop-cost[data-warn] { color: var(--color-st-await); }
 .cv-n__budget {
@@ -245,6 +246,11 @@
 /* ------------------------------------------------------------ edges */
 .cv-edge__line { fill: none; stroke: var(--cv-edge); stroke-width: 1.25; }
 .cv-edge__chev { fill: none; stroke: var(--cv-edge); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+/* On a Run, its latest lap: taken in green, not taken faded, the rest as drawn. */
+.cv-edge[data-branch="taken"] { --cv-edge: var(--color-st-done); }
+.cv-edge[data-branch="not_taken"]:not([data-selected], [data-broken]) { opacity: 0.4; }
+/* Followed when its loop is out of laps: this colour on a Run too, taken or not. */
+.cv-edge[data-limit] { --cv-edge: var(--color-st-blocked); }
 .cv-edge[data-selected] { --cv-edge: var(--selected-edge); }
 .cv-edge[data-selected] .cv-edge__line { stroke-width: 1.75; }
 .cv-edge[data-broken] { --cv-edge: var(--color-st-failed); }
@@ -272,6 +278,15 @@
 /* A `when:` that never fires (not a mapping): the lint banner's warning, on the edge. */
 .cv-pill[data-never-fires] { border-color: var(--color-st-blocked); color: var(--color-st-blocked); text-decoration: underline wavy; }
 .cv-pill[data-selected] { border-color: var(--selected-edge); color: var(--text); }
+.cv-pill[data-limit] {
+  background: color-mix(in oklab, var(--color-st-blocked) 14%, var(--surface-1));
+  border-color: color-mix(in oklab, var(--color-st-blocked) 60%, var(--line));
+  font-family: var(--font-ui);
+  color: var(--color-st-blocked);
+}
+.cv-pill[data-branch="not_taken"]:not([data-selected]) { opacity: 0.4; }
+.cv-pill__forced > b { font-weight: inherit; color: var(--color-st-blocked); }
+.cv-pill[data-limit] > svg { display: inline; margin-right: 3px; vertical-align: -1px; }
 /* An output's name at the departure: mono, no frame, a paper halo. */
 .cv-port-label {
   padding: 0 2px;
@@ -322,7 +337,7 @@
   border-radius: 4px;
   pointer-events: none;
 }
-.cv-region[data-exhausted] { --rg: var(--color-st-blocked); }
+.cv-region[data-exhausted] { --rg: var(--color-st-await); }
 .cv-region[data-selected] { --rg: var(--selected-edge); }
 .cv-region-chrome { position: relative; pointer-events: none; }
 .cv-region__corner {
@@ -345,7 +360,7 @@
   color: var(--rg);
 }
 .cv-region__corner > span { overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-weight: var(--w-medium); }
-.cv-region__corner[data-exhausted] { --rg: var(--color-st-blocked); }
+.cv-region__corner[data-exhausted] { --rg: var(--color-st-await); }
 .cv-region__corner[data-exhausted] > span { color: var(--rg); }
 /* The Coût de boucle after the counter; amber from 80 % of the cap (only the
    text), the whole region amber once the cap parked the Run. */
@@ -378,6 +393,55 @@
   border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line));
   color: var(--color-st-await);
 }
+
+/* Where the « limit reached » edge starts, on the frame's right side: empty
+   without an edge, full with one. Pulled to a node, a dashed line follows. */
+.cv-limit-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  background: var(--surface-1);
+  border: 1px solid var(--color-st-blocked);
+  border-radius: 50%;
+  color: var(--color-st-blocked);
+  cursor: crosshair;
+  pointer-events: all;
+  touch-action: none;
+}
+.cv-limit-handle:hover { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-st-blocked) 25%, transparent); }
+.cv-limit-handle[data-full] { background: var(--color-st-blocked); color: var(--surface-0); }
+.cv-limit-pull { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.cv-limit-pull > path {
+  fill: none;
+  stroke: var(--color-st-blocked);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.cv-limit-pull[data-refused] > path { stroke: var(--color-st-failed); }
+
+/* Never wider than the loop's frame, so that it covers no card beside it: a
+   long exit's name is cut short. */
+.cv-region__block[data-decision] {
+  box-sizing: border-box;
+  right: 0;
+  left: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  transform: none;
+  color: var(--text-2);
+  height: 28px;
+  padding: 0 3px;
+  border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line));
+  font-family: var(--font-ui);
+}
+.cv-region__block[data-decision] .loop-decision { flex-wrap: nowrap; gap: var(--g-2); }
+.cv-region__block[data-decision] .d-btn { padding: 0 4px; }
 
 /* ------------------------------------------------------------ notes */
 .cv-note {

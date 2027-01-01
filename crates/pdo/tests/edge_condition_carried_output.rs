@@ -277,6 +277,11 @@ async fn a_loop_exit_reads_the_carried_output_and_the_park_message_names_it() {
         reason.contains("verdict=FAIL") && !reason.contains("verdict=PASS"),
         "the park message names the value the routing read: {reason}"
     );
+    assert_eq!(
+        run["awaiting_verdict"],
+        serde_json::json!({ "verdict": "FAIL" }),
+        "the Run view says the same value: {run}"
+    );
 }
 
 #[tokio::test]

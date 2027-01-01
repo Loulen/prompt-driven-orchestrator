@@ -1,7 +1,7 @@
 ---
 name: pipeline-doctor
 description: Best practices and feature guide for designing a PDO pipeline template, its layout, its node prompts and its declared outputs. Use whenever you create, edit or review a pipeline (nodes, edges, prompts, output ports, live artifacts), notably as the Pipeline Assistant.
-skill_version: 3
+skill_version: 4
 ---
 
 # Pipeline Doctor
@@ -91,7 +91,7 @@ output labels, condition pills.
   were 208 × 65, and pin each side anchor with an explicit `offset` (px from the
   side's start, e.g. `offset: 32`): a waypoint level with that anchor sits at
   `y = card.y + offset`, on the same pixel.
-- **Conditions visible on the edge**: every `when` / `else` pill is shown and
+- **Conditions visible on the edge**: every `when` / `else` / `limit` pill is shown and
   placed (`condition_label_pos`) where it overlaps nothing.
 
 ```
@@ -117,7 +117,7 @@ output labels, condition pills.
 | **Condition** (`when`) | routing on a frontmatter field | **One field per condition, no `any`**: the canvas pill must read at a glance. A conditional edge gets a sibling **`else`** edge, so the pipeline never goes unrouted. The condition pill is visible and overlaps nothing. |
 | **Interactive node** | mandatory human validation, a conversation with the human | Enable live artifacts on it. |
 | **On-demand node** | an optional step the human triggers by hand | Never in the main flow. |
-| **Bounded loop** (`loops`, `max_iter`) | retrying until a verdict passes | Always set `max_iter`. One loop per pipeline, never nested. Wire **no exhaustion edge** (`iter >= max`), neither to End nor to a closing node: a loop that reaches `max_iter` parks the run, awaiting the user (`region_exhausted`). That is the intended signal for a human to look: they raise the cap (`pdo run region <run> <region> --max <n>`) or cancel the run. |
+| **Bounded loop** (`loops`, `max_iter`) | retrying until a verdict passes | Always set `max_iter`. One loop per pipeline, never nested. What follows a last lap that still fails: a **« limit reached » edge** (`limit: true`, no condition, one per loop) to the node that takes over, or nothing. Without it, the run parks, awaiting the user (`region_exhausted`): a human raises the cap (`pdo run region <run> <region> --max <n>`) or cancels the run. Never a condition on the lap (`iter >= 5`): it also fires when the last lap passes. |
 | **Convergence** (several edges into one node) | joining branches | The node waits for every incoming edge to fire or die and reads only the branches that fired. Rare once parallel work is orchestrated. |
 | **Orchestrator node** | parallel work, inner loops | Launches child runs of another pipeline. |
 | **Worktree** | where the node works | **Shared** almost always. `isolated_worktree: true` only for parallel work on the same files, and prefer child runs to an isolated node. |

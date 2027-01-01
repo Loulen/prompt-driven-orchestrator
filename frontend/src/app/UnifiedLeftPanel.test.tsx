@@ -2035,12 +2035,19 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
   });
 
   /** The daemon gives the renamed pipeline a new id, thus a new row. */
-  const renamedByDaemon = (delay = 0) => {
+  const renamedByDaemon = (answered: Promise<void> = Promise.resolve()) => {
     mockRenamePipeline.mockImplementationOnce(async () => {
-      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      await answered;
       return { ok: true, id: "new-name", name: "New name" };
     });
     mockFetchPipelines.mockResolvedValueOnce([pipeline("new-name", "New name"), pipeline("other", "other")]);
+  };
+
+  /** A daemon that answers once `answer` is called, however slow the typing is. */
+  const renamedOnCue = () => {
+    let answer = () => {};
+    renamedByDaemon(new Promise((resolve) => (answer = resolve)));
+    return () => act(async () => answer());
   };
 
   it("on a pipeline's row after Enter, its id changed with its name", async () => {
@@ -2055,16 +2062,19 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
 
   it("on a pipeline's row clicked to end its Rename", async () => {
     const user = await rename(await openPipelines(), "library-rename-input");
-    renamedByDaemon(50);
+    const answer = renamedOnCue();
     await user.click(screen.getByTestId("library-row-old"));
+    await answer();
     await waitFor(() => expect(screen.getByTestId("library-row-new-name")).toHaveFocus());
     expect(mockRenamePipeline).toHaveBeenCalledTimes(1);
   });
 
   it("in a second Rename of the same pipeline, started before the daemon answered the first", async () => {
     const user = await rename(await openPipelines(), "library-rename-input");
-    renamedByDaemon(50);
-    await user.keyboard("{Enter}{F2}{Control>}a{/Control}Again");
+    const answer = renamedOnCue();
+    await user.keyboard("{Enter}{F2}{Control>}a{/Control}Aga");
+    await answer();
+    await user.keyboard("in");
     await screen.findByTestId("library-row-new-name");
     await waitFor(() => expect(screen.getByTestId("library-rename-input")).toHaveFocus());
     expect(screen.getByTestId("library-rename-input")).toHaveValue("Again");

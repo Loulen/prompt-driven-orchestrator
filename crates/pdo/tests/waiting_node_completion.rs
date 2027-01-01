@@ -39,12 +39,16 @@ fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
     seed_with(repo, PIPELINE_YAML)
 }
 
-/// The same pipeline, its node isolated in a sub-worktree of its own.
+/// The same pipeline, its node isolated in a sub-worktree of its own and leading
+/// to `End`.
 fn seed_isolated(repo: &std::path::Path) -> anyhow::Result<()> {
-    seed_with(
-        repo,
-        &PIPELINE_YAML.replace("isolated_worktree: false", "isolated_worktree: true"),
-    )
+    let isolated = PIPELINE_YAML.replace(
+        "isolated_worktree: false",
+        "isolated_worktree: true\n    outputs:\n      - name: out",
+    );
+    let into_end =
+        "  - source: { node: solo, port: out }\n    target: { node: end, port: result }\n";
+    seed_with(repo, &(isolated + into_end))
 }
 
 fn seed_with(repo: &std::path::Path, yaml: &str) -> anyhow::Result<()> {
@@ -253,6 +257,13 @@ async fn a_node_waiting_before_its_first_start_is_marked_done() {
         "nothing recorded"
     );
 
+    // Its output written by hand, as whoever marks it done does.
+    let worktree = daemon
+        .repo_root()
+        .join(format!(".pdo/runs/{run_id}/worktree"));
+    let out = worktree.join(".pdo/artifacts/solo/iter-1/out");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("output.md"), "done by hand").unwrap();
     let (status, body) = post(
         &daemon,
         &format!("/runs/{run_id}/commands"),
@@ -262,7 +273,7 @@ async fn a_node_waiting_before_its_first_start_is_marked_done() {
     assert_eq!(status, 200, "{body}");
     let run = wait_status(&daemon, &run_id, "completed").await;
     assert_eq!(run["nodes"]["solo"]["iterations"][0]["status"], "completed");
-    assert_ne!(run["status"], "awaiting_user", "not parked: {run:#}");
+    crate::common::flow::wait_run_status(&daemon, &run_id, "completed").await;
 
     kill_session(&daemon, &first);
 }

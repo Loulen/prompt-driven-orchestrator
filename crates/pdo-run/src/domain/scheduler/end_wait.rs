@@ -120,6 +120,57 @@ pub fn end_reached_action(
         .cloned()
 }
 
+/// What the routing of the nodes that settled still asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeftToRoute {
+    /// To start something: a node, a lap, a collection, or the end of the Run.
+    /// The completion of one of them is about to do it.
+    Work,
+    /// Only to wait for the user, by this action.
+    Park(SchedulerAction),
+    Nothing,
+}
+
+/// Replay the routing of the nodes `settled`, the last one to end first: a park
+/// is the one its completion decides, but for a loop to wait for ([`loops_first`]).
+/// The skips a completion is about to record count as recorded: they release what
+/// waited for them, or close the last way to `End`.
+pub fn left_to_route(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    settled: &[String],
+    frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,
+    vars: &HashMap<String, serde_yaml::Value>,
+) -> LeftToRoute {
+    let empty = HashMap::new();
+    let skips = unreachable_nodes(pipeline, run_state, frontmatter_by_node, vars);
+    let mut run = run_state.clone();
+    record_skips(&mut run, &skips);
+    let run_state = &run;
+    let skipped = skips.iter().map(|skip| &skip.node_id);
+    let mut parks = Vec::new();
+    for id in settled.iter().chain(skipped).map(String::as_str) {
+        if !pipeline.nodes.iter().any(|def| def.id == id) {
+            continue;
+        }
+        let fields = frontmatter_by_node.get(id).unwrap_or(&empty);
+        let (by_node, only) = (frontmatter_by_node, None);
+        let routed = route_outgoing_edges(pipeline, run_state, id, vars, fields, by_node, only);
+        let released = released_by_completion(pipeline, run_state, id, by_node, vars);
+        for action in routed.into_iter().chain(released) {
+            if !matches!(action, SchedulerAction::Interrupt { .. }) {
+                return LeftToRoute::Work;
+            }
+            parks.push((id, action));
+        }
+    }
+    loops_first(pipeline, &mut parks);
+    match parks.into_iter().next() {
+        Some((_, park)) => LeftToRoute::Park(park),
+        None => LeftToRoute::Nothing,
+    }
+}
+
 /// The park of the loop a Run at rest still waits for: a member asked for a lap the
 /// caps refuse, and the wait it wrote was lifted, by a Retry of another node, which
 /// led nowhere. `None` when the Run reached its `End`, or when a member still has to

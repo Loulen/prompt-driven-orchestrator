@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::loops::{resolve_node_max_iter, resolve_region_max_iter};
-use super::pipeline::{LoopKind, LoopRegion, NodeDef, NodeType, PipelineDef};
+use super::pipeline::{limit_edge_errors, LoopKind, LoopRegion, NodeDef, NodeType, PipelineDef};
 
 /// Where one node of the Run stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +241,16 @@ pub fn validate_run_mutation(
         }
     }
 
+    // What a launch refuses, a Run in flight does not take either: it could not
+    // tell which of two "limit reached" edges to follow.
+    let limited = new.edges.iter().find(|e| e.limit).map(|e| &e.source.node);
+    for reason in limit_edge_errors(new) {
+        rejections.push(MutationRejection {
+            node_id: limited.cloned().unwrap_or_default(),
+            reason,
+        });
+    }
+
     rejections
 }
 
@@ -402,6 +412,35 @@ mod tests {
         let result = validate_run_mutation(&old, &new, &rs);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].node_id, "a");
+    }
+
+    #[test]
+    fn rejects_a_misused_limit_reached_edge_in_the_words_of_the_launch() {
+        let nodes = || {
+            vec![
+                simple_node("a", pipeline::NodeType::Agent),
+                simple_node("b", pipeline::NodeType::Agent),
+            ]
+        };
+        let old = pipeline(nodes());
+        let mut new = pipeline(nodes());
+        new.edges.push(pipeline::EdgeDef {
+            source: pipeline::EdgeSource::single("a", "out"),
+            target: pipeline::EdgeEndpoint {
+                node: "b".into(),
+                port: "in".into(),
+            },
+            limit: true,
+            ..Default::default()
+        });
+        let rs = run_state_with_nodes(vec![("a", NodeProgress::Running)]);
+
+        let result = validate_run_mutation(&old, &new, &rs);
+
+        let reasons: Vec<String> = result.iter().map(|r| r.reason.clone()).collect();
+        assert_eq!(reasons, limit_edge_errors(&new));
+        assert_eq!(result[0].node_id, "a");
+        assert!(reasons[0].contains("does not leave a bounded loop"));
     }
 
     #[test]

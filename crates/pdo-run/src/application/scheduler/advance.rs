@@ -88,7 +88,9 @@ pub async fn advance_run(state: &Runs, run_id: &str) -> Vec<Launch> {
     let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let ready = ready_to_spawn(&pipeline, &run_state, &resolved_vars, &artifacts_dir);
-    let loop_seed_actions = scheduler::seed_pending_loops(&pipeline, &run_state, &resolved_vars);
+    let frontmatter = resolve_completed_frontmatter(&pipeline, &run_state, &artifacts_dir);
+    let loop_seed_actions =
+        scheduler::seed_pending_loops(&pipeline, &run_state, &frontmatter, &resolved_vars);
 
     if ready.is_empty() && loop_seed_actions.is_empty() {
         // Nothing to spawn and nothing ever launched: a `Start → End` edge

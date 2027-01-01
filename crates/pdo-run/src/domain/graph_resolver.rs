@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::domain::loop_region;
 use crate::domain::state::RunState;
 use pdo_pipeline::domain::pipeline::{NodeType, PipelineDef};
 
@@ -46,7 +47,7 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
             }
         }
 
-        // A conditional edge (`when:`/`else`, ADR-0011) only fires when the
+        // A conditional edge (`when:`/`else`/`limit`, ADR-0011) only fires when the
         // producer completes and the condition is evaluated — never on upstream
         // completion alone. So entry-point readiness considers ONLY unconditional
         // incoming edges. A node that *has* incoming edges but whose edges are all
@@ -67,10 +68,8 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
         if wired && incoming.is_empty() {
             continue;
         }
-        let unconditional_in: Vec<&&pdo_pipeline::domain::pipeline::EdgeDef> = incoming
-            .iter()
-            .filter(|e| e.when.is_none() && !e.is_else)
-            .collect();
+        let unconditional_in: Vec<&&pdo_pipeline::domain::pipeline::EdgeDef> =
+            incoming.iter().filter(|e| !e.is_guarded()).collect();
 
         if !incoming.is_empty() && unconditional_in.is_empty() {
             continue;
@@ -90,11 +89,17 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
         // ADR-0082: a node is ready once at least one of its edges fired. A
         // pruned producer fires nothing, so a node whose every unconditional
         // feeder is pruned is not ready by readiness: a live conditional edge
-        // into it spawns it, or it dies and is pruned in turn.
+        // into it spawns it, or it dies and is pruned in turn. Out of a loop, a
+        // member skipped at its last lap still delivers the one it completed.
+        let fires_nothing = |src: &str| {
+            run_state.delivers_nothing(src)
+                || (run_state.is_pruned(src)
+                    && !loop_region::leaves_its_loop(pipeline, src, &node.id))
+        };
         if !unconditional_in.is_empty()
             && unconditional_in
                 .iter()
-                .all(|e| run_state.is_pruned(&e.source.node))
+                .all(|e| fires_nothing(&e.source.node))
         {
             continue;
         }
@@ -109,10 +114,10 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
         // a self-edge) is no precondition of the node's first run.
         let conditional_undecided = incoming
             .iter()
-            .filter(|e| e.when.is_some() || e.is_else)
+            .filter(|e| e.is_guarded())
             .map(|e| e.source.node.as_str())
             .filter(|src| *src != node.id && !reaches(pipeline, &node.id, src))
-            .any(|src| conditional_source_undecided(pipeline, run_state, src));
+            .any(|src| conditional_source_undecided(pipeline, run_state, src, &node.id));
         if conditional_undecided {
             continue;
         }
@@ -146,8 +151,14 @@ pub fn ready_nodes(pipeline: &PipelineDef, run_state: &RunState) -> Vec<String> 
 /// next lap is not in the log yet looks idle here; the sweep completes this
 /// read with the producers' frontmatter
 /// ([`crate::domain::scheduler::dispatcher::hold_pending_loop_exits`]).
-fn conditional_source_undecided(pipeline: &PipelineDef, run_state: &RunState, src: &str) -> bool {
-    if run_state.is_pruned(src) {
+fn conditional_source_undecided(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    src: &str,
+    target: &str,
+) -> bool {
+    // Out of its loop, a skipped member may still run a later lap.
+    if run_state.is_pruned(src) && !loop_region::leaves_its_loop(pipeline, src, target) {
         return false;
     }
     let settled = run_state

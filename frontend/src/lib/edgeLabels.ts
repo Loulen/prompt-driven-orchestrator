@@ -221,9 +221,24 @@ export function conditionPillRect(center: Point, cards: Rect[], label: string): 
   return { x: x - width / 2, y: center.y - HALF_HEIGHT, width, height: 2 * HALF_HEIGHT };
 }
 
-/** Where along the wire a condition pill is tried, in order: the midpoint
- *  first, then walking outwards towards both ends. */
-const PILL_STOPS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
+/** Where a condition pill goes: `at` its anchor, `wire` the point of the path it sits by. */
+export interface PillSpot {
+  at: Point;
+  wire: Point;
+}
+
+/** Where a condition pill is tried, in order: spots along the wire, each on one
+ *  side of it (1: above or left, as `conditionLabelOffset`), then on the other. */
+interface PillOrder {
+  stops: number[];
+  sides: [number, number];
+}
+
+/** The midpoint first, then walking outwards towards both ends. */
+const PILL_ORDER: PillOrder = { stops: [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8], sides: [1, -1] };
+/** For « limit reached », under the wire near the frame it leaves: the exits of the
+ *  loop run just above it, one to the same node with its own pill at the midpoint. */
+export const LIMIT_PILL_ORDER: PillOrder = { stops: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], sides: [-1, 1] };
 
 /**
  * Where an unpinned condition pill sits (#176, #845): beside the wire at its
@@ -232,23 +247,22 @@ const PILL_STOPS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
  * first one clear of both; failing that, the first clear of the other pills.
  * Two pills on one line hid each other: a wire that skips a card runs right
  * under the pill of the edge to that card.
- *
- * `at` is the pill's anchor, `wire` the point of the path it sits beside.
  */
 export function conditionPillSpot(
   points: Point[],
   cards: Rect[],
   label: string,
   taken: Rect[],
-): { at: Point; wire: Point } {
+  { stops, sides }: PillOrder = PILL_ORDER,
+): PillSpot {
   const overlaps = (a: Rect, b: Rect) =>
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  const spots: { at: Point; wire: Point }[] = [];
-  for (const stop of PILL_STOPS) {
+  const spots: PillSpot[] = [];
+  for (const stop of stops) {
     const wire = pathPointAt(points, stop);
     if (!wire) break;
     const offset = conditionLabelOffset(midpointAxis(points, wire));
-    for (const side of [1, -1]) {
+    for (const side of sides) {
       spots.push({ at: { x: wire.x + side * offset.x, y: wire.y + side * offset.y }, wire });
     }
   }
@@ -261,4 +275,11 @@ export function conditionPillSpot(
     spots.find(clearOfPills) ??
     spots[0]
   );
+}
+
+/** The spot across the wire from a condition pill, for a second label neither of them hides. */
+export function acrossFromPill(points: Point[], { at, wire }: PillSpot): Point {
+  // A pill on the wire itself has no side: the second label takes the default one.
+  const off = at.x === wire.x && at.y === wire.y ? conditionLabelOffset(midpointAxis(points, wire)) : { x: wire.x - at.x, y: wire.y - at.y };
+  return { x: wire.x + 2 * off.x, y: wire.y + 2 * off.y };
 }

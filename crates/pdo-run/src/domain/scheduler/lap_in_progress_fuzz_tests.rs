@@ -1,15 +1,23 @@
 //! The rule of the lap in progress, over random loops and random orders of
 //! completion: no node starts before a feeder of its lap, and no Run goes quiet
-//! while a node still has to start. Deterministic: the seed is the case.
+//! while a node still has to start. Some inputs are required: their node starts
+//! no lap without them, and is skipped at none they arrive at. Deterministic: the
+//! seed is the case.
 
 use super::lap_play_tests::{play, Play};
 use super::*;
 
-struct Dice(u64);
+pub(super) struct Dice(u64);
 
 impl Dice {
+    pub fn of(seed: u64) -> Self {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        dice.roll(2);
+        dice
+    }
+
     /// A number below `n` (xorshift).
-    fn roll(&mut self, n: usize) -> usize {
+    pub fn roll(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -54,9 +62,7 @@ fn random_loop(dice: &mut Dice) -> (Vec<Edge>, usize) {
         }
         if dice.roll(2) == 0 {
             add(("start", "y", ""));
-            // Always: a node after the loop that a last conditional feeder ends
-            // without firing into is not this rule's.
-            add(("y", "z", ""));
+            add(("y", "z", when(dice)));
         }
     }
     if dice.roll(4) == 0 && n > 3 {
@@ -77,9 +83,8 @@ fn iter_of(p: &Play, id: &str) -> i64 {
 
 /// Something the quiet Run `p` still has to start: a member an edge of a
 /// lap it did not run fired into, or the node after the loop. The latter only once an
-/// edge of that lap left the loop or closed it, and unless a member that closed
-/// an earlier lap did not run this one: its old back-edge still says the loop
-/// goes on, so the Run stays undecided (CORE-646), whatever its joins do.
+/// edge of that lap left the loop or closed it. Not one skipped at that lap for
+/// want of a `required` input ([`wrongly_skipped`]).
 fn forgotten(p: &Play, edges: &[Edge], n: usize) -> Option<String> {
     let lap = iter_of(p, "a");
     let member = |id: &str| MEMBERS[..n].contains(&id);
@@ -95,13 +100,9 @@ fn forgotten(p: &Play, edges: &[Edge], n: usize) -> Option<String> {
         .iter()
         .filter(of_the_lap)
         .any(|e| e.1 == "a" || !member(e.1));
-    let gate_behind = edges
-        .iter()
-        .any(|e| e.1 == "a" && member(e.0) && iter_of(p, e.0) < lap && fired(e));
-    // An untaken branch that holds a cycle never reads dead (`is_node_dead`).
-    let inner_cycle = edges
-        .iter()
-        .any(|e| member(e.0) && member(e.1) && e.1 != "a" && e.0 > e.1);
+    // A closer that a cycle inside the lap let run before the entry: the loop then
+    // asked for a lap the entry, at work, could not start.
+    let ran_ahead = p.run.loop_states["l"].current_iter > lap;
     let missing = edges.iter().find(|e| {
         let (from, to) = (e.0, e.1);
         if member(to) && to != "a" {
@@ -109,12 +110,7 @@ fn forgotten(p: &Play, edges: &[Edge], n: usize) -> Option<String> {
             let can_run = iter_of(p, to) == 0 || graph_resolver::reaches(&p.pipeline, to, from);
             fired(e) && behind && can_run
         } else {
-            to == "z"
-                && decided
-                && !gate_behind
-                && !inner_cycle
-                && fired(e)
-                && !p.run.nodes.contains_key("z")
+            to == "z" && decided && !ran_ahead && fired(e) && !p.run.nodes.contains_key("z")
         }
     });
     missing.map(|(from, to, _)| format!("{from} -> {to}"))
@@ -175,13 +171,86 @@ fn not_waited_for(
     early.map(|edge| format!("{start} against {edge:?}"))
 }
 
+/// What a lap of a node delivered: its verdict, by node and lap.
+type Delivered = std::collections::HashMap<(String, i64), String>;
+
+/// Did the required input `from -> to` deliver for `lap` of its target? From a
+/// member of its loop, at that lap; into a node after it, at the last one run.
+fn arrived(delivered: &Delivered, edge: &Edge, n: usize, lap: i64) -> bool {
+    let (from, to, when) = *edge;
+    let member = |id: &str| MEMBERS[..n].contains(&id);
+    let fires = |verdict: &String| when.is_empty() || verdict == when;
+    if member(from) && member(to) {
+        let at = delivered.get(&(from.to_string(), lap));
+        return at.is_some_and(fires);
+    }
+    let laps = delivered.iter().filter(|((id, _), _)| id == from);
+    laps.max_by_key(|((_, lap), _)| *lap)
+        .is_some_and(|(_, verdict)| fires(verdict))
+}
+
+/// `start` (`c2`), or `skip`, against the `required` inputs of its node: a start
+/// without one of them, or a skip of a node none of whose inputs is closed.
+fn against_required(
+    what: &str,
+    is_skip: bool,
+    required: &[Edge],
+    edges: &[Edge],
+    n: usize,
+    delivered: &Delivered,
+) -> Option<String> {
+    let (who, lap) = what.split_at(1);
+    let lap: i64 = lap.parse().unwrap();
+    let missing = required
+        .iter()
+        .find(|e| e.1 == who && !arrived(delivered, e, n, lap));
+    if !is_skip {
+        return missing.map(|e| format!("{what} started without {e:?}"));
+    }
+    // Its required input waits for it in turn, inside the lap: one of the two gives
+    // way, and the input may then come after all.
+    let member = |id: &str| MEMBERS[..n].contains(&id);
+    let mutual = |e: &&Edge| e.1 == who && member(who) && leads_to(edges, who, e.0);
+    if required.iter().any(|e| mutual(&e)) {
+        return None;
+    }
+    let mut fed = edges.iter().filter(|e| e.1 == who);
+    (missing.is_none() && fed.any(|e| arrived(delivered, e, n, lap)))
+        .then(|| format!("{what} skipped, though its inputs arrived"))
+}
+
+/// Some forward inputs of the loop, and of what follows it, to require.
+fn random_required(dice: &mut Dice, edges: &[Edge]) -> Vec<Edge> {
+    edges
+        .iter()
+        .filter(|(from, to, _)| *from != "start" && *to != "end" && *to != "a" && from < to)
+        .filter(|(from, to, _)| (*from, *to) != ("y", "end"))
+        .filter(|_| dice.roll(3) == 0)
+        .copied()
+        .collect()
+}
+
 /// Plays the loop of `seed` to its end; what went wrong, if anything did.
-fn broken_rule(seed: u64) -> Option<String> {
-    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    dice.roll(2);
+fn broken_rule(seed: u64, with_required: bool) -> Option<String> {
+    let mut dice = Dice::of(seed);
     let (edges, n) = random_loop(&mut dice);
     let max_iter = 2 + dice.roll(2) as i64;
-    let mut p = play(&edges, &MEMBERS[..n], max_iter, &[]);
+    let required = if with_required {
+        random_required(&mut dice, &edges)
+    } else {
+        Vec::new()
+    };
+    let into: Vec<String> = edges
+        .iter()
+        .map(|e| match required.contains(e) {
+            true => format!("{}.{}!", e.1, e.0),
+            false => e.1.to_string(),
+        })
+        .collect();
+    let ported = edges.iter().zip(&into);
+    let ported: Vec<(&str, &str, &str)> = ported.map(|(e, to)| (e.0, to.as_str(), e.2)).collect();
+    let mut p = play(&ported, &MEMBERS[..n], max_iter, &[]);
+    let mut delivered = Delivered::new();
     let mut trace: Vec<String> = Vec::new();
     let mut started = p.log.clone();
     let mut broken = None;
@@ -195,14 +264,22 @@ fn broken_rule(seed: u64) -> Option<String> {
             broken = forgotten(&p, &edges, n).map(|edge| format!("quiet, but {edge}"));
             break;
         }
-        let (id, _) = at_work.remove(dice.roll(at_work.len()));
+        let (id, lap) = at_work.remove(dice.roll(at_work.len()));
         let verdict = ["GO", "FAIL", "PASS"][dice.roll(3)];
+        let skipped = p.skipped.len();
+        delivered.insert((id.clone(), lap), verdict.to_string());
         let log = p.done(&id, verdict);
-        trace.push(format!("{id} {verdict} -> {log:?}"));
-        broken = log
-            .iter()
-            .filter(|l| l.len() == 2)
-            .find_map(|s| not_waited_for(&p.pipeline, s, &edges, n, (&at_work, &log, &started)));
+        // A cycle inside the lap is a loop of its own: once it goes round, its
+        // members count its laps, which the lap in progress says nothing of.
+        if p.run.loop_states.len() > 1 {
+            return None;
+        }
+        let skips = &p.skipped[skipped..];
+        trace.push(format!("{id} {verdict} -> {log:?}, skipped {skips:?}"));
+        broken = log.iter().filter(|l| l.len() == 2).find_map(|s| {
+            not_waited_for(&p.pipeline, s, &edges, n, (&at_work, &log, &started))
+                .or_else(|| against_required(s, false, &required, &edges, n, &delivered))
+        });
         started.extend(log);
         if broken.is_some() || p.over() {
             break;
@@ -212,11 +289,28 @@ fn broken_rule(seed: u64) -> Option<String> {
             "a Run that never ends: {edges:?}, {trace:?}"
         );
     }
-    broken.map(|why| format!("{why}: {edges:?} max {max_iter}, {trace:?}"))
+    // Judged at the end: an input may still arrive after a skip made too early.
+    let wrongly_skipped = || {
+        p.skipped
+            .iter()
+            .find_map(|s| against_required(s, true, &required, &edges, n, &delivered))
+    };
+    broken
+        .or_else(wrongly_skipped)
+        .map(|why| format!("{why}: {edges:?} required {required:?} max {max_iter}, {trace:?}"))
 }
 
 #[test]
 fn no_random_loop_starts_a_node_early_nor_goes_quiet_with_one_to_start() {
+    no_broken_rule(false);
+}
+
+#[test]
+fn no_random_loop_starts_a_node_without_a_required_input_nor_skips_one_that_has_them() {
+    no_broken_rule(true);
+}
+
+fn no_broken_rule(with_required: bool) {
     let count = std::env::var("LAP_SEEDS").map_or(1_500, |n| n.parse().unwrap());
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4)) as u64;
     let broken: Vec<(u64, String)> = std::thread::scope(|scope| {
@@ -226,7 +320,7 @@ fn no_random_loop_starts_a_node_early_nor_goes_quiet_with_one_to_start() {
                     (1..=count)
                         .skip(w as usize)
                         .step_by(workers as usize)
-                        .filter_map(|seed| broken_rule(seed).map(|why| (seed, why)))
+                        .filter_map(|seed| broken_rule(seed, with_required).map(|why| (seed, why)))
                         .collect::<Vec<_>>()
                 })
             })

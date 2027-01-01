@@ -312,6 +312,13 @@ async fn a_cut_run_resumed_by_hand_finishes_its_creation_first() {
         .run_command(&Actor::LocalOperator, run_id.clone(), resume)
         .await;
     assert_eq!(answer.status(), 200);
+    let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+    let body: serde_json::Value = serde_json::from_slice(&body.unwrap()).unwrap();
+    let why = "its creation goes on, then its first nodes start";
+    assert_eq!(
+        body,
+        serde_json::json!({ "ok": true, "run_status": "running", "reason": why })
+    );
     until_started(&w, &run_id).await;
     settle().await;
     assert_eq!(starts(&w, &run_id), 1);

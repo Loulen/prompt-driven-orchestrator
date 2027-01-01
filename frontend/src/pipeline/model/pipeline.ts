@@ -22,19 +22,6 @@ export type EditorNodeDef = Omit<NodeDef, "name"> & {
 /** A pipeline as the editor holds it: its nodes carry the folded model/effort. */
 export type EditorPipelineDef = Omit<PipelineDef, "nodes"> & { nodes: EditorNodeDef[] };
 
-/**
- * Runtime trigger status for a single conditional edge (ADR-0011, #147).
- * Shown ONLY in the edge detail panel — never rendered on the canvas. Derived
- * from the run state; absent until the edge's source node has been evaluated.
- */
-export interface EdgeTriggerStatus {
-  fired: boolean;
-  /** What the edge asks for, e.g. `verdict = FAIL`: never the value received, which the run state does not carry. */
-  condition: string | null;
-  evaluated_at: string | null;
-  iter: number | null;
-}
-
 export type EditScope = null | "run";
 
 export type PipelineScope = "instance" | "repo" | "user" | "library";

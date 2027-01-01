@@ -73,6 +73,7 @@ pub fn hold_pending_loop_exits(
         .filter(|r| {
             !loop_exit_pending_into(pipeline, run_state, &r.node_id, frontmatter_by_node, vars)
                 && !super::held_by_the_lap(laps, &r.node_id)
+                && super::has_its_required_inputs(laps, &r.node_id)
                 && !super::held_by_an_untaken_collection(laps, &r.node_id)
         })
         .map(|r| ReadySpawn {
@@ -95,7 +96,7 @@ fn loop_exit_pending_into(
     pipeline
         .edges
         .iter()
-        .filter(|e| e.target.node == node_id && (e.when.is_some() || e.is_else))
+        .filter(|e| e.target.node == node_id && e.is_guarded())
         .map(|e| e.source.node.as_str())
         .filter(|src| *src != node_id && !graph_resolver::reaches(pipeline, node_id, src))
         .filter(|src| {

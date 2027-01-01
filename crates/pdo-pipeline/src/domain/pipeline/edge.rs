@@ -199,6 +199,14 @@ pub struct EdgeDef {
     #[serde(default, rename = "else", skip_serializing_if = "is_false")]
     #[ts(optional = nullable)]
     pub is_else: bool,
+    /// `limit: true` marks the "limit reached" edge of a bounded loop: it leaves
+    /// a member for a node outside the loop, or for `End`, and is followed when
+    /// the loop asks for one more lap and has none left. It takes neither
+    /// `when:` nor `else:`, and a loop has one at most
+    /// (`limit_edge::limit_edge_errors`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[ts(optional = nullable)]
+    pub limit: bool,
     /// `repeated: true` marks an edge whose source artifact accumulates across
     /// iterations: the resolver globs `iter-*` and pools every match into the
     /// emergent input. Loop accumulation ("read all laps") lives on the edge,
@@ -247,6 +255,12 @@ pub struct EdgeDef {
 }
 
 impl EdgeDef {
+    /// Does something decide whether this edge fires, once its source ended: its
+    /// `when:`, a sibling (`else:`), or the laps left to its loop (`limit:`)?
+    pub fn is_guarded(&self) -> bool {
+        self.when.is_some() || self.is_else || self.limit
+    }
+
     /// The inputs this edge drops on its target: one per carried port (ADR-0073).
     /// Each pair is `(source port, target input name)`.
     ///

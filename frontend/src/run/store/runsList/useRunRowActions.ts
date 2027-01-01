@@ -11,7 +11,7 @@ import { workNotRetainedOf, type RunLoss } from "../../model/retainedWork";
 
 /**
  * The per-row actions of the Runs list: the confirm-gated cleanup / forget /
- * retry-all, pause / resume, the inline rename and the ad-hoc run shell.
+ * retry-all / cancel, pause / resume, the inline rename and the ad-hoc run shell.
  */
 export function useRunRowActions(onSelectRun: (runId: string) => void) {
   const [confirmCleanup, setConfirmCleanup] = useState<
@@ -20,6 +20,8 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
   const [confirmForget, setConfirmForget] = useState<string | null>(null);
   // #110 — run id awaiting Retry-all confirmation (the one destructive control).
   const [confirmRetryAll, setConfirmRetryAll] = useState<string | null>(null);
+  // The Run whose « Cancel run » waits for its confirmation.
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   // Ad-hoc bash shell opened on a terminal run (#316). Holds the tmux session
   // name to attach the inline terminal to.
   const runShell = useRunShell();
@@ -111,6 +113,8 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
     setConfirmForget,
     confirmRetryAll,
     setConfirmRetryAll,
+    confirmCancel,
+    setConfirmCancel,
     runShell,
     renamingRunId,
     renameValue,

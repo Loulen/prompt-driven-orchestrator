@@ -124,6 +124,12 @@ describe("computeSyncState", () => {
     ).toBe("synced");
   });
 
+  it("returns diverged when only what the node does without an input differs", () => {
+    const required = [{ name: "code", required: true }];
+    expect(computeSyncState(makeNode({ inputs: required }), "You review code.", [makeEntry()])).toBe("diverged");
+    expect(computeSyncState(makeNode({ inputs: required }), "You review code.", [makeEntry({ inputs: required })])).toBe("synced");
+  });
+
   it("returns diverged when the workspace differs (#655)", () => {
     // Two Agents identical but for where they work are NOT the same content:
     // one forks a sub-worktree, the other writes into the Run's. Same trap as

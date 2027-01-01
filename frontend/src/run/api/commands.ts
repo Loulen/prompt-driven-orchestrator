@@ -1,11 +1,14 @@
 /**
  * The Pipeline Manager's commands on a Run (`POST /runs/{id}/commands`), as
  * the UI sends them: on a node (kill, restart, recover), on the Run (pause, resume,
- * reopen, rename, archive, retry all), on a loop region (end, bump).
+ * reopen, rename, archive, retry all), on a loop region (end, give laps, force
+ * its exit).
  */
 
 import type { CreateRunResponse } from "./createRun";
+import type { RunStatus } from "../../shared/generated/RunStatus";
 import { request } from "../../shared/http/client";
+import { alreadyRanOf } from "../model/lateRoute";
 import { lossesOf, workNotRetainedOf, type RunLoss } from "../model/retainedWork";
 
 export function killNode(
@@ -120,7 +123,7 @@ export function reopenRun(runId: string): Promise<void> {
 
 /**
  * Route a loop region by id from the Pipeline Manager (ADR-0011 / #152): end it
- * (fire its completion) so a region blocked "exhausted — unrouted" leaves the
+ * (fire its completion) so a region out of laps leaves the
  * region and the run proceeds. The daemon resumes the run as part of the command.
  */
 export function endRegion(runId: string, regionId: string): Promise<void> {
@@ -128,6 +131,49 @@ export function endRegion(runId: string, regionId: string): Promise<void> {
     "POST",
     `/runs/${encodeURIComponent(runId)}/commands`,
     { body: { kind: "end_region", region_id: regionId }, responseMode: "void", label: "Ending loop" },
+  );
+}
+
+/** What a command on the routing answers (`ReEvalSummary::into_body`, CORE-752). */
+export interface CommandAnswer {
+  /** The Run after the command. */
+  run_status: RunStatus;
+  /** The nodes it started, each at its lap; absent when none did. */
+  spawned?: { node_id: string; iter: number }[];
+  /** The command changed nothing. */
+  noop?: boolean;
+  /** Why no node started. */
+  reason?: string;
+  /** The nodes the forced target waits for (CORE-751). */
+  waits_for?: string[];
+}
+
+/**
+ * Give `laps` more laps to a bounded loop (`bump_region`): a loop out of laps
+ * starts the next one at once, the Run reopened.
+ */
+export function bumpRegion(runId: string, regionId: string, laps: number): Promise<CommandAnswer> {
+  return request<CommandAnswer>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/commands`,
+    { body: { kind: "bump_region", region_id: regionId, additional_iter: laps }, label: "Adding laps" },
+  );
+}
+
+/**
+ * Send the Run from `from` (a node or a loop) to `target`, whatever its edges
+ * say (`force_route`); `End` ends the Run. The refusal of a route that comes too
+ * late (`409 next_node_already_ran`) is the caller's to say, never toasted.
+ */
+export function forceRoute(runId: string, from: string, target: string): Promise<CommandAnswer> {
+  return request<CommandAnswer>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/commands`,
+    {
+      body: { kind: "force_route", from, target },
+      label: "Continuing the run",
+      quietIf: (error) => alreadyRanOf(error) !== null,
+    },
   );
 }
 

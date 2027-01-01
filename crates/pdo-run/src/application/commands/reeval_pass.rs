@@ -58,22 +58,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     // `Skipped` node counts too: its edges re-evaluate exactly like a `Completed`
     // node's. The last one to end comes first: if the Run was parked, it is by that
     // one, and the order never changes from one pass to the next.
-    let mut completed_node_ids: Vec<String> = run_state
-        .nodes
-        .values()
-        .filter(|n| n.status.is_settled_complete())
-        .map(|n| n.node_id.clone())
-        .collect();
-    completed_node_ids.sort_by_cached_key(|id| {
-        let ended = |e: &event::Event| {
-            use event::EventKind::{NodeAutoCompleted, NodeCompleted};
-            matches!(e.kind, NodeCompleted | NodeAutoCompleted) && e.node_id.as_ref() == Some(id)
-        };
-        (
-            std::cmp::Reverse(events.iter().rposition(ended)),
-            id.clone(),
-        )
-    });
+    let completed_node_ids = projection::settled_last_first(&run_state, &events);
 
     let spawn_ctx = SpawnContext {
         pipeline: &pipeline,
@@ -96,11 +81,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
 
     let mut routed = Vec::new();
     for completed_node_id in &completed_node_ids {
-        let source_iter = run_state
-            .nodes
-            .get(completed_node_id)
-            .map(|n| n.iter)
-            .unwrap_or(1);
+        let source_iter = run_state.delivered_lap(completed_node_id);
 
         let frontmatter_fields =
             resolve_source_frontmatter(&pipeline, completed_node_id, source_iter, &artifacts_dir);

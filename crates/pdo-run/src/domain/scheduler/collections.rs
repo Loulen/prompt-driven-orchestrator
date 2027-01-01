@@ -2,6 +2,7 @@
 //! fan-out: [`super::collection_entry`].
 
 use super::*;
+use pdo_pipeline::domain::pipeline::EdgeDef;
 
 /// Evaluates the BARRIER of a `kind: collection` region (ADR-0011): once every
 /// member has completed every lap `1..=total`, emit `CollectionDone` and fire the
@@ -131,7 +132,9 @@ pub(super) fn collection_barrier_spawns(
             .filter(|next| fans_out_after(laps, next, region));
         if let Some(next) = own_list {
             actions.extend(handle_collection_entry(laps, next, None, settled));
-        } else if !upstream_resolved(laps, &target, None, settled) {
+        } else if !upstream_resolved(laps, &target, None, settled)
+            || closed_required_input(laps, &target).is_some()
+        {
             continue;
         } else if into_end {
             actions.push(SchedulerAction::Complete);
@@ -170,7 +173,7 @@ fn collection_halt(
         .edges
         .iter()
         .filter(|e| e.target.node == end.id && region.members.contains(&e.source.node))
-        .filter(|e| e.when.is_none() && !e.is_else)
+        .filter(|e| !e.is_guarded())
         .find_map(|e| Some((e.source.node.as_str(), e.reason.as_deref()?)))?;
     // No state yet: this very pass found the list empty.
     let has_items = run_state
@@ -211,6 +214,18 @@ fn upstream_resolved(
     just_completed: Option<&str>,
     settled: &[&str],
 ) -> bool {
+    held_by(laps, target_node_id, just_completed, settled).is_empty()
+}
+
+/// The producers of `target_node_id` whose edges into it are not resolved. `Start`,
+/// which never runs, holds a node for the readiness sweep to start, but not one a
+/// route leads to; it holds `End` as long as a node is at work ([`end_reached_action`]).
+pub(super) fn held_by<'a>(
+    laps: Laps<'a>,
+    target_node_id: &str,
+    just_completed: Option<&str>,
+    settled: &[&str],
+) -> Vec<&'a str> {
     let (pipeline, run_state) = (laps.pipeline, laps.run_state);
     // Forward preconditions only: a self-edge can never be satisfied before the
     // node's own first run, and a bounded-region back-edge (member -> entry)
@@ -233,16 +248,31 @@ fn upstream_resolved(
         })
         .map(|e| e.source.node.as_str())
         .collect();
+    let by_route = is_forced(run_state, target_node_id) && !is_end(pipeline, target_node_id);
     upstream
-        .iter()
-        .all(|src| feeder_resolved(laps, src, target_node_id, just_completed, settled))
+        .into_iter()
+        .filter(|src| !(by_route && is_start(pipeline, src)))
+        .filter(|src| !feeder_resolved(laps, src, target_node_id, just_completed, settled))
+        .collect()
 }
 
 /// Are the edges from `src` into `target` resolved? `just_completed` is the
 /// producer whose completion is being routed (its edge is the one firing);
 /// `settled` the collection regions whose barrier is firing now, their `done` not
-/// projected yet.
+/// projected yet. A route forced into `target` leaves behind what fed its loop at
+/// an earlier lap ([`left_behind_by_a_route`]).
 pub(super) fn feeder_resolved(
+    laps: Laps<'_>,
+    src: &str,
+    target: &str,
+    just_completed: Option<&str>,
+    settled: &[&str],
+) -> bool {
+    decided(laps, src, target, just_completed, settled) || left_behind_by_a_route(laps, src, target)
+}
+
+/// [`feeder_resolved`], but for what a forced route leaves behind.
+fn decided(
     laps: Laps<'_>,
     src: &str,
     target: &str,
@@ -285,13 +315,19 @@ pub(super) fn feeder_resolved(
     // non-firing conditional/`else` edge, or a transitively-dead producer.
     // Such a branch never appears in `run_state` and never completes, so we
     // treat its edge as resolved rather than a blocker.
-    let mut visiting = HashSet::new();
-    is_node_dead(
-        pipeline,
-        run_state,
-        src,
-        frontmatter_by_node,
-        vars,
-        &mut visiting,
-    )
+    let from_src = |e: &&EdgeDef| e.source.node == src && e.target.node == target;
+    // A route brings `target` alive by itself: a producer that only comes after
+    // it, round a cycle, must not count on it.
+    let without: HashSet<String> = is_forced(run_state, target)
+        .then(|| target.to_string())
+        .into_iter()
+        .collect();
+    pipeline.edges.iter().filter(from_src).all(|edge| {
+        // Followed for another member: its own source may never have run.
+        if edge.limit && laps.follows_the_limit(edge) {
+            return true;
+        }
+        let (by_node, mut seen) = (frontmatter_by_node, without.clone());
+        edge_is_dead(pipeline, run_state, edge, by_node, vars, &mut seen)
+    })
 }

@@ -123,6 +123,8 @@ pub async fn log_end(w: &World, node: &str, lap: i64, verdict: &str) {
     .unwrap();
     let mut ended = event("r1", EventKind::NodeCompleted, Some(node));
     ended.iter = Some(lap);
+    // After the start of the node, which the log dates by the clock.
+    ended.ts = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     w.runs.append_event().execute(&ended).await.unwrap();
 }
 

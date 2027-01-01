@@ -13,6 +13,9 @@ import { toastRefusal } from "../../shared/authorization/refusal";
 import { deriveRegionCost, regionCapUsd } from "./loopRegionCost";
 import { regionCurrentIter } from "./loopRegionDerivation";
 import { regionMaxIter } from "../model/loopRegionLap";
+import { loopDecision } from "../model/loopDecision";
+import OutOfLapsField from "./OutOfLapsField";
+import { AppliedLapsNote, RegionLapsSection } from "./RegionLapsSection";
 import {
   CapOvershootNote,
   CostCapField,
@@ -36,6 +39,12 @@ import "./inspect.css";
  * (amber outline, « Editing for this run »), the cap applies live: Save issues
  * `set_region_max_cost`, which resumes a Run parked « budget reached ».
  * `raise cap` opens the inspector there, on the cap, focused.
+ *
+ * The « Laps » section gives laps to a loop of a live Run, followed or not: it
+ * stands outside the fields a followed Run locks.
+ *
+ * « Out of laps » says where the loop goes when its laps run out: the same edge
+ * the handle of its frame draws (`LimitHandle`).
  *
  * `collection` regions carry no `max_iter` (their lap count is the collection
  * size, not a bound) and no cost cap; the inspector shows their `over` driver
@@ -94,6 +103,8 @@ export default function RegionInspector({
   // loop granted, CORE-681): the declared bound is then said beside it.
   const override = onRun && !editingRun ? runState.region_max_iter_overrides?.[region.id] : null;
   const raised = isBounded && override != null && override !== region.max_iter;
+  // Its laps on the Run; the tab of an edited one may declare a number not saved yet.
+  const loop = onRun ? loopDecision(tab.pipeline, runState, region.id, editingRun && tab.dirty) : null;
   const money = deriveRegionCost(region, tab.pipeline, runState, currentIter, editingRun);
   const capUsd = money.cap?.usd ?? null;
   const capText = money.cap?.text ?? null;
@@ -151,126 +162,132 @@ export default function RegionInspector({
         </div>
       )}
 
-      {onRun && isBounded && <LoopCostSection cost={loopCost} capUsd={capUsd} currentIter={currentIter} />}
+      {runState && loop && <RegionLapsSection run={runState} loop={loop} />}
 
-      <Section title="Bound">
-        {isBounded ? (
-          <>
-            <Field label="max_iter" help="Applies live to a running region, never below the lap it is on">
-              {isVarRef ? (
-                <TextInput
-                  mono
-                  value={String(maxIterValue)}
-                  onChange={(e) => updateRegion(region.id, { max_iter: e.target.value })}
-                  data-testid="region-max-iter"
-                />
+      <fieldset disabled={locked} className="contents" data-testid="inspector-locked" data-locked={locked}>
+        {onRun && isBounded && <LoopCostSection cost={loopCost} capUsd={capUsd} currentIter={currentIter} />}
+
+        <Section title="Bound">
+          {isBounded ? (
+            <>
+              <Field label="max_iter" help="Applies live to a running region, never below the lap it is on">
+                {isVarRef ? (
+                  <TextInput
+                    mono
+                    value={String(maxIterValue)}
+                    onChange={(e) => updateRegion(region.id, { max_iter: e.target.value })}
+                    data-testid="region-max-iter"
+                  />
+                ) : (
+                  <TextInput
+                    mono
+                    type="number"
+                    min={1}
+                    value={maxIterValue === "" ? "" : Number(maxIterValue)}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10);
+                      updateRegion(region.id, {
+                        max_iter: Number.isNaN(n) ? null : n,
+                      });
+                    }}
+                    data-testid="region-max-iter"
+                  />
+                )}
+              </Field>
+              {editingRun && runState && <AppliedLapsNote run={runState} region={region} />}
+              <OutOfLapsField pipeline={tab.pipeline} regionId={region.id} />
+              <CostCapField
+                key={region.id}
+                region={region}
+                variables={Object.keys(tab.pipeline.variables ?? {})}
+                onChange={(value) => updateRegion(region.id, { max_cost_usd: value })}
+                inputRef={capInputRef}
+                resolved={onRun ? capUsd : null}
+              />
+              {belowSpent ? (
+                <RegionAwaitNote testid="region-cost-below-spent">
+                  Below the {formatCostAmount(spent, loopCost?.partial === true, loopCost?.estimated ?? true)} already
+                  spent: the loop will stop at the next re-entry.
+                </RegionAwaitNote>
               ) : (
-                <TextInput
-                  mono
-                  type="number"
-                  min={1}
-                  value={maxIterValue === "" ? "" : Number(maxIterValue)}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    updateRegion(region.id, {
-                      max_iter: Number.isNaN(n) ? null : n,
-                    });
-                  }}
-                  data-testid="region-max-iter"
+                editingRun && (
+                  <RegionInfoNote
+                    testid="region-run-edit-note"
+                    text={
+                      money.budgetReached
+                        ? "Applies live. Saving resumes the Run at the next lap."
+                        : "Applies live. A cap under the spend stops the loop at its next re-entry; the lap in progress always finishes."
+                    }
+                  />
+                )
+              )}
+              {onRun && locked && (
+                <RegionInfoNote
+                  testid="region-followed-note"
+                  text="Following this run. To change the bounds, use Edit › Edit for this run."
                 />
               )}
-            </Field>
-            <CostCapField
-              key={region.id}
-              region={region}
-              variables={Object.keys(tab.pipeline.variables ?? {})}
-              onChange={(value) => updateRegion(region.id, { max_cost_usd: value })}
-              inputRef={capInputRef}
-              resolved={onRun ? capUsd : null}
-            />
-            {belowSpent ? (
-              <RegionAwaitNote testid="region-cost-below-spent">
-                Below the {formatCostAmount(spent, loopCost?.partial === true, loopCost?.estimated ?? true)} already
-                spent: the loop will stop at the next re-entry.
-              </RegionAwaitNote>
-            ) : (
-              editingRun && (
-                <RegionInfoNote
-                  testid="region-run-edit-note"
-                  text={
-                    money.budgetReached
-                      ? "Applies live. Saving resumes the Run at the next lap."
-                      : "Applies live. A cap under the spend stops the loop at its next re-entry; the lap in progress always finishes."
-                  }
-                />
-              )
-            )}
-            {onRun && locked && (
-              <RegionInfoNote
-                testid="region-followed-note"
-                text="Following this run. To change the bounds, use Edit › Edit for this run."
-              />
-            )}
-            {capText != null && (
-              <CapOvershootNote members={region.members.filter((id) => uncosted.has(id)).map((id) => byId.get(id)?.name ?? id)} />
-            )}
-          </>
-        ) : (
-          <>
-            <FormRow label="over" help="One lap per item">
-              <span className="d-mono ei-trunc" data-testid="region-over" title={region.over ?? ""}>
-                {region.over ?? "—"}
-              </span>
-            </FormRow>
-            <RegionInfoNote testid="region-cap-collection" text="Collection region: cost caps apply to bounded loops only." />
-          </>
+              {capText != null && (
+                <CapOvershootNote members={region.members.filter((id) => uncosted.has(id)).map((id) => byId.get(id)?.name ?? id)} />
+              )}
+            </>
+          ) : (
+            <>
+              <FormRow label="over" help="One lap per item">
+                <span className="d-mono ei-trunc" data-testid="region-over" title={region.over ?? ""}>
+                  {region.over ?? "—"}
+                </span>
+              </FormRow>
+              <RegionInfoNote testid="region-cap-collection" text="Collection region: cost caps apply to bounded loops only." />
+            </>
+          )}
+        </Section>
+
+        <Section title="Members" count={memberNames.length} flush>
+          <div data-testid="region-members">
+            {memberNames.map((name, i) => {
+              const id = region.members[i];
+              const share = memberCost.get(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="ei-row"
+                  title={id}
+                  onClick={() => setSelection({ kind: "node", id })}
+                >
+                  <span className="ei-row__name">{name}</span>
+                  {uncosted.has(id) ? (
+                    <span className="ei-row__meta d-mono" data-await data-testid="region-member-no-cost">
+                      no cost source
+                    </span>
+                  ) : share ? (
+                    <span className="ei-row__meta d-mono" data-testid="region-member-cost">
+                      {formatCostAmount(share.usd, share.partial && share.usd !== null, share.estimated)}
+                    </span>
+                  ) : (
+                    <span className="ei-row__meta d-mono">{id}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
+        {stillParked && runState && (
+          <div className="ei-foot">
+            <Button
+              size="sm"
+              tone="ghost"
+              data-testid="region-end-region"
+              disabledReason={endRegionRefused}
+              onClick={() => endRegion(runState.run_id, region.id).catch(toastRefusal)}
+            >
+              end region
+            </Button>
+          </div>
         )}
-      </Section>
-
-      <Section title="Members" count={memberNames.length} flush>
-        <div data-testid="region-members">
-          {memberNames.map((name, i) => {
-            const id = region.members[i];
-            const share = memberCost.get(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className="ei-row"
-                title={id}
-                onClick={() => setSelection({ kind: "node", id })}
-              >
-                <span className="ei-row__name">{name}</span>
-                {uncosted.has(id) ? (
-                  <span className="ei-row__meta d-mono" data-await data-testid="region-member-no-cost">
-                    no cost source
-                  </span>
-                ) : share ? (
-                  <span className="ei-row__meta d-mono" data-testid="region-member-cost">
-                    {formatCostAmount(share.usd, share.partial && share.usd !== null, share.estimated)}
-                  </span>
-                ) : (
-                  <span className="ei-row__meta d-mono">{id}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </Section>
-
-      {stillParked && runState && (
-        <div className="ei-foot">
-          <Button
-            size="sm"
-            tone="ghost"
-            data-testid="region-end-region"
-            disabledReason={endRegionRefused}
-            onClick={() => endRegion(runState.run_id, region.id).catch(toastRefusal)}
-          >
-            end region
-          </Button>
-        </div>
-      )}
+      </fieldset>
     </aside>
   );
 }

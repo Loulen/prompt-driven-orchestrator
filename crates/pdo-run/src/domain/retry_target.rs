@@ -9,6 +9,7 @@ use pdo_pipeline::domain::pipeline::PipelineDef;
 
 use crate::domain::lap_reset::retried_lap;
 use crate::domain::loop_region::{bounded_region_for_member, collection_region_for_member};
+use crate::domain::scheduler::is_in_a_loop_body;
 use crate::domain::state::RunState;
 
 /// The lap a Retry replays, and the one it starts.
@@ -46,10 +47,11 @@ impl RetryTarget {
             });
         }
         let lap = current_lap(pipeline, run_state, node_id, iter)?;
-        Ok(Self {
-            lap,
-            start: lap + 1,
-        })
+        // Skipped in the body of a legacy `loop` node, it replays that lap: the
+        // loop it enters counts from it.
+        let replays = run_state.delivers_nothing(node_id) && is_in_a_loop_body(pipeline, node_id);
+        let start = if replays { lap } else { lap + 1 };
+        Ok(Self { lap, start })
     }
 }
 

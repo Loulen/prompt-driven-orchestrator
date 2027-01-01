@@ -114,31 +114,16 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // no node preamble prints `AugmentContext.daemon_url` yet.
     let sandboxed = !params.run_state.sandbox.is_off();
 
-    let source_iters = crate::domain::input_resolution::resolved_source_iters(
+    let inputs = crate::application::scheduler::inputs_read::inputs_read(
         params.pipeline,
         params.run_state,
         params.node_id,
         params.iter,
-    );
-    // ADR-0082: a source counts as delivered only if its edge into this node
-    // fired at the iteration read (CORE-651).
-    let absent_sources = crate::domain::input_resolution::absent_sources(
-        params.pipeline,
-        params.run_state,
-        params.node_id,
-        params.iter,
-        &crate::domain::input_resolution::Routing {
-            source_iters: &source_iters,
-            frontmatter_by_node: &crate::application::scheduler::frontmatter::incoming_frontmatter(
-                params.pipeline,
-                &source_iters,
-                params.artifacts_dir,
-            ),
-            vars: params.resolved_vars,
-        },
+        params.artifacts_dir,
+        params.resolved_vars,
     );
     let aug_ctx = crate::application::node::prompt::AugmentContext {
-        pipeline: params.pipeline,
+        pipeline: &inputs.pipeline,
         node,
         run_id: params.run_id,
         iter: params.iter,
@@ -154,13 +139,9 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         input_images,
         input_files,
         start_prompt_present,
-        source_iters,
-        repeated_iters: crate::domain::input_resolution::resolved_repeated_iters(
-            params.pipeline,
-            params.run_state,
-            params.node_id,
-        ),
-        absent_sources,
+        source_iters: inputs.source_iters,
+        repeated_iters: inputs.repeated_iters,
+        absent_sources: inputs.absent_sources,
         // Absolute snapshot paths: the sub-worktree does not inherit the snapshot
         // files.
         secondary_repos: crate::application::node::prompt::secondary_repo_contexts(

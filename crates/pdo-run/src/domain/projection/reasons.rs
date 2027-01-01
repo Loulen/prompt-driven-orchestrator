@@ -30,6 +30,16 @@ pub fn interrupt_payload(code: &str, reason: impl Into<String>) -> serde_json::V
     serde_json::json!({ "reason_code": code, "reason": reason.into() })
 }
 
+/// [`interrupt_payload`] of a Run parked by its routing, with the loop region the
+/// park is about, when it is one.
+pub fn park_payload(code: &str, reason: &str, region_id: Option<&str>) -> serde_json::Value {
+    let mut payload = interrupt_payload(code, reason);
+    if let Some(region_id) = region_id {
+        payload["region_id"] = serde_json::json!(region_id);
+    }
+    payload
+}
+
 /// Extract the machine slug a park/give-up prose reason is prefixed with (#601).
 /// By convention every interrupt reason reads `"<slug>: <prose>"` (e.g.
 /// `"session_died: tmux session … gone"`); the slug is the machine-branchable

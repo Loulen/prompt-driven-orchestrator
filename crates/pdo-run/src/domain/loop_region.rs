@@ -26,6 +26,8 @@ pub use pdo_pipeline::domain::loops::resolve_region_max_iter;
 pub struct RegionRuntime {
     pub current_iter: i64,
     pub max_iter: i64,
+    /// It asked for one more lap than `max_iter` allows: its « limit reached » edge
+    /// is followed. Not when it was closed by hand.
     pub exhausted: bool,
 }
 
@@ -138,6 +140,12 @@ pub fn bounded_region_for_member<'a>(
         .loops
         .iter()
         .find(|r| r.kind == LoopKind::Bounded && r.members.iter().any(|m| m == node_id))
+}
+
+/// Does `source -> target` leave the bounded loop `source` is a member of?
+pub fn leaves_its_loop(pipeline: &PipelineDef, source: &str, target: &str) -> bool {
+    bounded_region_for_member(pipeline, source)
+        .is_some_and(|region| !region.members.iter().any(|m| m == target))
 }
 
 /// Can the bounded `region` still start a lap, read off the projection alone
@@ -637,6 +645,7 @@ mod tests {
                 source: "rev".into(),
                 target: "end".into(),
                 reason: None,
+                limit: false,
             }])
         );
     }

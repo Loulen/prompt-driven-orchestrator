@@ -56,6 +56,7 @@ export default function NodeBanners({
   isScript = false,
   setAside = null,
   latestPage = null,
+  skipReason,
 }: {
   node: NodeState;
   isArchived?: boolean;
@@ -87,6 +88,7 @@ export default function NodeBanners({
   setAside?: SetAside | null;
   /** CORE-628: the newest page the node mounted, which the wait of its latest iteration opens. */
   latestPage?: ListedPageMount | null;
+  skipReason?: string;
 }) {
   const shownAside = !isArchived && node.set_aside === true && selectedIter === node.iter ? setAside : null;
   // While its Reprise is under way or waits for a Runner, that banner says what comes next.
@@ -164,11 +166,9 @@ export default function NodeBanners({
         <InterruptedBanner node={node} isArchived={isArchived} isScript={isScript} reopen={reopen} refused={refused} />
       )}
 
-      {/* Skipped banner (#620) — a structurally-unreachable node the resilience
-          sweep pruned. It never ran, its branch was not taken. The reason reads
-          at node level (skip_reason), lifted from the skip event. */}
+      {/* Skipped banner (#620): its branch was not taken, or a required input never comes. */}
       {node.status === "skipped" && (
-        <NodeBanner tone="skipped" title="Skipped" text={node.skip_reason ?? "branch not taken"} testId="skipped-banner" />
+        <NodeBanner tone="skipped" title="Skipped" text={skipReason || node.skip_reason || "branch not taken"} wrapText testId="skipped-banner" />
       )}
 
       {node.status === "running" && (node.frontmatter_retries ?? 0) > 0 && (

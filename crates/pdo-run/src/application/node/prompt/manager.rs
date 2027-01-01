@@ -84,8 +84,10 @@ On `curl {daemon_url}/runs/{run_id}` a parked run carries:
   `spawn_aborted`, `boot_recovery` (an infra incident on a node); `runner_unreachable`,
   `runner_lost` (the node's Runner did not answer its launch, or was declared lost); `harness_binary_missing`,
   `harness_unknown` (a node's harness is not installed, or PDO does not know it); `run_stalled`
-  (nothing is running and nothing can start, the prose says what the run waits for); `unrouted` / `region_exhausted` / `region_ended_unrouted` (routing left no
-  live path — route it with `end_region`/`bump_region` or the exit edge);
+  (nothing is running and nothing can start, the prose says what the run waits for); `unrouted` / `region_exhausted` (routing left no
+  live path — route it with `bump_region`/`end_region` or `force_route`);
+  `region_ended_unrouted` (the loop is **closed**: more laps start nothing there, only a
+  `force_route` from the node the prose names leaves it);
   `region_budget_exhausted` (a loop reached its `max_cost_usd` cost cap at re-entry, its exit
   NOT followed — `awaiting_region_id` names it; raise the cap with `set_region_max_cost`, `force_route` or `end_region`);
   `merge_conflict`,
@@ -99,7 +101,7 @@ On `curl {daemon_url}/runs/{run_id}` a parked run carries:
 release; `awaiting_reason` then carries the question — or « child run <name> is awaiting
 you » when the wait is a child run's), not an incident — leave it be. Per node, an
 interrupted node carries the same cause in `nodes.<id>.failure_reason`. Recover with the
-lever the code points to (`restart_node`, `bump_region`/`end_region`, a fix + reopen); the
+lever the code points to (`restart_node`, `bump_region`/`end_region`, `force_route`, a fix + reopen); the
 targeted commands re-open the run themselves.
 
 ## Available commands
@@ -118,7 +120,15 @@ curl -X POST {daemon_url}/runs/{run_id}/commands \
 
 **Finding the `region_id`:** it is a key of `loop_states` in `curl {daemon_url}/runs/{run_id}` (the `loop_node_id` of `loop_iter_started` events). A bounded region has a `loop_states` entry **from lap 1** (#601), so "no entry" means "no such loop", not "first lap" — an absent key is a genuine miss to read the pipeline definition's `loops:` block for, not a first-lap blind spot. An unknown `region_id` is rejected with 400 before anything is recorded.
 
-The response tells you what actually happened: `{{"ok":true,"spawned":[…]}}` when nodes were re-launched, or `{{"ok":true,"noop":true,"reason":"…"}}` when nothing was eligible yet (e.g. the region's current iteration is still running — the extra laps then apply when it finishes).
+The response tells you what actually happened, the same way for `bump_region`, `end_region`, `set_region_max_iter`, `set_region_max_cost`, `force_route`, `resume_run`, `reopen_run` and `extend_cycle`:
+
+- **`run_status`**, always: the state of the run after the command (`running`, `awaiting_user`, `completed`, `halted`, …). Read it first to choose your next step.
+- `"spawned":[{{"node_id":"…","iter":N}}]` when nodes were launched, else a `reason`.
+- `"noop":true` only when **nothing changed**: no node launched, and the run in the same state. `{{"ok":true,"run_status":"completed","reason":"run completed"}}` is an effect; `{{"ok":true,"run_status":"running","noop":true,"reason":"…"}}` is none yet (e.g. the region's current iteration is still running — the extra laps then apply when it finishes).
+
+A loop closed by `end_region` starts no more laps: giving it some answers `noop`, with a `reason` that says it is closed and names the node to `force_route` from.
+
+A node the user stopped stays stopped after any of the region commands: the run then waits `blocked behind` it, until a retry or a start of that node.
 
 ### 2. end_region
 
@@ -148,7 +158,7 @@ curl -X POST {daemon_url}/runs/{run_id}/commands \
 
 On a run parked `region_budget_exhausted` (or `region_exhausted`), the command lifts the park itself and re-checks the re-entry: raising the cap starts the next lap at once, a cap still under the spend parks it again. The loop's spend and its effective cap are in `loop_costs.<region-id>` (`usd`, `cap_usd`) of `curl {daemon_url}/runs/{run_id}`, the live overrides in `region_max_cost_overrides`. Same `region_id` discovery and same truthful response body as `bump_region`. From a shell: `pdo run region <run> <region> --max-cost <usd|none>` (`--max <n>` for the lap cap).
 
-### 4. resume_run
+### 4. resume_run, force_route
 
 Re-run the scheduler from the current state. Use after a manual conflict resolution or after extending a cycle on a halted run.
 
@@ -157,6 +167,16 @@ curl -X POST {daemon_url}/runs/{run_id}/commands \
   -H 'Content-Type: application/json' \
   -d '{{"kind":"resume_run"}}'
 ```
+
+`force_route` leaves a node or a region (`from`) through `target`, whatever its conditions say; `target` still waits for the branches at work that lead to it, which the answer names in `waits_for`:
+
+```bash
+curl -X POST {daemon_url}/runs/{run_id}/commands \
+  -H 'Content-Type: application/json' \
+  -d '{{"kind":"force_route","from":"<node-id|region-id>","target":"<node-id>"}}'
+```
+
+Both answer as `bump_region` does. `force_route` is refused, `409 {{"error":"next_node_already_ran","message":"…","already_ran":["<node-id>"]}}`, when a node that `target` leads to already ran in the lap in progress, or is at work: it started without `target` and will not read it. Nothing was recorded, so do not re-issue it: tell the user, or run `target` with `start_node`.
 
 ### 5. kill_node
 

@@ -83,12 +83,16 @@ fn status(w: &World, node: &str) -> NodeStatus {
 }
 
 fn spawned(node: &str) -> serde_json::Value {
-    serde_json::json!({ "ok": true, "spawned": [{ "node_id": node, "iter": 1 }] })
+    serde_json::json!({
+        "ok": true, "run_status": "running", "spawned": [{ "node_id": node, "iter": 1 }]
+    })
 }
 
-/// The answer started nothing, and says once that `node` waits for the cap.
+/// The Run goes on again, nothing started: the answer says once that `node` waits
+/// for the cap, and is no `noop`.
 fn assert_throttled_once(answer: &serde_json::Value, node: &str) {
-    assert_eq!(answer["noop"], true, "{answer}");
+    assert_eq!(answer["run_status"], "running", "{answer}");
+    assert_eq!(answer.get("noop"), None, "{answer}");
     let throttled = format!("node '{node}' iter 1 throttled into waiting (session cap)");
     let reason = answer["reason"].as_str().unwrap();
     assert_eq!(reason.matches(&throttled).count(), 1, "{answer}");

@@ -43,6 +43,7 @@ pub(super) fn node_waiting(state: &mut RunState, event: &Event) {
             });
         // A pruned node launched by its ▶ runs its branch as if it was taken.
         node.pruned = false;
+        state.pruned_laps.forget(node_id, iter);
         if is_item {
             node.item_waits(iter);
             // The node goes on speaking for another item, at work or dead.
@@ -67,6 +68,7 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         let iter = event.iter.unwrap_or(1);
         // Played again: the laps kept from this one on are out of date.
         state.invalidated.forget_from(node_id, iter);
+        state.pruned_laps.forget(node_id, iter);
         // CORE-502: the session of a Runner back lived on, its clock with it.
         let back = event.is_session_back();
         let kept_start = state
@@ -126,6 +128,7 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         // The ▶ of a pruned node runs its branch as if it was taken
         // (« Forcer un nœud skipped »): from here on it is alive for routing.
         node.pruned = false;
+        node.skip_reason = None;
         // #588: a re-spawn (retry / restart) is a fresh agent that knows
         // no declared wait.
         node.awaiting = None;

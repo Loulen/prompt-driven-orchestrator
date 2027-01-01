@@ -137,7 +137,8 @@ pub struct AugmentContext<'a> {
     /// The upstream nodes with nothing to read, and why
     /// ([`crate::domain::input_resolution::absent_sources`]): their inputs are
     /// named absent in the preamble instead of pointing at a file that does not
-    /// exist — not available yet (ADR-0086), or a branch not taken (ADR-0082).
+    /// exist — not available yet (ADR-0086), a branch not taken (ADR-0082), or a
+    /// collection whose list was empty.
     /// Precomputed by the daemon, like `source_iters`.
     pub absent_sources: HashMap<String, crate::domain::input_resolution::Absence>,
     /// Secondary repos visible to this node; empty for a mono-repo Run. Nodes

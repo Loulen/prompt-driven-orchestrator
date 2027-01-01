@@ -11,7 +11,9 @@ use crate::application::events::load_events;
 use crate::application::run_reset::reset_since_completion;
 use crate::application::scheduler::node_completion::handle_node_completion;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
-use crate::application::scheduler::stall::wait_for_a_refused_lap;
+use crate::application::scheduler::stall::{
+    reconcile_run_level_stall, wait_for_a_refused_lap, StallPass,
+};
 use crate::domain::transition_guard;
 use crate::Runs;
 
@@ -254,7 +256,12 @@ pub async fn complete_node(
         CompletionOutcome::RunCompleted
     } else {
         drop(advance);
+        // First: the rest of the tail reads no cost, and would take the lap a cost
+        // cap refuses for one about to open.
         Box::pin(wait_for_a_refused_lap(state, run_id)).await;
+        // Nothing at work and nothing to start: the Run waits for its user now,
+        // with the reason, not once the periodic sweep finds it idle.
+        Box::pin(reconcile_run_level_stall(state, run_id, StallPass::Routed)).await;
         CompletionOutcome::StillRunning
     }
 }

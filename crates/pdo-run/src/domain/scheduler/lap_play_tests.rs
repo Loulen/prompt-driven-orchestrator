@@ -17,12 +17,22 @@ pub(super) struct Play {
     /// What the last completion did: `b2` (node `b` starts lap 2), `END`,
     /// `PARK:<code>`.
     pub log: Vec<String>,
+    /// Every skip of the Run, in order: `b2` (node `b` skipped at lap 2).
+    pub skipped: Vec<String>,
     pub vars: HashMap<String, serde_yaml::Value>,
 }
 
+/// The node, the port and whether that port is required of an edge's target:
+/// `b` (port `in`, undeclared), `b.opt`, or `b.must!` for a required one.
+pub(super) fn target_of(to: &str) -> (&str, &str, bool) {
+    let (node, port) = to.split_once('.').unwrap_or((to, ""));
+    (node, port.trim_end_matches('!'), port.ends_with('!'))
+}
+
 /// The loop `members` (its entry first) over `edges`, each `(from, to, when)`:
-/// the edge fires when the verdict of `from` is `when` (`""`: always). The
-/// nodes of `on_demand` run on the user's demand only.
+/// the edge fires when the verdict of `from` is `when` (`""`: always), into the
+/// port `to` names ([`target_of`]). The nodes of `on_demand` run on the user's
+/// demand only.
 pub(super) fn play(
     edges: &[(&str, &str, &str)],
     members: &[&str],
@@ -30,7 +40,10 @@ pub(super) fn play(
     on_demand: &[&str],
 ) -> Play {
     let mut ids: Vec<&str> = Vec::new();
-    for id in edges.iter().flat_map(|(from, to, _)| [*from, *to]) {
+    for id in edges
+        .iter()
+        .flat_map(|(from, to, _)| [*from, target_of(to).0])
+    {
         if !ids.contains(&id) && id != "start" && id != "end" {
             ids.push(id);
         }
@@ -40,7 +53,15 @@ pub(super) fn play(
     );
     for id in ids {
         let on_demand = on_demand.contains(&id);
-        yaml += &format!("  - {{ id: {id}, name: {id}, type: agent, on_demand: {on_demand}, outputs: [{{ name: out }}] }}\n");
+        let mut inputs: Vec<String> = Vec::new();
+        for (node, port, required) in edges.iter().map(|(_, to, _)| target_of(to)) {
+            let input = format!("{{ name: {port}, required: {required} }}");
+            if node == id && !port.is_empty() && !inputs.contains(&input) {
+                inputs.push(input);
+            }
+        }
+        let inputs = inputs.join(", ");
+        yaml += &format!("  - {{ id: {id}, name: {id}, type: agent, on_demand: {on_demand}, inputs: [{inputs}], outputs: [{{ name: out }}] }}\n");
     }
     yaml += "edges:\n";
     for (from, to, when) in edges {
@@ -49,7 +70,12 @@ pub(super) fn play(
         } else {
             "out"
         };
-        let into = if *to == "end" { "result" } else { "in" };
+        let (to, into, _) = target_of(to);
+        let into = match (to, into) {
+            ("end", _) => "result",
+            (_, "") => "in",
+            _ => into,
+        };
         yaml += &format!(
             "  - source: {{ node: {from}, port: {port} }}\n    target: {{ node: {to}, port: {into} }}\n"
         );
@@ -57,10 +83,12 @@ pub(super) fn play(
             yaml += &format!("    when: {{ verdict: {{ eq: {when} }} }}\n");
         }
     }
-    yaml += &format!(
-        "loops:\n  - {{ id: l, kind: bounded, members: [{}], max_iter: {max_iter} }}\n",
-        members.join(", ")
-    );
+    if !members.is_empty() {
+        yaml += &format!(
+            "loops:\n  - {{ id: l, kind: bounded, members: [{}], max_iter: {max_iter} }}\n",
+            members.join(", ")
+        );
+    }
     let mut play = Play {
         pipeline: pdo_pipeline::domain::pipeline::parse_pipeline(&yaml)
             .unwrap()
@@ -68,6 +96,7 @@ pub(super) fn play(
         run: RunState::new("run-1".into(), "laps".into()),
         fields: HashMap::new(),
         log: Vec::new(),
+        skipped: Vec::new(),
         vars: HashMap::new(),
     };
     play.run.status = crate::domain::state::RunStatus::Running;
@@ -119,6 +148,7 @@ impl Play {
         }
         laps.push((iter, NodeStatus::Running));
         self.run.nodes.insert(id.into(), node(id, &laps));
+        self.run.pruned_laps.forget(id, iter);
         self.log.push(format!("{id}{iter}"));
     }
 
@@ -126,8 +156,20 @@ impl Play {
         for action in actions {
             match action {
                 SchedulerAction::Spawn { node_id, iter } => self.start(&node_id, iter),
-                SchedulerAction::LoopIterStarted { iter, .. } => {
-                    self.run.loop_states.get_mut("l").unwrap().current_iter = iter;
+                // A cycle inside the loop has a region of its own.
+                SchedulerAction::LoopIterStarted {
+                    loop_node_id,
+                    iter,
+                    max_iter,
+                } => {
+                    let opened = LoopState {
+                        loop_node_id: loop_node_id.clone(),
+                        current_iter: iter,
+                        max_iter,
+                        break_received: false,
+                        done: false,
+                    };
+                    self.run.loop_states.insert(loop_node_id, opened);
                 }
                 SchedulerAction::Complete => self.log.push("END".into()),
                 SchedulerAction::Interrupt { reason_code, .. } => {
@@ -148,11 +190,13 @@ impl Play {
             if dead.is_empty() || self.over() {
                 return;
             }
-            let ids: Vec<String> = dead.into_iter().map(|(id, _)| id).collect();
-            for id in &ids {
-                let mut skipped = node(id, &[(1, NodeStatus::Skipped)]);
-                skipped.pruned = true;
-                self.run.nodes.insert(id.clone(), skipped);
+            let mut ids: Vec<String> = Vec::new();
+            for skip in dead {
+                let (id, lap) = (skip.node_id, skip.iter);
+                self.run.prune(&id, lap, Some(skip.reason), "t0");
+                assert!(self.run.is_pruned_at(&id, lap), "{id}{lap} not skipped");
+                self.skipped.push(format!("{id}{lap}"));
+                ids.push(id);
             }
             let released =
                 released_by_pruning(&self.pipeline, &self.run, &ids, &self.fields, &self.vars);
@@ -200,8 +244,13 @@ impl Play {
         );
         self.apply(routed);
         if !self.over() {
-            let released = released_in_lap(&self.pipeline, &self.run, id, &self.fields, &self.vars);
+            let released =
+                released_by_completion(&self.pipeline, &self.run, id, &self.fields, &self.vars);
             self.apply(released);
+        }
+        if !self.over() {
+            let owed = owed_by_forced_routes(&self.pipeline, &self.run, &self.fields, &self.vars);
+            self.apply(owed);
         }
         if !self.over() {
             if let Some(end) =
@@ -213,6 +262,32 @@ impl Play {
         if !self.over() {
             self.prune();
         }
+        if !self.over() {
+            self.sweep();
+        }
+        self.log.clone()
+    }
+
+    /// The person forces a route from `from`, a node that ended, to `target`: what
+    /// that started. The skips it makes void are taken back.
+    pub fn force(&mut self, from: &str, target: &str) -> Vec<String> {
+        self.log.clear();
+        self.run.forced_routes.insert(from.into(), target.into());
+        let mut back = graph_resolver::downstream_subgraph(&self.pipeline, target);
+        back.insert(target.into());
+        for id in back {
+            if self.run.is_pruned(&id) {
+                self.run.take_back_skip(&id);
+            }
+        }
+        let dead = unreachable_nodes(&self.pipeline, &self.run, &self.fields, &self.vars);
+        pruning::record_skips(&mut self.run, &dead);
+        let fields = self.fields.get(from).cloned().unwrap_or_default();
+        let (pipeline, run) = (&self.pipeline, &self.run);
+        let routed =
+            evaluate_outgoing_edges_full(pipeline, run, from, &self.vars, &fields, &self.fields);
+        self.apply(routed);
+        // A park held back what was ready.
         if !self.over() {
             self.sweep();
         }

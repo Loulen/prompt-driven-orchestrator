@@ -14,6 +14,8 @@ export interface LibraryPort {
   frontmatter?: Record<string, FrontmatterFieldDecl> | null;
   when?: Record<string, unknown> | null;
   instructions?: string | null;
+  /** An input the node is skipped without. */
+  required?: boolean;
 }
 
 export function libraryPortToPortDef(port: LibraryPort): PortDef {
@@ -23,6 +25,7 @@ export function libraryPortToPortDef(port: LibraryPort): PortDef {
     ...(port.frontmatter ? { frontmatter: port.frontmatter } : {}),
     ...(port.when ? { when: port.when } : {}),
     ...(port.instructions?.trim() ? { instructions: port.instructions } : {}),
+    ...(port.required ? { required: true } : {}),
   };
 }
 

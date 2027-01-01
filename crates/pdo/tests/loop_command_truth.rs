@@ -35,6 +35,7 @@ edges:
     target: { node: worker, port: task }
   - source: { node: worker, port: result }
     target: { node: worker, port: task }
+    else: true
   - source: { node: worker, port: result }
     target: { node: end, port: result }
     when: { iter: { gte: 3 } }
@@ -520,6 +521,10 @@ async fn force_route_unknown_target_is_400() {
 async fn bump_region_with_live_iteration_is_noop_with_reason() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
     let run_id = create_run(&daemon, LOOP_PIPELINE_NAME).await;
+    wait_until("worker iter 1 to start", || async {
+        node_started_count(&daemon.url(), &run_id, "worker").await == 1
+    })
+    .await;
 
     // `worker` iter 1 is live (the harmless sleep session): nothing is eligible
     // to re-spawn, so the truthful body is an explicit noop with a reason.
@@ -536,6 +541,7 @@ async fn bump_region_with_live_iteration_is_noop_with_reason() {
         body["noop"], true,
         "no spawn is possible while the lap is live, got: {body}"
     );
+    assert_eq!(body["run_status"], "running", "the lap goes on: {body}");
     assert!(
         body["reason"].as_str().is_some_and(|r| !r.is_empty()),
         "noop must carry a non-empty reason, got: {body}"
@@ -1130,7 +1136,7 @@ async fn the_cli_sets_and_removes_a_loops_cost_cap_through_pdo_run_region() {
         )
         .await
         .ok(),
-        "review_loop cost capped at $8\n"
+        "review_loop cost capped at $8: nothing started, run still running: no eligible spawn\n"
     );
     let run = get_run(&url, &run_id).await;
     assert_eq!(
@@ -1152,7 +1158,7 @@ async fn the_cli_sets_and_removes_a_loops_cost_cap_through_pdo_run_region() {
         )
         .await
         .ok(),
-        "review_loop cost cap removed\n"
+        "review_loop cost cap removed: nothing started, run still running: no eligible spawn\n"
     );
     let run = get_run(&url, &run_id).await;
     assert_eq!(

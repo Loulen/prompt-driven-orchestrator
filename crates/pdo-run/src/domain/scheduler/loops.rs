@@ -1,4 +1,5 @@
-//! The legacy `loop` node: its iteration cap, its input, the completion of its body.
+//! The legacy `loop` node: its iteration cap, its input, the branches that enter it
+//! through its body, the completion of that body.
 
 use super::*;
 
@@ -55,6 +56,52 @@ pub(super) fn handle_loop_input(
     }
 
     actions
+}
+
+/// Is `node_id` in the body of the `loop` node `loop_id`, on a way that leads back
+/// to it? What the body feeds beside the loop is after it.
+pub(super) fn is_in_body(pipeline: &PipelineDef, loop_id: &str, node_id: &str) -> bool {
+    graph_resolver::compute_body_subgraph(pipeline, loop_id).is_ok_and(|b| b.contains(node_id))
+        && graph_resolver::reaches(pipeline, node_id, loop_id)
+}
+
+/// Is `node_id` in the body of a `loop` node ([`is_in_body`])?
+pub(crate) fn is_in_a_loop_body(pipeline: &PipelineDef, node_id: &str) -> bool {
+    let mut loops = pipeline.nodes.iter();
+    loops.any(|n| n.node_type == NodeType::Loop && is_in_body(pipeline, &n.id, node_id))
+}
+
+/// Did a node of the body of `loop_id` start, and not only be skipped?
+pub(super) fn body_has_started(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    loop_id: &str,
+) -> bool {
+    let mut started = run_state.nodes.keys();
+    started.any(|id| !run_state.delivers_nothing(id) && is_in_body(pipeline, loop_id, id))
+}
+
+/// The lap 1 of the closed `loop` nodes that `node_id` enters by starting: another
+/// branch than their `in` port led into their body. Their `break`, their next laps
+/// and their `done` then work as if they had been entered by it.
+pub(super) fn loops_entered_through(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    node_id: &str,
+    resolved_vars: &HashMap<String, serde_yaml::Value>,
+) -> Vec<SchedulerAction> {
+    let loops = pipeline
+        .nodes
+        .iter()
+        .filter(|n| n.node_type == NodeType::Loop && !run_state.loop_states.contains_key(&n.id))
+        .filter(|n| is_in_body(pipeline, &n.id, node_id));
+    loops
+        .map(|n| SchedulerAction::LoopIterStarted {
+            loop_node_id: n.id.clone(),
+            iter: 1,
+            max_iter: resolve_max_iter(n, resolved_vars),
+        })
+        .collect()
 }
 
 pub fn evaluate_loop_body_completion(

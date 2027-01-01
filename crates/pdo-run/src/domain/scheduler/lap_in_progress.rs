@@ -98,15 +98,11 @@ impl<'a> Laps<'a> {
             && self.still_to_come(region, lap, None).contains(target)
     }
 
-    /// Has an edge of the lap in progress fired into a member that ran an earlier
-    /// lap and can run this one? The loop then goes on, though nobody may be at
-    /// work yet. One that never ran does not count: it is not dead by itself
-    /// ([`is_node_dead`]), and counting it would keep alive the untaken branch it
-    /// waits for.
+    /// Has an edge of the lap in progress fired into a member that has not run this
+    /// lap and can? The loop then goes on, though nobody may be at work yet.
     pub fn a_member_is_due(&self, region: &LoopRegion) -> bool {
         let lap = lap_in_progress(self.pipeline, self.run_state, region);
-        let due = self.due(region, lap);
-        due.iter().any(|id| self.run_state.nodes.contains_key(*id))
+        !self.due(region, lap).is_empty()
     }
 
     /// Did a member that ran the lap in progress ask for the next one, which
@@ -203,7 +199,13 @@ impl<'a> Laps<'a> {
     /// [`forward_spawn_iter`]: a member that already ran runs again only when it
     /// leads back to `source`, never on an on-demand node's behalf. Counting one
     /// that does not would hold its targets for ever.
-    fn can_start(&self, region: &LoopRegion, lap: i64, source: &str, target: &str) -> bool {
+    pub(super) fn can_start(
+        &self,
+        region: &LoopRegion,
+        lap: i64,
+        source: &str,
+        target: &str,
+    ) -> bool {
         let on_demand = |id: &str| {
             self.pipeline
                 .nodes
@@ -219,11 +221,13 @@ impl<'a> Laps<'a> {
             && runs
             && entry(self.pipeline, region) != Some(target)
             && !on_demand(target)
-            && lap <= effective_region_max_iter(self.run_state, region, self.vars)
+            && lap <= last_lap_to_run(self.pipeline, self.run_state, region, self.vars)
             && self.iter(target).is_none_or(|iter| {
+                // Skipped at each lap so far: as one that never ran.
                 iter < lap
-                    && !on_demand(source)
-                    && graph_resolver::reaches(self.pipeline, target, source)
+                    && (self.run_state.delivers_nothing(target)
+                        || (!on_demand(source)
+                            && graph_resolver::reaches(self.pipeline, target, source)))
             })
     }
 
@@ -248,9 +252,9 @@ impl<'a> Laps<'a> {
     /// precondition of its target? A conditional one is as soon as `target` leads
     /// to `source` without going through the entry; an unconditional one, only
     /// when nothing decides on the way, or neither would ever start.
-    fn leads_back_to(&self, region: &LoopRegion, source: &str, target: &str) -> bool {
+    pub(super) fn leads_back_to(&self, region: &LoopRegion, source: &str, target: &str) -> bool {
         let entry = entry(self.pipeline, region);
-        let guarded = |e: &EdgeDef| e.when.is_some() || e.is_else;
+        let guarded = EdgeDef::is_guarded;
         let edges = &self.pipeline.edges;
         let conditional = edges
             .iter()
@@ -282,22 +286,21 @@ impl<'a> Laps<'a> {
             .is_some_and(|n| n.status.is_settled_complete() && !n.pruned)
     }
 
-    fn edges_from(&self, id: &str) -> Vec<&'a EdgeDef> {
+    pub(super) fn edges_from(&self, id: &str) -> Vec<&'a EdgeDef> {
         let edges = self.pipeline.edges.iter();
         edges.filter(|e| e.source.node == id).collect()
     }
 
     /// Did `edge` fire when its source last ended?
-    fn fired(&self, edge: &EdgeDef) -> bool {
-        edges_fired_by(
-            self.pipeline,
-            self.run_state,
-            &edge.source.node,
-            self.frontmatter_by_node,
-            self.vars,
-        )
-        .iter()
-        .any(|e| std::ptr::eq(*e, edge))
+    pub(super) fn fired(&self, edge: &EdgeDef) -> bool {
+        let source = edge.source.node.as_str();
+        match self.run_state.forced_routes.get(source) {
+            Some(target) => edge.target.node == *target,
+            None if edge.limit => self.follows_the_limit(edge),
+            None => let_through(*self, source)
+                .iter()
+                .any(|e| std::ptr::eq(*e, edge)),
+        }
     }
 }
 
@@ -313,7 +316,11 @@ pub(super) fn entry<'a>(pipeline: &PipelineDef, region: &'a LoopRegion) -> Optio
 }
 
 /// The bounded region both ends of an edge belong to.
-fn shared_region<'a>(pipeline: &'a PipelineDef, a: &str, b: &str) -> Option<&'a LoopRegion> {
+pub(super) fn shared_region<'a>(
+    pipeline: &'a PipelineDef,
+    a: &str,
+    b: &str,
+) -> Option<&'a LoopRegion> {
     pipeline
         .loops
         .iter()

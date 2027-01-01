@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  acrossFromPill,
   conditionLabelOffset,
   conditionPillPlacement,
   conditionPillRect,
   conditionPillSpot,
+  LIMIT_PILL_ORDER,
   conditionPillWidth,
   departureHeading,
   firstSegmentHeading,
@@ -190,6 +192,19 @@ describe("conditionPillSpot", () => {
     expect(spot.wire.y).toBe(0);
   });
 
+  it("« limit reached » keeps off the pill of the exit to the same node, which runs beside it", () => {
+    const [ship, y] = [600, 0];
+    const exit = [{ x: 300, y: 200 }, { x: 450, y: 200 }, { x: 450, y }, { x: ship, y }];
+    const limit = [{ x: 320, y: 220 }, { x: 450, y: 220 }, { x: 450, y: y + 4 }, { x: ship, y: y + 4 }];
+    const pass = conditionPillRect(conditionPillSpot(exit, [], "verdict = PASS", []).at, [], "verdict = PASS");
+    const text = "limit reached  ";
+    const reached = conditionPillSpot(limit, [], text, [], LIMIT_PILL_ORDER);
+    const box = conditionPillRect(reached.at, [], text);
+    expect(overlaps(box, pass)).toBe(false);
+    // Under its own wire: above it, it would read as the label of the exit.
+    expect(box.y).toBeGreaterThan(limit[0].y);
+  });
+
   // A column (implementer, tester, Ship It) with End below, the first two in a
   // loop. The tester's `Pass` edge to Ship It carries a pill pinned under the
   // tester; its automatic edge to End skips Ship It, and its first run passes
@@ -324,5 +339,18 @@ describe("outputLabelSlots", () => {
         { departure: "a/x", labelCount: 1 },
       ]),
     ).toEqual([0, 0]);
+  });
+});
+
+describe("acrossFromPill", () => {
+  const points = [{ x: 0, y: 0 }, { x: 200, y: 0 }];
+
+  it("takes the other side of the wire", () => {
+    expect(acrossFromPill(points, { at: { x: 100, y: -15 }, wire: { x: 100, y: 0 } })).toEqual({ x: 100, y: 30 });
+  });
+
+  it("leaves the wire to a pill that sits on it", () => {
+    const wire = { x: 100, y: 0 };
+    expect(Math.abs(acrossFromPill(points, { at: wire, wire }).y)).toBe(30);
   });
 });

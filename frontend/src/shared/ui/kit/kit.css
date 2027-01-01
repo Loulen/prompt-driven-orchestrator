@@ -1410,6 +1410,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* a reason to read whole: on as many lines as it needs */
+  .d-toast[data-wrap] {
+    padding-block: var(--g-2);
+  }
+  .d-toast[data-wrap] .d-toast__text {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
   .d-toast__action {
     flex: none;
     color: var(--st);

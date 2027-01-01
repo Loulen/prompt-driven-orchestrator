@@ -792,6 +792,15 @@ describe("PipelineInfoPanel — Repositories tab and Info header (#752)", () => 
     expect(screen.queryByTestId("run-failure-reason")).toBeNull();
   });
 
+  // CORE-753: « Cancel run » keeps the reason on the Run, for Reopen to find it again.
+  it.each(["halted", "completed", "failed"] as const)("Info of a %s run no longer says what it waited for", (status) => {
+    renderPanel(
+      makeRun({ status, awaiting_reason: "exhausted: unrouted", awaiting_reason_code: "region_exhausted", awaiting_region_id: "review-loop" } as Partial<RunState>),
+    );
+    expect(screen.queryByTestId("run-awaiting-reason")).toBeNull();
+    expect(screen.queryByText("exhausted: unrouted")).toBeNull();
+  });
+
   it("Info shows the frozen harness when named (#551) and the editing / archived note (#315)", () => {
     withElements({ "run.info.note": true });
     const { unmount } = renderPanel(makeRun({ status: "running", harness: "opencode" } as Partial<RunState>));

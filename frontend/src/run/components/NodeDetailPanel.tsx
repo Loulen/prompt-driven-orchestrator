@@ -62,6 +62,7 @@ function NodeDetailPanelOfRun({
   setAside = null,
   lastResume = null,
   secretRequests,
+  skipReason,
 }: Props) {
   // #588: whether the inline terminal has a live PTY socket (the banner's hint
   // depends on it). `null` before the terminal reported — read as live, so the
@@ -269,6 +270,7 @@ function NodeDetailPanelOfRun({
           isScript={isScript}
           setAside={setAside}
           latestPage={pages[0] ?? null}
+          skipReason={skipReason}
         />
       </div>
 

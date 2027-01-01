@@ -2,7 +2,7 @@
 //! the prose it carries: which edges were candidates and why none fired.
 
 use super::*;
-use crate::domain::state::PARK_UNROUTED;
+use crate::domain::state::{PARK_REGION_BUDGET_EXHAUSTED, PARK_UNROUTED};
 
 /// Explicit park on an unrouted convergence (ADR-0011). A convergence whose
 /// branches are ALL dead is never spawned and becomes dead itself; the cascade
@@ -11,7 +11,9 @@ use crate::domain::state::PARK_UNROUTED;
 ///
 /// Only when this completion produced no forward progress (`actions` holds no
 /// spawn and no end): if `End` is still reachable through a live path, a
-/// convergence waiting on a running sibling is normal, not a stall.
+/// convergence waiting on a running sibling is normal, not a stall. Unless that
+/// path is a lap the cost cap refuses: the Run waits for that loop
+/// ([`lap_refused_by_the_cost`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn unrouted_interrupt(
     pipeline: &PipelineDef,
@@ -29,10 +31,13 @@ pub(super) fn unrouted_interrupt(
             SchedulerAction::Spawn { .. }
                 | SchedulerAction::Complete
                 | SchedulerAction::Halt { .. }
-        )
-    }) || !end_is_dead(pipeline, run_state, frontmatter_by_node, resolved_vars)
-    {
+        ) || is_park_of_a_loop(a)
+    }) {
         return None;
+    }
+    if !end_is_dead(pipeline, run_state, frontmatter_by_node, resolved_vars) {
+        let laps = Laps::new(pipeline, run_state, frontmatter_by_node, resolved_vars);
+        return lap_refused_by_the_cost(laps, completed_node_id);
     }
     let source_iter = run_state
         .nodes
@@ -60,6 +65,24 @@ pub(super) fn unrouted_interrupt(
              -> a target), or adjust the verdict the edges read."
         ),
     })
+}
+
+/// The park of `member`'s loop when another member asked for a lap its cost cap
+/// refuses, and nobody is at work in it. That member parked the Run already, but a
+/// Retry of `member` lifted the wait, and nothing else would ask for it again.
+fn lap_refused_by_the_cost(laps: Laps<'_>, member: &str) -> Option<SchedulerAction> {
+    let (pipeline, run_state) = (laps.pipeline, laps.run_state);
+    let region = crate::domain::loop_region::bounded_region_for_member(pipeline, member)?;
+    if crate::domain::loop_region::bounded_region_in_flight(pipeline, region, run_state) {
+        return None;
+    }
+    replay_left_loops(pipeline, run_state, laps.frontmatter_by_node, laps.vars)
+        .into_iter()
+        .find(|action| {
+            matches!(action, SchedulerAction::Interrupt { reason_code, region_id, .. }
+                if reason_code == PARK_REGION_BUDGET_EXHAUSTED
+                    && region_id.as_ref() == Some(&region.id))
+        })
 }
 
 /// Order `parks`, each with the node whose routing asks for it, by what the Run

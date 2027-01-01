@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use pdo_kernel::Actor;
+use pdo_run::application::retry_node::RetryNode;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::state::RunStatus;
 
@@ -177,4 +179,27 @@ async fn a_lap_the_cap_held_does_not_start_on_resume() {
 
     assert!(parked_on_the_budget(&w));
     assert_eq!(starts(&w), ["a1", "c1", "d1"]);
+}
+
+/// `d` asked for the lap the cap refuses. `c`, retried, lifts that wait and asks
+/// for nothing: the Run waits for the same answer again, with nobody at work.
+#[tokio::test]
+async fn a_member_retried_beside_a_lap_the_cap_refuses_leaves_the_run_on_the_budget() {
+    let w = c_and_d_at_work().await;
+    end(&w, false, "c", 1, "NONE").await;
+    end(&w, false, "d", 1, "FAIL").await;
+    assert!(parked_on_the_budget(&w));
+    let retry = RetryNode {
+        run_id: "r1".into(),
+        node_id: "c".into(),
+        iter: None,
+    };
+    let answer = w.runs.retry_node(&Actor::LocalOperator, retry).await;
+    assert_eq!(answer.status(), 200);
+    settle().await;
+    assert_eq!(state(&w, "r1").status, RunStatus::Running);
+    end(&w, false, "c", 1, "NONE").await;
+    assert_eq!(state(&w, "r1").status, RunStatus::AwaitingUser);
+    assert!(parked_on_the_budget(&w));
+    assert_eq!(starts(&w).last().unwrap(), "c1", "no lap past the cap");
 }

@@ -12,6 +12,8 @@ use std::time::Duration;
 
 use crate::domain::clone::CloneFailure;
 
+use super::network::{network_git, NetworkGit};
+
 /// Why a shallow clone did not produce a checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CloneError {
@@ -25,47 +27,13 @@ pub enum CloneError {
     Io(String),
 }
 
-/// `ssh` in batch mode: the operator's own `GIT_SSH_COMMAND` (a jump host, an
-/// identity file) with the batch flag added, else plain `ssh` with it.
-fn batch_ssh_command() -> String {
-    match std::env::var("GIT_SSH_COMMAND") {
-        Ok(existing) if !existing.trim().is_empty() => format!("{existing} -oBatchMode=yes"),
-        _ => "ssh -oBatchMode=yes".to_string(),
-    }
-}
-
-/// `git <args>` reaching a remote, `env` added to its environment under the
-/// core's own variables (`CORE_GIT_VARIABLES`), which come last so nothing
-/// overwrites them: no prompt (`GIT_TERMINAL_PROMPT=0`, an askpass that
-/// answers nothing, a batch-mode ssh keeping the operator's
-/// `GIT_SSH_COMMAND`) and git's messages in English, which the core reads.
-/// No stdin, no stdout, stderr piped; killed when dropped.
-pub(super) fn network_git(
-    args: &[&str],
-    env: &BTreeMap<String, String>,
-) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new("git");
-    cmd.args(args)
-        .envs(env)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ASKPASS", "true")
-        .env("SSH_ASKPASS_REQUIRE", "never")
-        .env("GIT_SSH_COMMAND", batch_ssh_command())
-        .env("LC_ALL", "C")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    cmd
-}
-
 /// Clone `url` (at `git_ref` when given) into `dest`, one commit deep, with
 /// `env` added to git's environment.
 ///
 /// Non-interactive ([`network_git`]): a missing credential fails with git's own
-/// message instead of hanging on a prompt nobody sees. The child is killed when
-/// `cancel` fires or `timeout` elapses. `dest` is left as git left it: the
-/// caller cleans it up on failure.
+/// message instead of hanging on a prompt nobody sees. git is killed, with what
+/// it started, when `cancel` fires or `timeout` elapses. `dest` is left as git
+/// left it: the caller cleans it up on failure.
 pub async fn clone_shallow(
     url: &str,
     git_ref: Option<&str>,
@@ -83,11 +51,10 @@ pub async fn clone_shallow(
     }
     cmd.arg(url).arg(dest);
     let result = async {
-        let child = cmd
-            .spawn()
+        let git = NetworkGit::start(&mut cmd)
             .map_err(|e| CloneError::Io(format!("cannot run git: {e}")))?;
         tokio::select! {
-            out = child.wait_with_output() => out.map_err(|e| CloneError::Io(e.to_string())),
+            out = git.output() => out.map_err(|e| CloneError::Io(e.to_string())),
             _ = cancel => Err(CloneError::Cancelled),
         }
     };
@@ -136,10 +103,9 @@ pub async fn clone_full(
     ));
     let mut cmd = network_git(&["clone", "--progress", "--"], env);
     cmd.arg(url).arg(&staging);
-    let mut child = cmd
-        .spawn()
+    let mut git = NetworkGit::start(&mut cmd)
         .map_err(|e| CloneFailure::Failed(format!("cannot run git: {e}")))?;
-    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let mut stderr = git.stderr();
 
     let read = async {
         // git rewrites its progress line with `\r`; every `\r` or `\n` ends one.
@@ -181,10 +147,10 @@ pub async fn clone_full(
     };
     let outcome = match said {
         None => {
-            let _ = child.kill().await;
+            git.kill().await;
             Err(CloneFailure::Cancelled)
         }
-        Some(said) => match child.wait().await {
+        Some(said) => match git.wait().await {
             Ok(status) if status.success() => into_place(&staging, dest),
             Ok(_) => Err(CloneFailure::Failed(said)),
             Err(e) => Err(CloneFailure::Failed(format!("git clone failed: {e}"))),
@@ -205,10 +171,9 @@ const REACH_TIMEOUT: Duration = Duration::from_secs(20);
 pub async fn ls_remote(url: &str, env: &BTreeMap<String, String>) -> Result<(), CloneFailure> {
     let mut cmd = network_git(&["ls-remote", "--quiet", "--"], env);
     cmd.arg(url);
-    let child = cmd
-        .spawn()
+    let git = NetworkGit::start(&mut cmd)
         .map_err(|e| CloneFailure::Failed(format!("cannot run git: {e}")))?;
-    match tokio::time::timeout(REACH_TIMEOUT, child.wait_with_output()).await {
+    match tokio::time::timeout(REACH_TIMEOUT, git.output()).await {
         Ok(Ok(output)) if output.status.success() => Ok(()),
         Ok(Ok(output)) => Err(CloneFailure::Failed(
             String::from_utf8_lossy(&output.stderr).to_string(),
@@ -233,8 +198,8 @@ pub async fn remote_has_tag(
 ) -> Result<bool, String> {
     let mut cmd = network_git(&["ls-remote", "--exit-code", "--tags", "--"], env);
     cmd.arg(url).arg(format!("refs/tags/{tag}"));
-    let child = cmd.spawn().map_err(|e| format!("cannot run git: {e}"))?;
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
+    let git = NetworkGit::start(&mut cmd).map_err(|e| format!("cannot run git: {e}"))?;
+    match tokio::time::timeout(timeout, git.output()).await {
         Ok(Ok(output)) if output.status.success() => Ok(true),
         // `--exit-code`: 2 when the remote answered without that ref.
         Ok(Ok(output)) if output.status.code() == Some(2) => Ok(false),

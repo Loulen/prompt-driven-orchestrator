@@ -8,6 +8,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -191,6 +192,7 @@ async fn a_signal_cancels_the_clone_and_leaves_nothing() {
         let jobs = bench.daemon.get_json("/repos/clones").await;
         assert_eq!(jobs[0]["state"], "cancelled", "{jobs}");
         assert_eq!(bench.members().await, json!([]));
+        host.assert_no_git_left().await;
     }
 }
 
@@ -257,6 +259,23 @@ impl ClosedHost {
 
     fn url(&self, credentials: &str, repository: &str) -> String {
         format!("http://{credentials}127.0.0.1:{}/{repository}", self.port)
+    }
+
+    /// git's helpers wait for this host no more: a killed one may take a
+    /// moment to go.
+    async fn assert_no_git_left(&self) {
+        let named = format!("127.0.0.1:{}/", self.port);
+        let since = Instant::now();
+        loop {
+            let args = ["-A", "-ww", "-o", "args="];
+            let out = Command::new("ps").args(args).output().unwrap();
+            let out = String::from_utf8_lossy(&out.stdout).into_owned();
+            let Some(left) = out.lines().find(|line| line.contains(&named)) else {
+                break;
+            };
+            assert!(since.elapsed() < Duration::from_secs(10), "left: {left}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     fn open(&self) {

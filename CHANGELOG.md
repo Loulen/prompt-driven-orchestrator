@@ -15,6 +15,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.149.0
+
+- **Breaking**: a pipeline with a collection of several nodes is now refused at launch, and the
+  message names the collection and its nodes: a collection holds one node. Before, only its first
+  node ran, and the Run ended up waiting for a person. Such a pipeline is refused even when its
+  list would be empty. The editor still opens it, and a Run already in progress goes on.
+
 ## 2.148.7
 
 - A sandboxed Run whose image cannot start the `pdo` of the machine (typically a `pdo` built from source on a Linux newer than the image) now fails while its sandbox is prepared, instead of leaving its node running for ever. The Info tab names the missing glibc version, or the system or architecture mismatch, and says what to do: install a published version of `pdo`, or choose a compatible image in the staging profile, then launch a new Run.

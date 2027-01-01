@@ -722,18 +722,23 @@ const OLD_LOOP: &str = "  - { id: n2, name: Laps, type: loop, max_iter: 2, input
 const OLD_SWITCH_REFUSED: &str = "Node \"Route it\" has the type \"switch\", which no longer exists. Put its conditions on the edges that leave the node before it, then remove it.";
 const OLD_LOOP_REFUSED: &str = "Node \"Laps\" has the type \"loop\", which no longer exists. Draw the edge that goes back to the start of the loop, set its number of laps on the loop, then remove the node.";
 
-/// Write the pipeline `name`, `old_node` beside Start and End, with these
-/// `edges`. Returns its file and what it holds.
-fn write_pipeline_with_an_old_node(
+const TWO_NODES: &str = "  - { id: n1, name: Do work, type: agent, inputs: [{ name: in }], outputs: [{ name: out }] }\n  - { id: n2, name: Check it, type: agent, inputs: [{ name: in }], outputs: [{ name: out }] }\n";
+const COLLECTION_OF_TWO: &str =
+    "loops:\n  - { id: fan, kind: collection, over: items, members: [n1, n2] }\n";
+const COLLECTION_OF_TWO_REFUSED: &str = "Collection \"fan\" holds several nodes: \"Do work\", \"Check it\". A collection holds one node.";
+
+/// Write the pipeline `name`, `nodes` beside Start and End, then `rest` (its
+/// edges, its loops). Returns its file and what it holds.
+fn write_pipeline_beside_start_and_end(
     dir: &Path,
     name: &str,
-    old_node: &str,
-    edges: &str,
+    nodes: &str,
+    rest: &str,
 ) -> (PathBuf, String) {
     let pipelines_dir = dir.join(".pdo").join("pipelines");
     std::fs::create_dir_all(&pipelines_dir).unwrap();
     let path = pipelines_dir.join(format!("{name}.yaml"));
-    let yaml = format!("name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}{old_node}{edges}");
+    let yaml = format!("name: {name}\nversion: \"1.0\"\nnodes:\n{START_END_YAML}{nodes}{rest}");
     std::fs::write(&path, &yaml).unwrap();
     (path, yaml)
 }
@@ -763,20 +768,27 @@ async fn post_json(
 
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
-async fn create_run_refuses_a_node_of_a_retired_type() {
-    // The last case also holds a dangling edge: the message is still the one
-    // about the node to remove.
+async fn create_run_refuses_a_retired_node_and_a_collection_of_several_nodes() {
+    // With a dangling edge in the same file, the message is still the one about
+    // the node to remove, or the collection to cut down.
     let dangling =
         "edges:\n  - source: { node: n1, port: gone }\n    target: { node: end, port: result }\n";
-    for (old_node, edges, message) in [
+    let dangling_and_collection = format!("{dangling}{COLLECTION_OF_TWO}");
+    for (nodes, rest, message) in [
         (OLD_SWITCH, "", OLD_SWITCH_REFUSED),
         (OLD_LOOP, "", OLD_LOOP_REFUSED),
         (OLD_SWITCH, dangling, OLD_SWITCH_REFUSED),
+        (TWO_NODES, COLLECTION_OF_TWO, COLLECTION_OF_TWO_REFUSED),
+        (
+            TWO_NODES,
+            &dangling_and_collection,
+            COLLECTION_OF_TWO_REFUSED,
+        ),
     ] {
         let _home = FakeHome::new();
         let tmp = tempfile::tempdir().unwrap();
         init_test_repo(tmp.path());
-        let (path, yaml) = write_pipeline_with_an_old_node(tmp.path(), "old", old_node, edges);
+        let (path, yaml) = write_pipeline_beside_start_and_end(tmp.path(), "old", nodes, rest);
         let state = test_state_with_dir(tmp.path()).await;
 
         let (status, answer) = post_json(
@@ -798,35 +810,40 @@ async fn create_run_refuses_a_node_of_a_retired_type() {
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn retry_all_refused_by_the_pipeline_leaves_the_original_in_place() {
-    let _home = FakeHome::new();
-    let tmp = tempfile::tempdir().unwrap();
-    init_test_repo(tmp.path());
-    write_pipeline_with_an_old_node(tmp.path(), "old", OLD_SWITCH, "");
-    let state = test_state_with_dir(tmp.path()).await;
-    let ended = [event_log::EventKind::RunCompleted];
-    seed_run_with_run_events(&state, "original", "old", &ended).await;
+    for (nodes, rest, message) in [
+        (OLD_SWITCH, "", OLD_SWITCH_REFUSED),
+        (TWO_NODES, COLLECTION_OF_TWO, COLLECTION_OF_TWO_REFUSED),
+    ] {
+        let _home = FakeHome::new();
+        let tmp = tempfile::tempdir().unwrap();
+        init_test_repo(tmp.path());
+        write_pipeline_beside_start_and_end(tmp.path(), "old", nodes, rest);
+        let state = test_state_with_dir(tmp.path()).await;
+        let ended = [event_log::EventKind::RunCompleted];
+        seed_run_with_run_events(&state, "original", "old", &ended).await;
 
-    let (status, answer) = post_json(
-        &state,
-        "/runs/original/commands",
-        serde_json::json!({ "kind": "retry_all" }),
-    )
-    .await;
+        let (status, answer) = post_json(
+            &state,
+            "/runs/original/commands",
+            serde_json::json!({ "kind": "retry_all" }),
+        )
+        .await;
 
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-    assert_eq!(answer["error"], OLD_SWITCH_REFUSED);
-    let events = load_events(&state.db, "original").await.unwrap();
-    let original = event_log::project(&events).unwrap();
-    assert_eq!(original.status, event_log::RunStatus::Completed);
-    let resp = build_router(state.clone())
-        .oneshot(Request::builder().uri("/runs").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let runs: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(runs.len(), 1, "no twin: {runs:?}");
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"], message);
+        let events = load_events(&state.db, "original").await.unwrap();
+        let original = event_log::project(&events).unwrap();
+        assert_eq!(original.status, event_log::RunStatus::Completed);
+        let resp = build_router(state.clone())
+            .oneshot(Request::builder().uri("/runs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let runs: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(runs.len(), 1, "no twin: {runs:?}");
+    }
 }
 
 /// Assert that a `POST /runs` body was refused *for the target-repo reason*, and

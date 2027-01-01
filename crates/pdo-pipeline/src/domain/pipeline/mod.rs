@@ -4,6 +4,7 @@
 //! Each notion lives in its own file; this module gathers them under one
 //! path, `pipeline::…`, the name every reader of a pipeline already uses.
 
+mod collection_bodies;
 mod definition;
 mod diagnostic;
 mod edge;
@@ -20,6 +21,7 @@ mod references;
 mod retired_nodes;
 mod start;
 
+pub use collection_bodies::multi_node_collection_refusals;
 pub use definition::{
     GridSize, LoopKind, LoopRegion, Note, PipelineDef, VariableDef, VariableType,
 };

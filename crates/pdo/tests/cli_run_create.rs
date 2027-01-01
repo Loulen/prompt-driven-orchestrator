@@ -372,6 +372,33 @@ async fn a_node_of_a_retired_type_is_refused_with_the_daemons_message() {
     );
 }
 
+#[tokio::test]
+async fn a_collection_of_several_nodes_is_refused_with_the_daemons_message() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let two = CHILD_PIPELINE_YAML.replace(
+        "edges:\n",
+        "  - { id: n1, name: work, type: agent, inputs: [{ name: in }], outputs: [{ name: out }] }\n  - { id: n2, name: check, type: agent, inputs: [{ name: in }], outputs: [{ name: out }] }\nedges:\n",
+    ) + "loops:\n  - { id: fan, kind: collection, over: items, members: [n1, n2] }\n";
+    let pipelines_dir = daemon.repo_root().join(".pdo").join("pipelines");
+    std::fs::write(pipelines_dir.join("two.yaml"), two).unwrap();
+
+    let (code, stdout, stderr) = run_pdo_run_create(
+        &daemon.url(),
+        &["two", "--target-repo", &daemon.target_repo()],
+        None,
+    )
+    .await;
+
+    assert_ne!(code, Some(0), "a refused create must exit non-zero");
+    assert_eq!(stdout.trim(), "");
+    assert!(
+        stderr.contains(
+            "Collection \"fan\" holds several nodes: \"work\", \"check\". A collection holds one node."
+        ),
+        "{stderr}"
+    );
+}
+
 /// Fetch a raw artifact of a run (`GET /runs/{id}/artifact?path=…`).
 async fn get_artifact(daemon: &TestDaemon, run_id: &str, rel: &str) -> (u16, String) {
     let resp = reqwest::get(format!(

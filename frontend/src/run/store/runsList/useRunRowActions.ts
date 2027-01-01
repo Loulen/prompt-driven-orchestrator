@@ -90,14 +90,15 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
 
   async function commitRename() {
     if (!renamingRunId) return;
+    // The input leaves at once: another Rename started before the daemon
+    // answers must not be closed by this one's end.
+    cancelRename();
     try {
       await renameRun(renamingRunId, renameValue.trim());
     } catch (e) {
       // event-driven refresh will pick up state change; a refusal is said
       toastRefusal(e);
     }
-    setRenamingRunId(null);
-    setRenameValue("");
   }
 
   function cancelRename() {

@@ -125,10 +125,10 @@ pub trait Extension: Send + Sync + 'static {
         Ok(())
     }
 
-    /// [`Self::on_create`], with the value the creation carried for this
-    /// extension (API 0.9): `None` when it carried none, and for every entity
-    /// but a Run. Called for a new Run **before its first Node is launched**,
-    /// the value already checked by [`Self::validate_create`].
+    /// [`Self::on_create`], with the value the creation carried for this extension (API 0.9), checked
+    /// by [`Self::validate_create`]: `None` without one, and for every entity but a Run. For a new
+    /// Run, called **before its first Node is launched**, and maybe **twice**, as `on_create`: a
+    /// daemon stopped before that launch calls again at its next start. Key on the Run's id.
     fn on_create_with_data(
         &self,
         actor: &Actor,

@@ -15,6 +15,56 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.149.1
+
+- A Run created just before PDO stopped starts by itself when PDO is back, whoever created it: by
+  hand, by a Trigger or by an extension, and even when its first node was recorded as started but
+  its session had not opened yet. It used to show Running with nobody at work, then to wait
+  for the user after two minutes. Its extensions are told of it and its Runner is asked for before
+  its first node starts; a Run paused in between has its creation finished when it is resumed. For
+  extension authors: `on_create` and `on_create_with_data` may come twice for the same Run, and the
+  reference now says so.
+- A node that could not be launched says why, down to the first cause. On a Runner provided by an
+  extension, the reason used to stop at `seed batch 1/1 of run ...`. A node started by hand (the
+  Start button, `pdo node start`) now says it too, at once: it used to answer "started", then to
+  show "session_died" with a wrong cause. The node's panel then reads "Launch failed", or "Launch
+  unanswered" when its Runner did not answer, instead of "Session died".
+- A node started by hand on a Runner slow to answer no longer holds back the nodes of every other
+  Run until its launch ends.
+- A node started by hand just as its Run is paused is refused with the reason, and no session opens.
+  The answer used to be "started" while its agent was stopped at once.
+- A node started again just after its Run ended keeps its agent. The clean-up of ended Runs could
+  stop it a few seconds later, mostly on a Runner provided by an extension while a process of
+  another ended Run was slow to stop; the node then read "Session died".
+
+## 2.149.0
+
+- **Breaking**: a pipeline with a collection of several nodes is now refused at launch, and the
+  message names the collection and its nodes: a collection holds one node. Before, only its first
+  node ran, and the Run ended up waiting for a person. Such a pipeline is refused even when its
+  list would be empty. The editor still opens it, and a Run already in progress goes on.
+
+## 2.148.7
+
+- A sandboxed Run whose image cannot start the `pdo` of the machine (typically a `pdo` built from source on a Linux newer than the image) now fails while its sandbox is prepared, instead of leaving its node running for ever. The Info tab names the missing glibc version, or the system or architecture mismatch, and says what to do: install a published version of `pdo`, or choose a compatible image in the staging profile, then launch a new Run.
+- The "Run shell" window is exposed to screen readers as a named dialog. While it is open, the `[` and `]` keys no longer collapse the panels behind it. Opening it puts the keyboard in the shell, Tab no longer reaches the page behind it, and closing it gives the focus back to the button that opened it. With the keyboard in the shell, Escape goes to the shell: close the window with its Close button or a click outside.
+- The "More actions" menu of a Run, pipeline or Trigger row gives the keyboard focus back to its button when it closes, and a window or a confirmation opened from the row gives it back to the button that opened it. Before, the next Tab started again from the top of the page.
+- The command palette (Ctrl+K), opened from the "More actions" button of a Run, pipeline or Trigger row, gives the keyboard focus back to that button when it closes.
+- Ending a rename of a Run or a pipeline with Enter or Escape leaves the keyboard focus on its row, so the keys of the row and of the list (F2, the arrows, Delete) go on answering. A rename started right after another one is no longer closed when the first one ends.
+- The confirmation of an action on several Runs, pipelines or Triggers takes the keyboard focus when it opens, on Cancel, keeps Tab inside, and gives the focus back to what opened it, or to the list when that is gone. Escape closes it without clearing the selection any more.
+
+## 2.148.6
+
+- An image list opened from a Run shows one image at a time, the one the header names: "Next file",
+  "Previous file" and the arrow keys now change the image, where only the file number moved.
+
+## 2.148.5
+
+- "Edit project" scrolls to the reason when it refuses a Save, a variable or a local folder: with
+  many repositories or on a small screen, the message could stay out of view.
+- Saving a project that was deleted elsewhere says "no such project" instead of blaming a proxy: the
+  project routes answer an unknown project with `{"error": "no such project"}`, no longer plain text.
+
 ## 2.148.4
 
 - A manager that answers or resolves a review comment as soon as it starts is no longer refused with "unknown review comment": its reply, resolve or reopen waits until the comment is recorded, five seconds at most. An id nobody is sending is still refused at once.

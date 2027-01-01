@@ -131,10 +131,8 @@ async function overflows(body: Locator): Promise<boolean> {
   return body.evaluate((el) => el.scrollHeight > el.clientHeight);
 }
 
-test("Edit project with provisioning open stays in the window; the body scrolls to the last member", async ({
-  page,
-  baseURL,
-}) => {
+/** A Projet holding every repo, with a Trigger group of its own to open it from. */
+async function seedProject(page: Page, baseURL: string): Promise<{ id: string }> {
   const created = await page.request.post(`${baseURL}/projects`, { data: { name: PROJECT_NAME } });
   expect(created.status()).toBeLessThan(300);
   const project = (await created.json()) as { id: string };
@@ -157,7 +155,11 @@ test("Edit project with provisioning open stays in the window; the body scrolls 
     },
   });
   expect(inProject.status()).toBe(201);
+  return project;
+}
 
+/** Open « Edit project » on the seeded Projet, its provisioning block unfolded. */
+async function openEditProject(page: Page): Promise<Locator> {
   await openTriggersTab(page);
   await openPencil(page, PROJECT_NAME);
   await expect(page.getByTestId("project-detail-name")).toHaveText(PROJECT_NAME);
@@ -171,6 +173,20 @@ test("Edit project with provisioning open stays in the window; the body scrolls 
   // The provisioning block renders collapsed; its header opens it.
   await modal.getByTestId("provisioning-toggle").click();
   await expect(modal.getByTestId("provisioning-body")).toBeVisible();
+  return modal;
+}
+
+/** The part of the modal that scrolls: the kit frame's body. */
+function scrollingBody(page: Page): Locator {
+  return page.getByTestId("project-edit-body").locator("xpath=ancestor::div[contains(@class, 'd-frame__body')]");
+}
+
+test("Edit project with provisioning open stays in the window; the body scrolls to the last member", async ({
+  page,
+  baseURL,
+}) => {
+  const project = await seedProject(page, baseURL!);
+  const modal = await openEditProject(page);
 
   // The panel never leaves the window: the kit's modal, bounded to the window
   // less 64px (536px at 600px).
@@ -180,7 +196,7 @@ test("Edit project with provisioning open stays in the window; the body scrolls 
   expect(box.height).toBeLessThanOrEqual(600 - 64 + 1);
 
   // Only the frame's body scrolls; title and Save stay put.
-  const body = page.getByTestId("project-edit-body").locator("xpath=ancestor::div[contains(@class, 'd-frame__body')]");
+  const body = scrollingBody(page);
   expect(await overflows(body)).toBe(true);
   await expect(modal.getByRole("heading", { name: /^Edit project/ })).toBeInViewport();
   await expect(page.getByTestId("project-edit-save")).toBeInViewport();
@@ -215,6 +231,48 @@ test("Edit project with provisioning open stays in the window; the body scrolls 
   await expect(group.getByText(`${PREFIX}in-project`)).toBeVisible();
 });
 
+// CORE-736 — the message is the last thing in the scrolling body: a refused Save
+// scrolls to it, on a laptop's screen as on a large one.
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`a refused Save brings its message into view at ${viewport.width}x${viewport.height}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize(viewport);
+    const project = await seedProject(page, baseURL!);
+    // Enough variables for the form to overflow the larger window too.
+    const env = await page.request.put(`${baseURL}/projects/${project.id}/env`, {
+      data: Array.from({ length: 20 }, (_, i) => ({ name: `E2E_VAR_${i}`, value: `${i}`, secret: false })),
+    });
+    expect(env.status()).toBeLessThan(300);
+
+    const modal = await openEditProject(page);
+    await expect(modal.getByTestId("project-env-name-19")).toHaveValue("E2E_VAR_19");
+    // Deleted behind the open window: every Save is refused by the daemon itself.
+    const deleted = await page.request.delete(`${baseURL}/projects/${project.id}`);
+    expect(deleted.status()).toBeLessThan(300);
+
+    const body = scrollingBody(page);
+    const message = page.getByTestId("project-edit-error");
+    // Whole, give or take the pixel a scroll position is rounded to.
+    const whole = { ratio: 0.95 };
+    await body.evaluate((el) => el.scrollTo({ top: 0 }));
+    await page.getByTestId("project-edit-save").click();
+    await expect(message).toBeInViewport(whole);
+    await expect(page.getByTestId("project-edit-save")).toBeInViewport(whole);
+
+    // Back to the top, where the message is out of view: the same refusal brings it back.
+    await body.evaluate((el) => el.scrollTo({ top: 0 }));
+    await expect(message).not.toBeInViewport();
+    await page.getByTestId("project-edit-save").click();
+    await expect(message).toBeInViewport(whole);
+    await expect(modal).toBeVisible();
+  });
+}
+
 test("the pencil of a group in no Projet names one for its repository; short content has no scrollbar", async ({
   page,
   baseURL,
@@ -241,9 +299,7 @@ test("the pencil of a group in no Projet names one for its repository; short con
   const modal = page.getByTestId("project-edit-modal");
   await expect(modal.getByRole("heading", { name: /^Edit project/ })).toBeInViewport();
   await expect(page.getByTestId("project-edit-save")).toBeInViewport();
-  expect(
-    await overflows(page.getByTestId("project-edit-body").locator("xpath=ancestor::div[contains(@class, 'd-frame__body')]")),
-  ).toBe(false);
+  expect(await overflows(scrollingBody(page))).toBe(false);
 
   // A click on the backdrop still closes the modal.
   await page.mouse.click(5, 5);

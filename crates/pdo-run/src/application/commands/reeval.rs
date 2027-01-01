@@ -2,7 +2,7 @@
 //! did (spawned, skipped, terminal), which the command answers instead of an
 //! unconditional `{ok: true}`.
 
-use super::lifecycle::drive_after_reopen;
+use super::resume::drive_after_reopen;
 use super::*;
 use crate::application::scheduler::node_completion::retry_waiting_nodes_of;
 use crate::application::scheduler::prune::prune_before_routing;

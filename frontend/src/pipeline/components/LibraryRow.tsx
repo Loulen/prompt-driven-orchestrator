@@ -8,6 +8,7 @@ import { reasonsOf } from "../../shared/ui/menuReasons";
 import { Tooltip } from "../../shared/ui/kit";
 import StatusMark from "../../shared/ui/leftList/StatusMark";
 import HoverBar, { RowAction } from "../../shared/ui/leftList/HoverBar";
+import RowNameInput from "../../shared/ui/leftList/RowNameInput";
 import { fmtEdited } from "../../shared/ui/leftList/format";
 import type { DraftSummary } from "../../shared/generated/DraftSummary";
 import { ParticipantStack } from "./ParticipantAvatar";
@@ -50,6 +51,8 @@ interface Props {
   onDelete: () => void;
   deleteTitle: string;
   testId?: string;
+  /** Marks the row (`data-pipeline-row`), for the focus a rename gives back. */
+  pipelineId?: string;
   /**
    * Multi-select (#577). When `onToggleSelect` is provided the row's lead icon
    * doubles as the select control, and a `checked` row is tinted — the
@@ -106,6 +109,7 @@ export default function LibraryRow({
   onDelete,
   deleteTitle,
   testId,
+  pipelineId,
   checked = false,
   selecting,
   onToggleSelect,
@@ -151,13 +155,15 @@ export default function LibraryRow({
       data-checked={checked || undefined}
       data-invalid={invalid ? true : undefined}
       aria-current={selected || undefined}
+      data-pipeline-row={pipelineId}
       data-testid={testId}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onOpen();
+          // Not a held Enter, which has just ended a Rename.
+          if (!e.repeat) onOpen();
         } else if (e.key === "F2" && onRenameStart && !refused.rename) {
           e.preventDefault();
           onRenameStart();
@@ -180,20 +186,14 @@ export default function LibraryRow({
       </span>
       <span className="lp-l1">
         {renaming ? (
-          <input
+          <RowNameInput
             autoFocus
-            className="lp-rename lp-rename--mono"
-            aria-label="Name"
+            mono
             value={renameValue}
-            onChange={(e) => onRenameValueChange?.(e.target.value)}
-            onBlur={() => onRenameCommit?.()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") onRenameCommit?.();
-              if (e.key === "Escape") onRenameCancel?.();
-            }}
-            onClick={(e) => e.stopPropagation()}
-            data-testid="library-rename-input"
+            onChange={(value) => onRenameValueChange?.(value)}
+            onCommit={() => onRenameCommit?.()}
+            onCancel={() => onRenameCancel?.()}
+            testId="library-rename-input"
           />
         ) : (
           <span className="lp-name lp-mono" title={name} data-testid="library-row-name">

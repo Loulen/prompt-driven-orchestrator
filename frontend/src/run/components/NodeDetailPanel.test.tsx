@@ -1797,6 +1797,43 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
+    // CORE-776: a launch that failed opened no session either.
+    it("names a failed launch instead of a dead session", () => {
+      const reason =
+        "spawn_aborted: failed to spawn tmux session pdo-r-w-iter-1 for node w: tmux new-session failed: Permission denied";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Launch failed");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("fix the cause, then Reopen");
+      expect(message).toHaveAttribute("title", expect.stringContaining("no session started"));
+      const detail = screen.getByTestId("interrupted-banner-reason");
+      expect(detail).toHaveTextContent("for node w: tmux new-session failed: Permission denied");
+      expect(detail).not.toHaveTextContent("spawn_aborted:");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
+    // CORE-776: its Runner did not answer, so nobody knows whether it ran.
+    it("does not say that no session started when the Runner did not answer the launch", () => {
+      const reason = "runner_unreachable: failed to spawn tmux session pdo-r-w-iter-1 for node w: the link closed";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Launch unanswered");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("its Runner did not answer");
+      expect(message).not.toHaveAttribute("title", expect.stringContaining("no session started"));
+      const detail = screen.getByTestId("interrupted-banner-reason");
+      expect(detail).toHaveTextContent("for node w: the link closed");
+      expect(detail).not.toHaveTextContent("runner_unreachable:");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
     // CORE-645: a harness PDO does not know has nothing to install.
     it("names an unknown harness and asks for a known one", () => {
       const reason = "harness_unknown: node w: unknown harness 'nope'";

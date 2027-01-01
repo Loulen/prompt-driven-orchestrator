@@ -58,7 +58,8 @@ Drag an edge back from `reviewer` to `implementer`, set `verdict = fail`, and PD
 into a named, **bounded loop** (`↻ 1/8` on the canvas) with a `max_iter`, so a cycle can never run
 forever. A **collection loop** fans a node out over a list field of its input, with laps running in
 parallel. Each lap gets its own item: an agent reads it in its preamble, a `script` in `$PDO_ITEM`
-(and the number of laps in `$PDO_ITEM_TOTAL`).
+(and the number of laps in `$PDO_ITEM_TOTAL`). A collection holds one node: a pipeline with a larger
+one is refused at launch.
 
 A bounded loop may have one **« limit reached » edge**, written `limit: true` on an edge from a
 node of the loop to a node outside it, or to `End`:
@@ -382,7 +383,9 @@ Decisions: [ADR-0005](adr/0005-inline-xterm-over-os-spawn.md),
 Run nodes inside a container profile. PDO stages the harness home (credentials, settings) into the
 sandbox at spawn and harvests transcripts back, so cost and stats still work. The image is yours.
 The nodes call the daemon through the host gateway: keep it listening beyond `127.0.0.1` (its
-default, all interfaces, does).
+default, all interfaces, does). They report back with the `pdo` of the machine, mounted in the
+container: it must start in your image (Linux, same architecture, a glibc recent enough). The
+preparation checks it, and fails the Run with the cause and the remedy when it does not.
 
 Decisions: [ADR-0030](adr/0030-sandbox-execution-model.md),
 [ADR-0031](adr/0031-sandbox-staging-profiles.md),

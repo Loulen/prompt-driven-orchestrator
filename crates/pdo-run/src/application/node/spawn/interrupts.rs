@@ -1,11 +1,14 @@
 //! How an aborted spawn is recorded: before `NodeStarted` (the orphan reaped,
-//! the node interrupted) or after it (the node failed, the Run interrupted).
+//! the node interrupted) or after it, its launch failed ([`launch_failed`]: the
+//! node interrupted, or the benign loser of a duplicate told apart).
 
 use std::path::PathBuf;
 
-use pdo_runner::application::RunnerUnreachable;
-use tracing::error;
+use pdo_runner::application::{LaunchError, RunnerUnreachable};
+use pdo_runner::domain::contract::NodeCommand;
+use tracing::{error, warn};
 
+use super::warnings::HARNESS_BINARY_MISSING_CODE;
 use super::*;
 use crate::application::events::{append_event_with, load_events};
 use crate::domain::event;
@@ -95,7 +98,7 @@ pub(super) async fn interrupt_spawn_before_start_with_code(
 /// failed on, or [`HARNESS_BINARY_MISSING_CODE`] when the Runner the node
 /// launched on has no binary for its harness.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn interrupt_spawn_after_start(
+async fn interrupt_spawn_after_start(
     deps: SpawnDeps<'_>,
     repo_root: &std::path::Path,
     run_id: &str,
@@ -120,6 +123,56 @@ pub(super) async fn interrupt_spawn_after_start(
         deps.runner
             .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
     }
+}
+
+/// What the launch of `command` that answered `error` came to, whoever asked
+/// for it. Its `NodeStarted` is on the log: a failure is recorded, `orphan`,
+/// the sub-worktree made for it, reaped.
+pub(crate) async fn launch_failed(
+    deps: SpawnDeps<'_>,
+    command: &NodeCommand,
+    orphan: Option<&(PathBuf, String)>,
+    error: LaunchError,
+) -> SpawnOutcome {
+    let key = &command.key;
+    let (run_id, node_id, iter) = (key.run_id.as_str(), key.node_id.as_str(), key.iter);
+    let (code, reason) = match error {
+        // #785 / ADR-0050 §2: `duplicate session` while the session of this very
+        // `(run, node, iter)` is alive means a WINNER already runs this iteration —
+        // this spawn is the benign loser, never a failure. The Runner tells it
+        // apart (its launch guard, or tmux's duplicate session on a live one).
+        // No `NodeInterrupted`, no `RunInterrupted`: parking the run
+        // `spawn_aborted` over a healthy winner is exactly what the ADR forbids.
+        // The redundant `NodeStarted` this loser appended is harmless to the
+        // projection: `upsert_iteration` keeps ONE iteration row per `(node,
+        // iter)`. Nothing is reaped either — the sub-worktree, if any, is the
+        // winner's.
+        LaunchError::AlreadyLaunched { reason } => {
+            let reason = format!("node {node_id} iter {iter}: {reason}");
+            warn!("Run {run_id}: {reason}");
+            return SpawnOutcome::Refused { reason };
+        }
+        // The Runner has no binary for the harness: the fix is the
+        // Runner's, said under its own code, as a sandbox image without it.
+        LaunchError::HarnessMissing { reason } => (
+            HARNESS_BINARY_MISSING_CODE,
+            format!("node {node_id}: {reason}"),
+        ),
+        // #508: swallowed, it would leave the node projected `Running` with NO
+        // session — the liveness sweep then rewrites it ~30s later with a false
+        // `session_died` cause, and its caller answers a lying `200`. Fail loud
+        // right here instead (ADR-0037 §1/§3).
+        LaunchError::Failed(e) => (
+            code_of(&e),
+            format!(
+                "failed to spawn tmux session {} for node {node_id}: {e:#}",
+                command.session
+            ),
+        ),
+    };
+    let root = &command.repo;
+    interrupt_spawn_after_start(deps, root, run_id, node_id, iter, orphan, code, &reason).await;
+    SpawnOutcome::Failed { reason }
 }
 
 /// What a node says when the answer kept for it reached nobody.

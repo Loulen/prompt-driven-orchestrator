@@ -193,10 +193,13 @@ impl ExtensionSupervisor {
             return;
         }
         let supervisor = self.clone();
+        // What must reach them waits for their first start (CORE-776).
+        let starting = self.extensions.starting();
         tokio::spawn(async move {
             for record in records {
                 supervisor.revive(record).await;
             }
+            drop(starting);
         });
     }
 

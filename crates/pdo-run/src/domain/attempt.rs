@@ -35,9 +35,14 @@ fn recorded(event: &Event) -> u32 {
 }
 
 /// The attempt the next launch of `(node, iter)` opens: one past the highest
-/// attempt the log holds for it, 1 for a first launch.
+/// attempt the log holds for it, 1 for a first launch. A start given back
+/// ([`Event::gives_back_a_start`]) opened none: its number is used again, so
+/// that a Runner which did launch it refuses the second launch.
 pub fn next_attempt(events: &[Event], node_id: &str, iter: i64) -> u32 {
-    starts_of(events, node_id, iter)
+    let given_back = events
+        .iter()
+        .rposition(|e| e.gives_back_a_start() && e.node_id.as_deref() == Some(node_id));
+    starts_of(&events[given_back.map_or(0, |at| at + 1)..], node_id, iter)
         .map(recorded)
         .max()
         .map_or(1, |n| n + 1)

@@ -35,6 +35,7 @@ mod reeval_pass;
 mod relaunch_dead;
 mod request;
 mod restart;
+mod resume;
 mod resume_elsewhere;
 mod routing;
 mod skip;
@@ -203,9 +204,9 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
             overrides,
         } => Box::pin(skip::skip_node(state, run_id, node_id, iter, overrides)).await,
         RunCommand::PauseRun => lifecycle::pause_run(state, run_id).await,
-        RunCommand::ResumeRun => lifecycle::resume_run(state, run_id).await,
+        RunCommand::ResumeRun => resume::resume_run(state, run_id).await,
         RunCommand::CancelRun => cancel::cancel_run(state, run_id).await,
-        RunCommand::ReopenRun => lifecycle::reopen_run(state, run_id).await,
+        RunCommand::ReopenRun => resume::reopen_run(state, run_id).await,
         RunCommand::KillNode { node_id, iter } => {
             nodes::kill_node(state, run_id, node_id, iter).await
         }

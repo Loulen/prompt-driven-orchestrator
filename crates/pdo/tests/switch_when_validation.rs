@@ -5,6 +5,7 @@
 //!   2. PUT /pipelines with a Switch `when:` referencing a declared field → 200
 //!   3. GET then PUT /pipelines with an old `loop` node → kept: only a launch
 //!      refuses the retired node types, the editor still opens and saves them
+//!   4. The same for a collection of several nodes
 
 use crate::common::TestDaemon;
 
@@ -210,4 +211,51 @@ edges:
     assert_eq!(saved.status(), 200);
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert!(on_disk.contains("type: loop"), "{on_disk}");
+}
+
+#[tokio::test]
+async fn a_pipeline_with_a_collection_of_several_nodes_still_opens_and_saves() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let client = reqwest::Client::new();
+    let url = format!("{}/pipelines/{PIPELINE_NAME}", daemon.url());
+    let two = r#"name: switch-val
+version: "1.0"
+nodes:
+  - { id: start, name: Start, type: start, outputs: [{ name: user_prompt }] }
+  - { id: planner, name: planner, type: agent, inputs: [{ name: task }], outputs: [{ name: out, frontmatter: { items: { type: list } } }] }
+  - { id: work, name: work, type: agent, inputs: [{ name: plan }], outputs: [{ name: out }] }
+  - { id: check, name: check, type: agent, inputs: [{ name: work }], outputs: [{ name: out }] }
+  - { id: end, name: End, type: end, inputs: [{ name: result }] }
+edges:
+  - { source: { node: start, port: user_prompt }, target: { node: planner, port: task } }
+  - { source: { node: planner, port: out }, target: { node: work, port: plan } }
+  - { source: { node: work, port: out }, target: { node: check, port: work } }
+  - { source: { node: check, port: out }, target: { node: end, port: result } }
+loops:
+  - { id: fan, kind: collection, over: items, members: [work, check] }
+"#;
+    let path = daemon
+        .repo_root()
+        .join(".pdo/pipelines")
+        .join(format!("{PIPELINE_NAME}.yaml"));
+    std::fs::write(&path, two).unwrap();
+
+    let opened = client.get(&url).send().await.unwrap();
+    assert_eq!(opened.status(), 200);
+    let opened: serde_json::Value = opened.json().await.unwrap();
+    let yaml = opened["yaml"].as_str().expect("the pipeline's YAML");
+
+    let saved = client
+        .put(&url)
+        .json(&serde_json::json!({ "yaml": yaml, "prompts": {} }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), 200);
+    let on_disk = std::fs::read_to_string(&path).unwrap();
+    let on_disk: serde_yaml::Value = serde_yaml::from_str(&on_disk).unwrap();
+    assert_eq!(
+        on_disk["loops"][0]["members"],
+        serde_yaml::from_str::<serde_yaml::Value>("[work, check]").unwrap()
+    );
 }

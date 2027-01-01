@@ -2,8 +2,10 @@
 //! fact, typed by its [`EventKind`]. The wire shape of an event is the one `/ws`
 //! and `GET /runs/{id}/events` serve (frozen contract).
 
+mod given_back;
 mod graph;
 
+pub use given_back::SESSION_OPENED;
 pub use graph::{
     edge_info_from_pipeline, node_def_from_pipeline, EdgeInfo, NodeDefInfo, PortBrief,
 };
@@ -203,10 +205,9 @@ pub enum EventKind {
     /// absent before API 0.41's `runner_name`), `workspace_root` (where it
     /// cloned the Run), and on a relaunch `relaunch_of`. Projects
     /// `RunState::runner`, `runner_name` and `runner_workspace`; the last one
-    /// wins. Absent from every Run
-    /// on the embedded Runner without a provider, and from every journal
-    /// written before Affectations existed: those read as embedded. Wire
-    /// form: `"run_assigned"`.
+    /// wins. Absent from every Run on the embedded Runner without a provider, and
+    /// from every journal written before Affectations existed: those read as
+    /// embedded. Wire form: `"run_assigned"`.
     RunAssigned,
     /// The Run waits for a Runner (API 0.46): its provider answered
     /// `Assignment::Wait` at its creation. Appended right after its

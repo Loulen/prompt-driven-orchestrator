@@ -1,11 +1,12 @@
 import { RotateCcw, Square } from "lucide-react";
 import { Button } from "../../../shared/ui/kit";
-import InterruptedBanner, { ValidationEvidence } from "./InterruptedBanner";
+import InterruptedBanner from "./InterruptedBanner";
 import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
 import AwaitingBanner from "./AwaitingBanner";
 import SetAsideBanner from "./SetAsideBanner";
+import ValidationEvidence from "./ValidationEvidence";
 import type { SetAside } from "../../../shared/generated/SetAside";
 import { isOutputValidationFailure } from "../../model/nodeStatus";
 import type { NodeGestureRefusals } from "./types";

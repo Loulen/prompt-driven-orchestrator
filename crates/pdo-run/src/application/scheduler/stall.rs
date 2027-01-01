@@ -48,6 +48,10 @@ pub enum StallPass {
 /// `AwaitingUser` by a `RunInterrupted` that says why, **never `RunFailed`**
 /// (ADR-0049: the runtime never declares forfeit of its own initiative).
 pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str, pass: StallPass) {
+    // Its creation, or what resumes it, is about to start its first nodes.
+    if pass == StallPass::Live && state.starts.contains(run_id) {
+        return;
+    }
     let still = state.hold_still(run_id);
     let Some((events, run_state)) = reload_run_state(state, run_id).await else {
         return;

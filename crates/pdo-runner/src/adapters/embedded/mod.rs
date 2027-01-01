@@ -237,13 +237,20 @@ impl Runner for EmbeddedRunner {
     /// The same rule as a provided Runner's, on the daemon's machine: the
     /// sessions of the Run on the daemon's socket, the processes whose
     /// working directory is in its run directory.
-    fn end_of_run(&self, run_id: &str, run_dir: &std::path::Path, tidy: RunTidy) {
+    fn end_of_run(
+        &self,
+        run_id: &str,
+        run_dir: &std::path::Path,
+        tidy: RunTidy,
+        stopping: crate::application::Stopping,
+    ) {
         let tmux = self.tmux.clone();
         let stopped = crate::adapters::processes::Tidier::new(tmux.as_ref()).tidy(
             run_id,
             &[run_dir.to_path_buf()],
             tidy,
             &|session| tmux.kill(session),
+            || drop(stopping),
         );
         crate::adapters::processes::log_stopped(run_id, tidy, &stopped);
     }

@@ -352,7 +352,6 @@ export default function MarkdownArtifactModal({
           style={frame.bodyStyle}
           runId={runId}
           portName={portName}
-          portType={portType}
           isImage={isImage}
           isHtml={isHtml}
           isInline={isInline}

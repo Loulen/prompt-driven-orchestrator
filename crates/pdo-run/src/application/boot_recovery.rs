@@ -39,6 +39,7 @@ use crate::application::scheduler::advance::{
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::{reconcile_run_level_stall, StallPass};
 use crate::domain::admission;
+use crate::domain::cut_creation::is_cut;
 use crate::domain::declared_wait::lap_awaiting_cause;
 use crate::Runs;
 use pdo_workspace::domain::worktree_layout::sub_worktree_branch;
@@ -102,6 +103,13 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         if run_state.status != state::RunStatus::Running
             && run_state.status != state::RunStatus::AwaitingUser
         {
+            continue;
+        }
+
+        // CORE-776: its creation was cut before its first agent. It is neither
+        // stalled nor in want of its container: `resume_cut_creations` finishes
+        // it once this pass, which launches nothing, is over.
+        if is_cut(&events, &run_state) || state.never_opened(&events, &run_state) {
             continue;
         }
 

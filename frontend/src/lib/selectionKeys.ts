@@ -37,7 +37,9 @@ export function handleSelectionKeydown(
     h.selectVisible(h.tab, h.visibleIds);
     return;
   }
-  if (e.key === "Escape" && h.hasSelection) {
+  // A held Escape cleared nothing here: it ended a Rename or closed a window,
+  // which gave the focus back under the same key press.
+  if (e.key === "Escape" && !e.repeat && h.hasSelection) {
     h.clear(h.tab);
     return;
   }

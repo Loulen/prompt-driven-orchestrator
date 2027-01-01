@@ -2,9 +2,9 @@
 //! last lap, unless they no longer can.
 
 use super::convergence_tests::node;
-use super::end_is_dead;
 use super::lap_play_tests::{play, Play, NOTHING, TRIANGLE};
-use crate::domain::state::NodeStatus;
+use super::{end_is_dead, refused_loop_at_rest};
+use crate::domain::state::{LoopCost, NodeStatus};
 
 /// `ship`, after the loop, is fed by the gate `c` on PASS and by `b`, behind `s`.
 fn ship_after_the_loop(into_b: &'static str) -> Play {
@@ -273,4 +273,47 @@ fn a_lap_already_taken_does_not_keep_end_alive() {
     assert_eq!(p.done("a", "NO"), ["c2"]);
     p.settle("c", "FAIL");
     assert!(end_dead(&p));
+}
+
+/// The cost cap refuses the lap `d` asks for, and the edge of `c` into `j` is not
+/// routed yet: `j`, which ran lap 1, is still to run lap 2, and may lead to `End`.
+#[test]
+fn a_member_still_to_start_comes_before_the_wait_of_a_loop_the_cap_stops() {
+    let edges = [
+        ("start", "a", ""),
+        ("a", "c", ""),
+        ("a", "d", ""),
+        ("c", "j", "GO"),
+        ("j", "a", "REDO"),
+        ("j", "end", "PASS"),
+        ("d", "a", "FAIL"),
+    ];
+    let mut p = play(&edges, &["a", "c", "d", "j"], 5, &[]);
+    p.done("a", "x");
+    p.done("d", "x");
+    assert_eq!(p.done("c", "GO"), ["j1"]);
+    assert_eq!(p.done("j", "REDO"), ["a2"]);
+    assert_eq!(p.done("a", "x"), ["c2", "d2"]);
+    let spent = LoopCost {
+        usd: Some(4.0),
+        estimated: false,
+        partial: false,
+        unpriced_models: Vec::new(),
+        unavailable_reasons: Vec::new(),
+        executions: 0,
+        readable_executions: 0,
+        members: Vec::new(),
+        cap_usd: None,
+    };
+    p.run.loop_costs.insert("l".into(), spent);
+    p.run
+        .region_max_cost_overrides
+        .insert("l".into(), Some(3.0));
+    let wait = |p: &Play| refused_loop_at_rest(&p.pipeline, &p.run, &p.fields, &p.vars);
+    p.settle("d", "FAIL");
+    p.settle("c", "GO");
+    assert_eq!(wait(&p), None);
+    p.start("j", 2);
+    p.settle("j", "x");
+    assert!(wait(&p).is_some());
 }

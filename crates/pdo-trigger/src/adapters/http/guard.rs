@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use pdo_kernel::Actor;
+use pdo_platform::adapters::http::OriginHint;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -62,9 +63,10 @@ impl From<GuardResult> for GuardTestResponse {
 pub(super) async fn test(
     State(triggers): State<Arc<Triggers>>,
     Extension(actor): Extension<Actor>,
+    OriginHint(hint): OriginHint,
     Json(req): Json<GuardTestRequest>,
 ) -> Response {
-    match triggers.test_guard(&actor, req).await {
+    match triggers.test_guard(&actor, hint, req).await {
         Ok(result) => Json(GuardTestResponse::from(result)).into_response(),
         Err(e) => refusal(e),
     }

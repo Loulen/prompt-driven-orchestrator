@@ -36,4 +36,15 @@ describe("runListQuery — the query of the section Archived (CORE-377)", () => 
     expect(params.get("date_from")).toBe(new Date(2026, 10, 30).toISOString());
     expect(params.get("date_to")).toBe(new Date(2026, 11, 1).toISOString());
   });
+
+  it("asks for the archived sessions as the « Sessions » filter says", () => {
+    const asked = (sessions: "hidden" | "shown" | "only") =>
+      new URLSearchParams(
+        archivedQueryString(
+          { filter: { ...EMPTY_RUN_FILTER, sessions }, attributes: {}, projectAttributes: {}, search: "" },
+          { offset: 0, limit: 50 },
+        ),
+      ).get("sessions");
+    expect([asked("hidden"), asked("shown"), asked("only")]).toEqual([null, "shown", "only"]);
+  });
 });

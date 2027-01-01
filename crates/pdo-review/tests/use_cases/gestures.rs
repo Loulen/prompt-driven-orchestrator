@@ -1,7 +1,7 @@
 //! Every gesture on a comment asks the Autorisation d'opération first, and a
 //! refusal writes nothing — before the Run is even looked up.
 
-use pdo_kernel::Actor;
+use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_review::application::failure::Failure;
 use pdo_review::application::reply::ReplyCommand;
 use pdo_review::application::send_comments::DraftComment;
@@ -42,13 +42,19 @@ async fn each_gesture_names_its_operation_in_the_projets_of_its_run() {
         .review
         .decide(&actor, "r1", "rc-001", Decision::Reopen, None, None)
         .await;
+    let on = |verb: Verb, target: &str| {
+        Operation::new(ResourceKind::ReviewComment, verb)
+            .on(target)
+            .in_projects(["p1"])
+    };
+    let action = |name: &str| on(Verb::Action(name.into()), "r1/rc-001");
     assert_eq!(
         w.asked(),
         vec![
-            r#"Operation { resource: ReviewComment, verb: Create, target: Some("r1"), projects: ["p1"] }"#,
-            r#"Operation { resource: ReviewComment, verb: Action("reply"), target: Some("r1/rc-001"), projects: ["p1"] }"#,
-            r#"Operation { resource: ReviewComment, verb: Action("resolve"), target: Some("r1/rc-001"), projects: ["p1"] }"#,
-            r#"Operation { resource: ReviewComment, verb: Action("reopen"), target: Some("r1/rc-001"), projects: ["p1"] }"#,
+            on(Verb::Create, "r1"),
+            action("reply"),
+            action("resolve"),
+            action("reopen"),
         ]
     );
 }

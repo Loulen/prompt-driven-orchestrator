@@ -21,6 +21,8 @@ export interface SettingsRailEntry {
   /** An extension page's icon; a core category's comes from its id. */
   icon?: ReactNode;
   dirty?: boolean;
+  /** An extension page's mark (contract 1.10), after its label. */
+  mark?: ReactNode;
   /** Starts the extensions' group, under a rule. */
   group?: boolean;
 }
@@ -60,6 +62,7 @@ export default function SettingsRail({
       >
         {entry.icon ?? (Icon && <Icon size={14} strokeWidth={1.5} aria-hidden />)}
         <span className="set-nav__label">{entry.label}</span>
+        {entry.mark}
         {entry.dirty && (
           <span
             role="img"

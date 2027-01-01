@@ -43,6 +43,9 @@ pub fn collect_executions(
         .and_then(|event| event.payload.as_ref());
     // CORE-383: every node of a Run sans dépôt works in its `work/`.
     let no_repo = started.is_some_and(crate::application::paths::no_repo_of_started);
+    let session_folder = started
+        .and_then(crate::domain::session_run::SessionRun::of_started)
+        .and_then(|session| session.in_place);
     let node_defs: Vec<&serde_json::Value> = started
         .and_then(|payload| payload.get("node_defs"))
         .and_then(|value| value.as_array())
@@ -151,6 +154,7 @@ pub fn collect_executions(
         let is_isolated = isolated(event);
         // An isolated execution names its node; a shared one needs none.
         let working_dir = match event.node_id.as_deref() {
+            _ if session_folder.is_some() => session_folder.clone(),
             Some(node_id) => Some(pdo_workspace::domain::worktree_layout::node_tree_in(
                 run_dir,
                 no_repo,
@@ -265,4 +269,26 @@ pub fn collect_jsonl_paths(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// The Claude transcripts of an execution that worked outside its Run's folder
+/// (a session opened in a folder of the machine): its main file and its
+/// subagents'. Empty for any other execution, whose project folder is the
+/// Run's.
+pub(super) fn transcripts_outside(execution: &Execution, run_dir: &Path) -> Vec<PathBuf> {
+    let (Some(working_dir), Some(project), Some(session_id)) = (
+        execution.working_dir.as_deref(),
+        execution.project.as_deref(),
+        execution.session_id.as_deref(),
+    ) else {
+        return Vec::new();
+    };
+    if execution.harness != pdo_harness::registry::CLAUDE || working_dir.starts_with(run_dir) {
+        return Vec::new();
+    }
+    let mut files = vec![project.join(format!("{session_id}.jsonl"))];
+    collect_jsonl_paths(&project.join(session_id).join("subagents"), &mut files);
+    files.retain(|file| file.is_file());
+    files.sort();
+    files
 }

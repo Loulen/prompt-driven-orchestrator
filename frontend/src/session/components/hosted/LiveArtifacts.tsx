@@ -9,6 +9,7 @@ import { stripFrontmatter } from "../../../run/model/frontmatter";
 import { fetchHostedLiveArtifactText, hostedLiveArtifactUrl } from "../../api/hostedSessions";
 import { isLive, livePreview, newestModification, type HostedLiveArtifact } from "../../model/hostedSession";
 import { useHostedSession } from "../../store/useHostedSession";
+import { useStandingSession } from "../../store/useStandingSession";
 import "../../../run/components/inspector.css";
 import "./hostedSession.css";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
@@ -30,7 +31,8 @@ function byNewest(live: HostedLiveArtifact[]): HostedLiveArtifact[] {
  * file shows rendered, open; an image or a text file opens on its name; each
  * downloads.
  */
-export default function LiveArtifacts({ session: id }: { session: string }) {
+export default function LiveArtifacts({ session: named }: { session: string }) {
+  const id = useStandingSession(named);
   const { live, session } = useHostedSession(id);
   const running = session ? isLive(session) : false;
   const newest = newestModification(live);

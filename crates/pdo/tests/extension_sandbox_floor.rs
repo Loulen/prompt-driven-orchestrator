@@ -6,6 +6,7 @@
 //!   the profile `full` on the embedded Runner, and stays `off` on a provided
 //!   one; an explicit `off` waits for a provided Runner, created all the same;
 //! - the three ways to create a Run (JSON, multipart, a Trigger's fire) agree;
+//! - a Run without a repository follows the same rules;
 //! - without Docker the raised Run fails, nothing runs on the host;
 //! - lifting the floor frees the Runs it made wait.
 //!
@@ -244,7 +245,10 @@ async fn the_three_ways_to_create_a_run_apply_the_floor_alike() {
     let multipart = i.create_multipart(Some("off")).await;
     let fired = i.fire(Some("off")).await;
     for run_id in [&id_of(&json), &id_of(&multipart), &fired] {
-        assert_off_waits(&run_state(i.daemon(), run_id).await);
+        let run = run_state(i.daemon(), run_id).await;
+        assert_off_waits(&run);
+        // Its page says it too, whoever created it and each time it is read.
+        assert_eq!(run["waiting"]["reason"], reason, "{run:#}");
     }
 
     // The provider is told the embedded Runner is out for these alone.
@@ -329,6 +333,43 @@ async fn a_waiting_off_leaves_for_a_provided_runner() {
         .await;
     assert_eq!(run["status"], "completed", "{run:#}");
     assert_eq!(run["runner"], RUNNER, "{run:#}");
+}
+
+#[tokio::test]
+async fn a_run_without_a_repository_is_raised_on_the_embedded_runner_and_its_off_goes_to_another() {
+    let i = instance(Answer::Embedded, true).await;
+    i.impose(true).await;
+    let project = crate::provided_runner_no_repository::project(i.daemon()).await;
+    let create = async |sandbox: Option<&str>| {
+        let mut body = i.run_body(sandbox);
+        body.as_object_mut().unwrap().remove("target_repo");
+        body["no_repo"] = json!(true);
+        body["project_id"] = json!(project);
+        let (status, created) = i.send(reqwest::Method::POST, "/runs", body).await;
+        assert_eq!(status, 201, "{created}");
+        id_of(&created)
+    };
+    let off = create(Some("off")).await;
+    assert_off_waits(&run_state(i.daemon(), &off).await);
+    let unchosen = create(None).await;
+    let run = i
+        .until(&unchosen, "the raised Run to fail", |r| {
+            r["status"] == "failed"
+        })
+        .await;
+    assert_raised_without_docker(&run);
+    assert_off_waits(&run_state(i.daemon(), &off).await);
+
+    i.f.control.runners.answer(Answer::Runner);
+    i.f.control.runners.place_freed();
+    let run = i
+        .until(&off, "the Run to complete", |r| {
+            r["status"] == "completed" || r["status"] == "failed"
+        })
+        .await;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
+    assert_eq!(run["sandbox"], "off", "{run:#}");
 }
 
 #[tokio::test]

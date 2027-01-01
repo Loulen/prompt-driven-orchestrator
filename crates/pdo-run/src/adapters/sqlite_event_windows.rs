@@ -5,11 +5,15 @@
 use std::collections::BTreeSet;
 
 use anyhow::Result;
+use pdo_session::domain::hosted_target::HostedTarget;
+use pdo_session::domain::names::session_run_session_name;
 
-use super::sqlite_event_store::SqliteEventStore;
+use super::sqlite_event_store::{sessions_sql, SqliteEventStore};
 use crate::application::ports::{
     BoxFuture, EventWindow, EventWindows, NodeStart, RunProject, RunStart,
 };
+use crate::domain::session_run::scope::Sessions;
+use crate::domain::session_run::SESSION;
 
 /// The SQL fragment that narrows a Run-keyed query to the « completed runs
 /// only » cohort (#810), or nothing at all. Written once so every read of a
@@ -58,9 +62,10 @@ async fn count_by_period(
 ) -> Result<Vec<(String, i64)>> {
     let sql = format!(
         "SELECT strftime(?, e.ts) AS bucket, COUNT(*) AS count \
-         FROM events e WHERE e.kind = ? AND e.ts >= ? AND e.ts < ?{}{} \
+         FROM events e WHERE e.kind = ? AND e.ts >= ? AND e.ts < ?{}{}{} \
          GROUP BY bucket ORDER BY bucket",
         completed_only_sql(window.completed_only, "e"),
+        sessions_sql(window.sessions, "e"),
         runs_sql(&window, "e"),
     );
     let mut query = sqlx::query_as::<_, (String, i64)>(&sql)
@@ -80,6 +85,7 @@ async fn run_starts(
     window: EventWindow<'_>,
 ) -> Result<Vec<RunStart>> {
     let completed = completed_only_sql(window.completed_only, "e");
+    let sessions = sessions_sql(window.sessions, "e");
     let runs = runs_sql(&window, "e");
     let bucket = if fmt.is_some() {
         "strftime(?, e.ts)"
@@ -88,7 +94,8 @@ async fn run_starts(
     };
     let sql = format!(
         "SELECT e.run_id, e.ts, {bucket} AS bucket, e.payload \
-         FROM events e WHERE e.kind = 'run_started' AND e.ts >= ? AND e.ts < ?{completed}{runs} \
+         FROM events e WHERE e.kind = 'run_started' AND e.ts >= ? AND e.ts < ? \
+           {completed}{sessions}{runs} \
          ORDER BY e.ts"
     );
     let mut query = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(&sql);
@@ -131,9 +138,10 @@ async fn node_starts(
                 event.node_id, event.iter, event.payload \
          FROM events cohort \
          JOIN events event ON event.run_id = cohort.run_id AND event.kind = 'node_started' \
-         WHERE cohort.kind = 'run_started' AND cohort.ts >= ? AND cohort.ts < ?{}{} \
+         WHERE cohort.kind = 'run_started' AND cohort.ts >= ? AND cohort.ts < ?{}{}{} \
          ORDER BY cohort.ts, event.id",
         completed_only_sql(window.completed_only, "cohort"),
+        sessions_sql(window.sessions, "cohort"),
         runs_sql(&window, "cohort"),
     );
     let mut query = sqlx::query_as::<_, Row>(&sql)
@@ -166,17 +174,19 @@ async fn nodes_started_under(
     pipeline: &str,
     unknown: &str,
 ) -> Result<BTreeSet<String>> {
-    let rows: Vec<(String,)> = sqlx::query_as(
+    let sql = format!(
         "SELECT DISTINCT ns.node_id FROM events ns \
          JOIN events rs ON rs.run_id = ns.run_id AND rs.kind = 'run_started' \
          WHERE ns.kind = 'node_started' AND ns.node_id IS NOT NULL \
            AND COALESCE(json_extract(rs.payload, '$.pipeline_id'), \
-                        json_extract(rs.payload, '$.pipeline_name'), ?) = ?",
-    )
-    .bind(unknown)
-    .bind(pipeline)
-    .fetch_all(db)
-    .await?;
+                        json_extract(rs.payload, '$.pipeline_name'), ?) = ?{}",
+        sessions_sql(Sessions::Hidden, "rs"),
+    );
+    let rows: Vec<(String,)> = sqlx::query_as(&sql)
+        .bind(unknown)
+        .bind(pipeline)
+        .fetch_all(db)
+        .await?;
     Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
@@ -185,32 +195,37 @@ async fn latest_run_start(
     pipeline: &str,
     unknown: &str,
 ) -> Result<Option<serde_json::Value>> {
-    let payload: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT payload FROM events WHERE kind = 'run_started' \
-           AND COALESCE(json_extract(payload, '$.pipeline_id'), \
-                        json_extract(payload, '$.pipeline_name'), ?) = ? \
-         ORDER BY ts DESC LIMIT 1",
-    )
-    .bind(unknown)
-    .bind(pipeline)
-    .fetch_optional(db)
-    .await?;
+    let sql = format!(
+        "SELECT e.payload FROM events e WHERE e.kind = 'run_started' \
+           AND COALESCE(json_extract(e.payload, '$.pipeline_id'), \
+                        json_extract(e.payload, '$.pipeline_name'), ?) = ?{} \
+         ORDER BY e.ts DESC LIMIT 1",
+        sessions_sql(Sessions::Hidden, "e"),
+    );
+    let payload: Option<(Option<String>,)> = sqlx::query_as(&sql)
+        .bind(unknown)
+        .bind(pipeline)
+        .fetch_optional(db)
+        .await?;
     Ok(payload
         .map(|(text,)| payload_of(text.as_deref()))
         .filter(|payload| !payload.is_null()))
 }
 
 async fn child_run_starts(db: &sqlx::SqlitePool) -> Result<Vec<RunStart>> {
-    let rows = sqlx::query_as::<_, (String, String, Option<String>)>(
+    let sql = format!(
         "SELECT e.run_id, e.ts, e.payload FROM events e \
          WHERE e.kind = 'run_started' \
            AND json_extract(e.payload, '$.parent_run_id') IS NOT NULL \
            AND EXISTS (SELECT 1 FROM events p WHERE p.kind = 'run_started' \
-                       AND p.run_id = json_extract(e.payload, '$.parent_run_id')) \
+                       AND p.run_id = json_extract(e.payload, '$.parent_run_id'){}){} \
          ORDER BY e.ts, e.id",
-    )
-    .fetch_all(db)
-    .await?;
+        sessions_sql(Sessions::Hidden, "p"),
+        sessions_sql(Sessions::Hidden, "e"),
+    );
+    let rows = sqlx::query_as::<_, (String, String, Option<String>)>(&sql)
+        .fetch_all(db)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(run_id, ts, payload)| RunStart {
@@ -223,17 +238,29 @@ async fn child_run_starts(db: &sqlx::SqlitePool) -> Result<Vec<RunStart>> {
 }
 
 async fn run_projects(db: &sqlx::SqlitePool) -> Result<Vec<RunProject>> {
-    let rows = sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT e.run_id, json_extract(e.payload, '$.project_id') FROM events e \
-         WHERE e.kind = 'run_started' ORDER BY e.ts, e.id",
-    )
-    .fetch_all(db)
-    .await?;
+    let sql = format!(
+        "SELECT e.run_id, json_extract(e.payload, '$.project_id'), \
+                json_extract(e.payload, '$.{SESSION}.extension'), \
+                json_extract(e.payload, '$.{SESSION}.open.key') \
+         FROM events e WHERE e.kind = 'run_started' ORDER BY e.ts, e.id"
+    );
+    let rows = sqlx::query_as::<_, (String, Option<String>, Option<String>, Option<String>)>(&sql)
+        .fetch_all(db)
+        .await?;
     Ok(rows
         .into_iter()
-        .map(|(run_id, project_id)| RunProject {
-            run_id,
-            project_id: project_id.filter(|id| !id.is_empty()),
+        .map(|(run_id, project_id, extension, key)| {
+            let project_id = project_id.filter(|id| !id.is_empty());
+            let session = extension.map(|extension| {
+                let name = session_run_session_name(&run_id);
+                let key = key.unwrap_or_default();
+                HostedTarget::new(&name, &extension, &key, project_id.as_deref())
+            });
+            RunProject {
+                run_id,
+                project_id,
+                session,
+            }
         })
         .collect())
 }
@@ -332,6 +359,7 @@ mod tests {
             to: "2026-07-17T00:00:00Z",
             completed_only,
             runs: None,
+            sessions: Sessions::Hidden,
         }
     }
 
@@ -534,11 +562,13 @@ mod tests {
             vec![
                 RunProject {
                     run_id: "r1".into(),
-                    project_id: Some("p1".into())
+                    project_id: Some("p1".into()),
+                    session: None,
                 },
                 RunProject {
                     run_id: "r2".into(),
-                    project_id: None
+                    project_id: None,
+                    session: None,
                 },
             ]
         );
@@ -613,6 +643,51 @@ mod tests {
         assert_eq!(children[1].payload["parent_run_id"], "r1");
         assert_eq!(children[1].ts, "2026-08-01T09:00:00Z");
         assert_eq!(children[1].bucket, None);
+    }
+
+    #[tokio::test]
+    async fn a_window_counts_the_sessions_only_when_asked() {
+        let store = seeded().await;
+        let at = "2026-07-16T11:00:00Z";
+        // A session that would read as the Pipeline « One », and the Run its
+        // agent launched.
+        let opened = serde_json::json!({ "pipeline_name": "p1", "session": { "extension": "x" } });
+        insert(&store, "s1", at, "run_started", None, opened).await;
+        let none = serde_json::json!({});
+        insert(&store, "s1", at, "node_started", Some("agent"), none).await;
+        let launched = serde_json::json!({ "pipeline_name": "Kid", "parent_run_id": "s1" });
+        insert(&store, "kid", at, "run_started", None, launched).await;
+
+        let started = |sessions| {
+            let store = &store;
+            async move {
+                let window = EventWindow {
+                    sessions,
+                    ..window(false)
+                };
+                let starts = store.run_starts(None, window).await.unwrap();
+                let nodes = store.node_starts("%Y", window).await.unwrap();
+                let counts = store.count_by_period("node_started", "%Y", window).await;
+                let counted = counts.unwrap().first().map_or(0, |(_, n)| *n);
+                assert_eq!(nodes.len() as i64, counted);
+                let mut ids: Vec<String> = starts.into_iter().map(|s| s.run_id).collect();
+                ids.sort();
+                (ids.join(" "), counted)
+            }
+        };
+        assert_eq!(started(Sessions::Hidden).await, ("kid r1 r2".into(), 2));
+        assert_eq!(started(Sessions::Shown).await, ("kid r1 r2 s1".into(), 3));
+        assert_eq!(started(Sessions::Only).await, ("s1".into(), 1));
+
+        let under = store.nodes_started_under("p1", "?").await.unwrap();
+        assert_eq!(under, BTreeSet::from(["a".to_string()]));
+        let latest = store.latest_run_start("p1", "?").await.unwrap();
+        assert_eq!(latest.unwrap()["pipeline_name"], "One");
+        assert!(store.child_run_starts().await.unwrap().is_empty());
+        let projects = store.run_projects().await.unwrap();
+        let sessions: Vec<_> = projects.iter().filter(|r| r.session.is_some()).collect();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].run_id, "s1");
     }
 
     #[tokio::test]

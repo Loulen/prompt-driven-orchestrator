@@ -8,8 +8,12 @@ use std::sync::Arc;
 
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::Actor;
+use pdo_run::application::ports::EventWindow;
 use pdo_run::application::ports::RunStart;
 use pdo_run::domain::prices::PriceTable;
+use pdo_run::domain::run_cost::CostContribution;
+use pdo_run::domain::session_run::opener::SessionOpener;
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_workspace::domain::project::Project;
 
 use super::absorptions::load_resolver;
@@ -22,6 +26,7 @@ use crate::domain::cost::fold::{
     fold_harness_cost, project_identity, resolved_price_rows, CostRunRow,
 };
 use crate::domain::cost::roll_up::{fold_rolled_up_cost, RollUpCohort, RolledTree};
+use crate::domain::cost::sessions::{fold_sessions_cost, SessionCostRow, StatsSessionsCost};
 use crate::domain::cost::StatsCost;
 
 pub struct ReadCost {
@@ -125,7 +130,7 @@ impl ReadCost {
             .map_err(failed)?;
         let starts = self
             .events
-            .run_starts(Some(fmt), read.window(readable.as_ref()))
+            .run_starts(Some(fmt), read.window(readable.as_ref(), Sessions::Hidden))
             .await
             .map_err(failed)?;
         // #427: the three price tiers, resolved ONCE for the whole fold — never
@@ -141,11 +146,14 @@ impl ReadCost {
         for start in &starts {
             rows.push(self.cost_row(start, &context).await?);
         }
-        let cost = fold_harness_cost(
+        let mut cost = fold_harness_cost(
             &rows,
             resolved_price_rows(&context.prices),
             &context.resolver,
         );
+        cost.sessions = self
+            .sessions_cost(read.window(readable.as_ref(), Sessions::Only), &context)
+            .await?;
         Ok(Folded {
             rows,
             cost,
@@ -166,13 +174,7 @@ impl ReadCost {
         let identity = context.resolver.run_identity(&start.payload);
         let (project_id, project_name) =
             project_identity(&start.payload, &self.repo_root, &context.projects);
-        // #408: the transcripts of a sandboxed Run are read from its staged
-        // home while it lives; #708: `pi`'s store follows the same seam.
-        let events = self.events.events(&start.run_id).await.map_err(failed)?;
-        let roots = self.files.roots(&start.run_id, &start.payload, &events);
-        let contributions =
-            self.files
-                .cost_contributions(&events, &roots, &start.run_id, &context.prices);
+        let contributions = self.contributions(start, context).await?;
         Ok(CostRunRow {
             run_id: start.run_id.clone(),
             started_at: start.ts.clone(),
@@ -182,6 +184,46 @@ impl ReadCost {
             project_name,
             contributions,
         })
+    }
+
+    /// The Runs de session of `window`, apart. « Completed runs only » does not
+    /// judge them: a session ends, it never completes.
+    async fn sessions_cost(
+        &self,
+        window: EventWindow<'_>,
+        context: &FoldContext,
+    ) -> Result<StatsSessionsCost, ReadError> {
+        let window = EventWindow {
+            completed_only: false,
+            ..window
+        };
+        let starts = self.events.run_starts(None, window).await.map_err(failed)?;
+        let mut rows = Vec::with_capacity(starts.len());
+        for start in &starts {
+            let Some(opener) = SessionOpener::of_started(&start.payload) else {
+                continue;
+            };
+            rows.push(SessionCostRow {
+                opener,
+                contributions: self.contributions(start, context).await?,
+            });
+        }
+        Ok(fold_sessions_cost(&rows))
+    }
+
+    /// What one Run cost, through the per-Run memo.
+    async fn contributions(
+        &self,
+        start: &RunStart,
+        context: &FoldContext,
+    ) -> Result<Vec<CostContribution>, ReadError> {
+        // #408: the transcripts of a sandboxed Run are read from its staged
+        // home while it lives; #708: `pi`'s store follows the same seam.
+        let events = self.events.events(&start.run_id).await.map_err(failed)?;
+        let roots = self.files.roots(&start.run_id, &start.payload, &events);
+        Ok(self
+            .files
+            .cost_contributions(&events, &roots, &start.run_id, &context.prices))
     }
 }
 

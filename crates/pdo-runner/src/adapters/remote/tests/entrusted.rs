@@ -1,7 +1,7 @@
 //! The Runs a provided Runner is told it is entrusted (ADR-0136): its
-//! Affectations, each live or ended, when its link opens and whenever one of
-//! them ends or is archived; never before the Affectations are loaded, nor
-//! to a Runner below revision 6.
+//! Affectations, each live or ended, when its link opens, whenever one of them
+//! ends or is archived, and once a Run set aside from it runs again elsewhere;
+//! never before the Affectations are loaded, nor to a Runner below revision 6.
 
 use std::path::Path;
 
@@ -179,27 +179,60 @@ async fn a_run_set_aside_stays_live_on_the_runner_it_left_until_it_is_gone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_runner_a_run_left_is_told_when_it_ends_or_is_set_aside_elsewhere() {
+async fn the_runner_a_run_left_is_told_when_it_runs_ends_is_archived_or_is_set_aside_elsewhere() {
     let r2 = RunnerId::new("r2");
-    for ended in [true, false] {
+    for then in ["runs", "ends", "archived", "set aside"] {
         let w = world();
         *w.end.revision.lock().unwrap() = ENTRUSTED_RUNS_REVISION;
         assigned(&w, A);
+        // Stays on `r1`: tells its lists from those of `r2`, which the same
+        // fake end records.
+        assigned(&w, B);
         open_link(&w).await;
         w.registry.assignments_loaded();
         w.registry.set_aside_from(A, &RunnerId::new("r1"));
         // Resumed on another one: `r1` still holds its workspace.
         w.registry.record(A, Some(r2.clone()));
         let (registry, elsewhere) = (w.registry.clone(), r2.clone());
-        tokio::task::spawn_blocking(move || match ended {
-            true => ends(&registry, A),
-            false => registry.set_aside_from(A, &elsewhere),
+        tokio::task::spawn_blocking(move || match then {
+            "runs" => registry.runs_again(A),
+            "ends" => ends(&registry, A),
+            // Archived while it lives, without an end before.
+            "archived" => registry.forget_run(A),
+            _ => registry.set_aside_from(A, &elsewhere),
         })
         .await
         .unwrap();
-        assert_eq!(lists(&w).last(), Some(&vec![]), "ended: {ended}");
-        assert_eq!(lists(&w).len(), 2, "told once more");
+        let without_it = vec![EntrustedRun::live(B)];
+        let told = lists(&w);
+        assert_eq!(
+            told.iter().filter(|runs| **runs == without_it).count(),
+            1,
+            "{then}: `r1` told once that it holds it no more: {told:?}"
+        );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_runs_again_is_only_entrusted_to_the_runner_it_is_on() {
+    let r1 = RunnerId::new("r1");
+    // Back on the Runner it left: that one keeps it, and is told nothing.
+    let w = world();
+    *w.end.revision.lock().unwrap() = ENTRUSTED_RUNS_REVISION;
+    assigned(&w, A);
+    open_link(&w).await;
+    w.registry.assignments_loaded();
+    let before = lists(&w).len();
+    w.registry.set_aside_from(A, &r1);
+    w.registry.runs_again(A);
+    assert_eq!(lists(&w).len(), before, "{:?}", lists(&w));
+    assert_eq!(w.registry.entrusted_to(&r1), vec![EntrustedRun::live(A)]);
+
+    // On the embedded Runner: the one it left lets it go.
+    w.registry.set_aside_from(A, &r1);
+    w.registry.record(A, None);
+    w.registry.runs_again(A);
+    assert_eq!(lists(&w).last().unwrap(), &vec![]);
 }
 
 /// A node launched after the end of its Run was read: that end stops nothing.

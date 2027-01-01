@@ -15,7 +15,8 @@ mod git;
 use content::content;
 pub(crate) use content::goes_on_from;
 pub use git::{
-    delete_remote_branch, fetch_branch, follow_branch, git, push_branch, push_url, secondary_url,
+    delete_remote_branch, fetch_branch, follow_branch, git, push_address, push_branch,
+    secondary_address, BranchAddress,
 };
 
 use crate::domain::contract::FileBlob;

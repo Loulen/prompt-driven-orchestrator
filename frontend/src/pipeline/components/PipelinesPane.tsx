@@ -235,7 +235,7 @@ export default function PipelinesPane({
           <div className="lp-rows">
           {pipelines.map((p) => (
             <LibraryRow
-              key={p.id}
+              key={rename.keyOf(p.id)}
               // #823: the tour's last step points at the row of the pipeline the
               // user just built — keep it or delete it, both from here.
               testId={`library-row-${p.id}`}
@@ -272,7 +272,7 @@ export default function PipelinesPane({
               onOpen={() => openPipeline(p.id, p.scope)}
               onDuplicate={() => handleDuplicate(p.id)}
               onRenameStart={() => rename.start(p)}
-              renaming={rename.renamingId === p.id}
+              renaming={rename.renamingKey === rename.keyOf(p.id)}
               renameValue={rename.value}
               onRenameValueChange={rename.setValue}
               onRenameCommit={rename.commit}

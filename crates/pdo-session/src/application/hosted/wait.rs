@@ -4,19 +4,17 @@
 
 use pdo_extension_api::HostedState;
 use pdo_kernel::authorization::{authorize, Denied};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 use tracing::info;
 
 use super::Hosted;
-use crate::domain::declared_wait::{truncate_message, DeclareOutcome};
-use crate::domain::hosted::WaitDeclared;
+use crate::application::declared_wait::DeclareWaitError;
+use crate::domain::declared_wait::DeclareOutcome;
+use crate::domain::names::HOSTED_NODE;
+use crate::domain::set_aside::RESUME;
 
 /// The action of the `session` Operation that declares a wait.
 pub const WAIT_USER: &str = "wait_user";
-
-/// The action of the `session` Operation that lifts a wait (the Enter of a
-/// person on its terminal).
-const RESUME: &str = "resume";
 
 /// Why a wait was not declared on a Session hébergée.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +52,7 @@ impl Hosted {
     /// then `awaiting_user`, published. A repeat with the same message is a
     /// no-op; a new message refreshes the wait. The Enter rule counts from
     /// here.
-    pub fn declare_wait(
+    pub async fn declare_wait(
         &self,
         actor: &Actor,
         id: &str,
@@ -62,65 +60,88 @@ impl Hosted {
     ) -> Result<DeclareOutcome, HostedWaitError> {
         // Asked before the session is looked up: a refused caller learns
         // nothing of it.
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(WAIT_USER.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self
+            .registry
+            .operation_on(id, Verb::Action(WAIT_USER.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
         let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
         let holds_agent = matches!(
             record.session.state,
             HostedState::Running | HostedState::AwaitingUser
         );
-        if !holds_agent || !self.tmux.session_exists(id) {
+        let run = record.run.filter(|_| holds_agent);
+        let Some(run) = run.filter(|_| self.tmux.session_exists(id)) else {
             return Err(HostedWaitError::NotRunning);
-        }
-        let message = message.map(truncate_message).filter(|m| !m.is_empty());
-        let now = pdo_kernel::clock::now_iso();
-        let mut declared = None;
-        let updated = self.registry.update(id, |r| {
-            declared = r.await_user(message.clone(), &now);
-            declared.is_some()
-        });
-        match (updated, declared) {
-            (None, _) => Err(HostedWaitError::NotFound),
-            (Some((record, _)), None) if record.session.state == HostedState::AwaitingUser => {
-                Ok(DeclareOutcome::Noop)
-            }
-            (Some(_), None) => Err(HostedWaitError::NotRunning),
-            (Some(_), Some(declared)) => {
-                self.typed.forget(id);
-                info!(
-                    "Hosted session {id} declared a wait{}",
-                    message.map(|m| format!(": {m}")).unwrap_or_default()
-                );
-                Ok(match declared {
-                    WaitDeclared::Declared => DeclareOutcome::Declared,
-                    WaitDeclared::Refreshed => DeclareOutcome::Refreshed,
-                })
-            }
-        }
+        };
+        self.declare
+            .on_session_run(&run.run_id, message)
+            .await
+            .map_err(|_| HostedWaitError::NotRunning)
+    }
+
+    /// The turn of the agent of the session `id` ended, as its harness tells:
+    /// the Operation `session` × `wait_user` on it, in its Projet, then it
+    /// waits for a person, whatever its agent said of it. `Noop` for a session
+    /// that already waits, or whose agent has background work open.
+    pub async fn turn_ended(
+        &self,
+        actor: &Actor,
+        id: &str,
+    ) -> Result<DeclareOutcome, HostedWaitError> {
+        let operation = self
+            .registry
+            .operation_on(id, Verb::Action(WAIT_USER.into()));
+        authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
+        let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
+        let Some(run) = &record.run else {
+            return Ok(DeclareOutcome::Noop);
+        };
+        self.declare
+            .on_session_turn_end(&run.run_id)
+            .await
+            .map_err(|_| HostedWaitError::NotRunning)
     }
 
     /// A person's Enter reached the session `id`: if it waits, the Operation
     /// `session` × `resume` on it is asked for `actor`, and it runs again,
     /// published. Whether the wait was lifted.
-    pub fn lift_wait(&self, actor: &Actor, id: &str) -> Result<bool, String> {
+    pub async fn lift_wait(&self, actor: &Actor, id: &str) -> Result<bool, String> {
         let Some(record) = self.registry.by_id(id) else {
             return Ok(false);
         };
-        if record.session.state != HostedState::AwaitingUser {
+        let waits = record.session.state == HostedState::AwaitingUser;
+        let Some(run) = record.run.as_ref().filter(|_| waits) else {
             return Ok(false);
-        }
+        };
         self.authorize(actor, RESUME, &record)
             .map_err(|refusal| refusal.message)?;
-        let now = pdo_kernel::clock::now_iso();
-        let lifted = matches!(
-            self.registry.update(id, |r| r.resume(&now)),
-            Some((_, true))
-        );
-        if lifted {
-            info!("Hosted session {id} resumed on the user's Enter");
-        }
-        Ok(lifted)
+        let payload = serde_json::json!({ "source": "pty_enter", "actor": actor });
+        self.waits
+            .record_resumed(&run.run_id, HOSTED_NODE, 1, payload)
+            .await?;
+        info!("Hosted session {id} resumed on the user's Enter");
+        Ok(true)
+    }
+
+    /// The user answered in the dialog of the harness of the session `id`: the
+    /// Operation `session` × `wait_user` on it, in its Projet, then the wait
+    /// that dialog declared is lifted, published. Whether it was: a session
+    /// that does not wait, or on something else, is left alone.
+    pub async fn lift_on_answer(&self, actor: &Actor, id: &str) -> Result<bool, HostedWaitError> {
+        let operation = self
+            .registry
+            .operation_on(id, Verb::Action(WAIT_USER.into()));
+        authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
+        let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
+        let Some(run) = &record.run else {
+            return Ok(false);
+        };
+        self.answer
+            .on_node(actor, &run.run_id, HOSTED_NODE, 1)
+            .await
+            .map_err(|e| match e {
+                DeclareWaitError::Refused(denied) => HostedWaitError::Refused(denied),
+                DeclareWaitError::Wait(_) => HostedWaitError::NotRunning,
+            })
     }
 }

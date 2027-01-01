@@ -36,6 +36,32 @@ pub fn is_ref_of_run(run_id: &str, git_ref: &str) -> bool {
         .is_some_and(|(node, place)| !node.is_empty() && !place.is_empty() && !place.contains('/'))
 }
 
+/// Where the node of a hidden ref of Run `run_id` works, from the run dir:
+/// `worktree/`, or its sub-worktree (`nodes/<node>/iter-<n>/`).
+pub fn folder_of_ref(run_id: &str, git_ref: &str) -> Option<String> {
+    let rest = git_ref.strip_prefix(&format!("{NAMESPACE}/{run_id}/"))?;
+    let (node, place) = rest.split_once('/')?;
+    Some(match place {
+        SHARED => "worktree/".to_string(),
+        iter => format!("nodes/{node}/iter-{iter}/"),
+    })
+}
+
+/// Which work of a Run set aside its archive would lose with its Points de
+/// reprise.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AsideQuery {
+    /// The hidden refs whose work counts, whatever its branch became.
+    pub held: Vec<String>,
+    /// Hidden refs of the Run's worktree, older ones maybe: of these, only the
+    /// one a relaunch would restore counts, the newest that carries `head`.
+    pub worktree: Vec<String>,
+    /// The last commit of the Run's branch the daemon knows.
+    pub head: Option<String>,
+    /// The commits the daemon knows were pushed.
+    pub pushed: Vec<String>,
+}
+
 /// The message of a resume point commit: never on a branch, read only by
 /// whoever lists the hidden ref.
 pub fn commit_message(run_id: &str, node_id: &str, iter: i64) -> String {
@@ -56,6 +82,14 @@ mod tests {
         assert!(is_ref_of_run("20261208-1", &isolated));
         assert!(is_ref_of_run("20261208-1", &shared));
         assert_eq!(refs_of_run("20261208-1"), "refs/pdo/runs/20261208-1/*");
+    }
+
+    #[test]
+    fn a_hidden_ref_says_where_its_node_works() {
+        let folder = |iter| folder_of_ref("r", &resume_point_ref("r", "w", iter));
+        assert_eq!(folder(None).as_deref(), Some("worktree/"));
+        assert_eq!(folder(Some(2)).as_deref(), Some("nodes/w/iter-2/"));
+        assert_eq!(folder_of_ref("r2", "refs/pdo/runs/r/w/shared"), None);
     }
 
     #[test]

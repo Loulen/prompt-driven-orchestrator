@@ -15,8 +15,11 @@ use super::AttemptKey;
 pub struct PrepareRun {
     pub run_id: String,
     /// Where the Run's branch was pushed, and where it is pushed again after
-    /// each node.
-    pub clone_url: String,
+    /// each node, as its repository writes it: no git setting of the daemon's
+    /// machine is applied, the Runner's own are. `None` for a Run without a repository (revision 12): the
+    /// Runner clones nothing and makes its folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone_url: Option<String>,
     /// The Run's branch (`pdo/run-<id>`).
     pub branch: String,
     /// The commit the Run forked from.
@@ -34,11 +37,16 @@ pub struct PrepareRun {
     /// fresh clone is already there. `None` at the Run's creation.
     #[serde(default)]
     pub reset_to: Option<String>,
+    /// For a Run without a repository that never left this Runner: the
+    /// folder it has there keeps its files. Otherwise its folder is made
+    /// empty, whatever an earlier stay left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_folder: bool,
 }
 
 /// The Runner's answer to [`PrepareRun`]: where it put the Run. Every path
 /// of the Run on the Runner is this root joined with the path relative to
-/// the daemon's repository.
+/// the daemon's repository, or, for a Run without one, to its run dir.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunPrepared {
     pub workspace_root: PathBuf,
@@ -51,6 +59,10 @@ pub struct RunPrepared {
     /// none, or cloned nothing (a clone it already held).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// A Run without a repository found its folder there with its files
+    /// ([`PrepareRun::keep_folder`]); `false`: it starts empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept_folder: bool,
 }
 
 impl RunPrepared {

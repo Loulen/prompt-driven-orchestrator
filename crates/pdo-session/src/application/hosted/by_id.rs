@@ -4,12 +4,11 @@
 //! `session`, in its Projet, asked once. A refused caller learns nothing of
 //! the session; a concealed refusal answers as for a name no session has.
 
-use std::sync::Arc;
-
 use pdo_extension_api::{HostedConfig, HostedRefusal, HostedSession, LiveArtifact};
 use pdo_kernel::authorization::{authorize_entity_read, Denied, EntityRead};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 
+use super::relaunch::no_key;
 use super::{Hosted, CONFIGURE, RELAUNCH, TERMINATE};
 use crate::domain::hosted::{HostedRecord, HostedSessionEvent};
 
@@ -43,15 +42,27 @@ impl Hosted {
     /// on it, in its Projet, first; then `404` for a name no Session
     /// hébergée has, or that a concealed refusal hides.
     pub fn read_by_id(&self, actor: &Actor, id: &str) -> Result<HostedRecord, HostedByIdError> {
-        let read = Operation::new(ResourceKind::Session, Verb::Read)
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let read = self.registry.operation_on(id, Verb::Read);
         let seen = authorize_entity_read(self.host.as_ref(), actor, &read)
             .map_err(HostedByIdError::Refused)?;
         match seen {
             EntityRead::Shown => self.registry.by_id(id).ok_or_else(|| not_found(id).into()),
             EntityRead::AsUnknown => Err(not_found(id).into()),
         }
+    }
+
+    /// The session `key` of `extension` as it stands now, for `actor`, read as
+    /// [`Self::read_by_id`]. A page that kept the id of a session an earlier
+    /// version opened finds the Run that took it over. A key is easy to guess:
+    /// any refusal answers `404`, as for a key no session has.
+    pub fn read_by_key(
+        &self,
+        actor: &Actor,
+        extension: &str,
+        key: &str,
+    ) -> Result<HostedRecord, HostedRefusal> {
+        let record = self.recorded(extension, key)?;
+        self.read_by_id(actor, record.id()).map_err(|_| no_key(key))
     }
 
     /// The journal of the session named `id`, oldest first, read as
@@ -89,19 +100,19 @@ impl Hosted {
 
     /// Terminate the session named `id` on behalf of `actor`: see
     /// [`Self::terminate`].
-    pub fn terminate_by_id(
+    pub async fn terminate_by_id(
         &self,
         actor: &Actor,
         id: &str,
     ) -> Result<HostedSession, HostedByIdError> {
         let record = self.allowed_on(actor, TERMINATE, id)?;
-        Ok(self.terminate_record(actor, record))
+        Ok(self.terminate_record(actor, record).await?)
     }
 
     /// Relaunch the ended session named `id` on behalf of `actor`: see
     /// [`Self::relaunch`].
     pub async fn relaunch_by_id(
-        self: &Arc<Self>,
+        &self,
         actor: &Actor,
         id: &str,
     ) -> Result<HostedSession, HostedByIdError> {

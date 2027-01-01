@@ -13,12 +13,15 @@ import type { Project } from "../workspace/model/project";
 import type { useRunNavigation } from "./useRunNavigation";
 import ChildRunBar from "./ChildRunBar";
 import { lazyView } from "../shared/lib/lazyView";
+import { isSessionPipeline } from "../session/model/sessionRun";
 
+const SessionRunCenter = lazyView(() => import("../session/components/run/SessionRunCenter"));
 const EditCanvas = lazyView(() => import("../pipeline/components/EditCanvas"));
 
 /**
  * The center of the shell: the tab bar, the way back to a parent node
- * (#723) and the canvas of the active tab — or, with no document open, an
+ * (#723) and the canvas of the active tab (the terminal of a Run de session,
+ * which has no Pipeline to draw) — or, with no document open, an
  * icon, three words and New run. A
  * mounted page's tab, when shown, covers the canvas, which stays mounted
  * underneath so its viewport and sessions survive the switch; the other page
@@ -67,6 +70,10 @@ export default function CenterPane({
   // The home keeps the tabs open, none active: their strip stays.
   const docTabCount = useEditStore((s) => s.openTabs.length);
   const activePage = useActivePage();
+  const sessionRunId = useEditStore((s) => {
+    const tab = s.openTabs.find((t) => t.id === s.activeTabId);
+    return tab?.runId != null && isSessionPipeline(tab.pipeline) ? tab.runId : null;
+  });
   // CORE-5, CORE-205: New run greyed, with why, where no Projet allows creating a Run.
   const noRunReason = useRunCreationRightsStore((s) => whyNoRunAnywhere(s.rights));
   const placeholder = (
@@ -107,21 +114,29 @@ export default function CenterPane({
               onBack={handleBackToOrchestrator}
             />
           )}
-          <EditCanvas
-            libraryEntries={libraryEntries}
-            libraryRefused={libraryRefused}
-            onLibraryDelete={async (name) => {
-              const { deleteFromLibrary: delLib } = await import("../pipeline/api/library");
-              await delLib(name);
-              refreshLibrary();
-            }}
-            infoOpen={infoPanelOpen}
-            onToggleInfo={handleToggleInfo}
-            onCloseInfo={handleCloseInfo}
-            runState={selectedRun}
-            onSelectRun={handleSelectRun}
-            rightPaneCollapsed={rightPaneCollapsed}
-          />
+          {sessionRunId !== null ? (
+            <SessionRunCenter
+              key={sessionRunId}
+              runId={sessionRunId}
+              run={selectedRun?.run_id === sessionRunId ? selectedRun : null}
+            />
+          ) : (
+            <EditCanvas
+              libraryEntries={libraryEntries}
+              libraryRefused={libraryRefused}
+              onLibraryDelete={async (name) => {
+                const { deleteFromLibrary: delLib } = await import("../pipeline/api/library");
+                await delLib(name);
+                refreshLibrary();
+              }}
+              infoOpen={infoPanelOpen}
+              onToggleInfo={handleToggleInfo}
+              onCloseInfo={handleCloseInfo}
+              runState={selectedRun}
+              onSelectRun={handleSelectRun}
+              rightPaneCollapsed={rightPaneCollapsed}
+            />
+          )}
         </div>
       )}
     </div>

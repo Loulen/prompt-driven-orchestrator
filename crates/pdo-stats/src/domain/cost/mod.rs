@@ -9,6 +9,7 @@ pub mod fold;
 pub mod metric;
 pub mod pairs;
 pub mod roll_up;
+pub mod sessions;
 pub mod wire;
 
 use serde::Serialize;
@@ -67,7 +68,7 @@ pub struct StatsHarnessCost {
     pub provider: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct StatsCostAggregate {
     pub usd: Option<f64>,
@@ -231,4 +232,6 @@ pub struct StatsCost {
     pub by_project: Vec<StatsProjectCostEntity>,
     pub by_model: Vec<StatsModelCostEntity>,
     pub resolved: Vec<ResolvedPriceRow>,
+    /// The sessions outside pipelines: apart, in no figure above.
+    pub sessions: sessions::StatsSessionsCost,
 }

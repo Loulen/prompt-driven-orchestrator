@@ -14,9 +14,12 @@ pub fn is_cut(events: &[Event], run: &RunState) -> bool {
     run.status == RunStatus::Running && is_unfinished(events, run)
 }
 
-/// [`is_cut`], or it would be once the Run is resumed from its pause.
+/// [`is_cut`], or it would be once the Run is resumed from its pause. Never a
+/// Run de session: one that did not start is over, and who opened it opens it
+/// again.
 pub fn is_unfinished(events: &[Event], run: &RunState) -> bool {
-    matches!(run.status, RunStatus::Running | RunStatus::Paused)
+    run.session.is_none()
+        && matches!(run.status, RunStatus::Running | RunStatus::Paused)
         && never_started(events, run)
         && run.nodes.values().all(|n| n.status == NodeStatus::Skipped)
 }

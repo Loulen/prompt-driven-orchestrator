@@ -26,6 +26,9 @@ pub enum LossReason {
     /// Its provided Runner could not tell the state of its clone
     /// (unreachable, silent, a peer below the revision that tells it).
     RunnerUnreachable,
+    /// The Run is set aside: only its Point de reprise, which its archive
+    /// deletes, holds that work.
+    SetAside,
 }
 
 /// A commit only the Run holds.
@@ -136,29 +139,49 @@ pub fn clone_loss(
     runner: &str,
     answer: Result<CloneFacts, String>,
 ) -> Option<RepoLoss> {
-    let (reason, facts, detail) = match answer {
-        Err(why) => (
-            LossReason::RunnerUnreachable,
-            CloneFacts::default(),
-            Some(why),
-        ),
-        Ok(facts)
-            if facts.files.is_empty()
-                && facts.more_files == 0
-                && facts.commits.is_empty()
-                && facts.unreadable.is_none() =>
-        {
-            return None
+    let loss = match answer {
+        Err(why) => cannot_tell(repo, LossReason::RunnerUnreachable, why),
+        Ok(facts) => facts_loss(repo, LossReason::RunnerClone, facts)?,
+    };
+    Some(RepoLoss {
+        runner: Some(runner.to_string()),
+        ..loss
+    })
+}
+
+/// What archiving a Run of `repo` set aside loses with its Point de reprise,
+/// `None` when that holds nothing its remote's branches do not. `Err`: why it
+/// could not be read, never read as clean.
+pub fn aside_loss(repo: &str, answer: Result<CloneFacts, String>) -> Option<RepoLoss> {
+    match answer {
+        Err(why) => {
+            let why = format!("its resume point could not be read: {why}");
+            Some(cannot_tell(repo, LossReason::Unreadable, why))
         }
-        Ok(facts) => {
-            let more = (facts.more_files > 0)
-                .then(|| format!("{} more uncommitted file(s) not listed", facts.more_files));
-            let detail = match (facts.unreadable.clone(), more) {
-                (Some(why), Some(more)) => Some(format!("{why}; {more}")),
-                (why, more) => why.or(more),
-            };
-            (LossReason::RunnerClone, facts, detail)
-        }
+        Ok(facts) => facts_loss(repo, LossReason::SetAside, facts),
+    }
+}
+
+fn cannot_tell(repo: &str, reason: LossReason, why: String) -> RepoLoss {
+    RepoLoss {
+        repo: repo.to_string(),
+        reason,
+        commits: Vec::new(),
+        files: Vec::new(),
+        detail: Some(why),
+        runner: None,
+    }
+}
+
+fn facts_loss(repo: &str, reason: LossReason, facts: CloneFacts) -> Option<RepoLoss> {
+    if facts == CloneFacts::default() {
+        return None;
+    }
+    let more = (facts.more_files > 0)
+        .then(|| format!("{} more uncommitted file(s) not listed", facts.more_files));
+    let detail = match (facts.unreadable, more) {
+        (Some(why), Some(more)) => Some(format!("{why}; {more}")),
+        (why, more) => why.or(more),
     };
     Some(RepoLoss {
         repo: repo.to_string(),
@@ -166,7 +189,7 @@ pub fn clone_loss(
         commits: facts.commits,
         files: facts.files,
         detail,
-        runner: Some(runner.to_string()),
+        runner: None,
     })
 }
 
@@ -326,6 +349,31 @@ mod tests {
                 "files": ["worktree/notes.txt"],
                 "runner": "r1",
             })
+        );
+    }
+
+    #[test]
+    fn a_resume_point_loses_what_it_holds_and_one_nobody_can_read_is_never_clean() {
+        assert_eq!(aside_loss("/repo", Ok(CloneFacts::default())), None);
+        let held = CloneFacts {
+            files: vec!["worktree/notes.txt".into()],
+            commits: vec![commit()],
+            ..CloneFacts::default()
+        };
+        assert_eq!(
+            serde_json::to_value(aside_loss("/repo", Ok(held))).unwrap(),
+            json!({
+                "repo": "/repo",
+                "reason": "set_aside",
+                "commits": [{ "sha": "abc", "subject": "work" }],
+                "files": ["worktree/notes.txt"],
+            })
+        );
+        let unread = aside_loss("/repo", Err("no route".into())).unwrap();
+        assert_eq!(unread.reason, LossReason::Unreadable);
+        assert_eq!(
+            unread.detail.as_deref(),
+            Some("its resume point could not be read: no route")
         );
     }
 

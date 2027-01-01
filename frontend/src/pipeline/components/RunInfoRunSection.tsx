@@ -9,7 +9,7 @@ import type { SourceDrift } from "../../shared/generated/SourceDrift";
 import { KeyValue, Section, StatusIcon, type KeyValueRow } from "../../shared/ui/kit";
 import { useAppearancePreview, type ElementMarks } from "../../hooks/useElementMarks";
 import { useSourceDrift } from "../../run/store/useSourceDrift";
-import { followDeepLink, isDeepLink, isPipelineLink, isRunLink } from "../../shared/extensions/deepLink";
+import { followDeepLink, isFollowable } from "../../shared/extensions/deepLink";
 import { useTriggerName } from "../../trigger/store/useTriggerName";
 import { RUN_INFO } from "../model/runInfoElements";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
@@ -19,9 +19,6 @@ import { SourceBlock } from "./SourceBlock";
 
 /** How an element renders: its marks, `null` when the Apparence hides it. */
 export type Marks = (id: string) => ElementMarks | null;
-
-/** Whether the interface follows `link` (`#/ext/…`, `#/runs/…`): only then is it a link. */
-const followable = (link: string) => isDeepLink(link) || isRunLink(link) || isPipelineLink(link);
 
 /** The drift a sample preview shows: no Run to read it from. */
 const SAMPLE_DRIFT: SourceDrift = { state: "available", source_branch: "main", fork: "c2f81a0", ahead: 3, behind: 0 };
@@ -62,7 +59,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       k: "External source",
       v: (
         <span className="ei-line" data-testid="run-external-source-info">
-          {followable(run.provenance!.link) ? (
+          {isFollowable(run.provenance!.link) ? (
             <a
               className="ei-src"
               href={run.provenance!.link}
@@ -104,7 +101,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
     // The Affectation (CORE-388): the Runner an extension provides the Run
     // runs on; a Run on the embedded Runner has no row. Its provider's name for
     // people (CORE-405), its id in the tip; a journal without a name shows the id.
-    // How long its clone took beside, and what it did with the Dépôt de
+    // How long its clone took beside (its folder, without a repository), and what it did with the Dépôt de
     // référence in the tip, when the Runner said.
     ...row(RUN_INFO.runner, run.runner, () => ({
       k: "Runner",
@@ -113,7 +110,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
           <span data-testid="run-runner">{run.runner_name ?? run.runner}</span>
           {cloned && (
             <span className="d-meta" data-testid="run-cloned">
-              cloned in {cloned}
+              {run.no_repo ? "ready" : "cloned"} in {cloned}
             </span>
           )}
         </span>

@@ -244,6 +244,59 @@ describe("a port fetch and the browsers block", () => {
   });
 });
 
+// A build lasts minutes on a cold target: another demo may start on the port
+// meanwhile, and its folder holds its event log.
+describe("a port taken while the start builds", () => {
+  /** Start on `port` with a `cargo` whose build is the script `build` (node, `port` and `paths` defined). */
+  function startWhile(port, build) {
+    const bin = fs.mkdtempSync(path.join(tmpRoot, "cargo-"));
+    const prelude = `const fs = require("node:fs"), { spawn } = require("node:child_process"); const port = ${port}, paths = ${JSON.stringify(demoPaths(port, tmpRoot))};`;
+    fs.writeFileSync(path.join(bin, "cargo"), `#!${process.execPath}\n${prelude}\n${build}\n`, { mode: 0o755 });
+    // Its own repoRoot: no binary there, whatever the test's build left.
+    const env = { HOME: fakeHostHome(), PATH: `${bin}:${process.env.PATH}` };
+    return startDemo({ port, repoRoot: bin, tmpRoot, env, log: quiet });
+  }
+
+  /** The folder of another demo on `port`, its event log inside. */
+  const OTHER_DEMO = `fs.mkdirSync(paths.cwd, { recursive: true }); fs.writeFileSync(paths.cwd + "/pdo.db", "events");`;
+  const otherDemoKept = (port) => fs.readFileSync(path.join(demoPaths(port, tmpRoot).cwd, "pdo.db"), "utf8") === "events";
+
+  test("by another demo, not listening yet: refused, its folder kept", async () => {
+    const port = await freePort();
+    const other = sleeper();
+    try {
+      await assert.rejects(startWhile(port, `${OTHER_DEMO} fs.writeFileSync(paths.pidfile, "${other}\\n");`), /already running on port/);
+      assert.ok(otherDemoKept(port));
+      assert.ok(!fs.existsSync(demoPaths(port, tmpRoot).lock), "the lock is released");
+    } finally {
+      kill(other);
+    }
+  });
+
+  test("by a process that names no pid: refused, the folder kept", async () => {
+    const port = await freePort();
+    const ready = path.join(tmpRoot, `listening-${port}`);
+    const listen = `require("node:net").createServer().listen(${port}, "127.0.0.1", () => require("node:fs").writeFileSync(${JSON.stringify(ready)}, String(process.pid)))`;
+    const build = `${OTHER_DEMO}
+      spawn(process.execPath, ["-e", ${JSON.stringify(listen)}], { detached: true, stdio: "ignore" }).unref();
+      const wait = setInterval(() => { if (fs.existsSync(${JSON.stringify(ready)})) clearInterval(wait); }, 20);`;
+    try {
+      await assert.rejects(startWhile(port, build), /is taken: pick another/);
+      assert.ok(otherDemoKept(port));
+    } finally {
+      kill(Number(fs.readFileSync(ready, "utf8")));
+    }
+  });
+
+  test("by a start at the same step: refused, its folder and its lock kept", async () => {
+    const port = await freePort();
+    const { lock } = demoPaths(port, tmpRoot);
+    await assert.rejects(startWhile(port, `${OTHER_DEMO} fs.writeFileSync(paths.lock, "4242\\n");`), /another demo daemon is starting on port .*pid 4242/);
+    assert.ok(otherDemoKept(port));
+    assert.equal(fs.readFileSync(lock, "utf8"), "4242\n", "the lock of the other start is its own to release");
+  });
+});
+
 describe("stop", () => {
   test("refuses a port without a pidfile, and stops nothing", async () => {
     const port = await freePort();

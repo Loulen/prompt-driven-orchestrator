@@ -146,6 +146,9 @@ pub enum RestoredFrom<'a> {
     /// Whatever an earlier relaunch of the Run restored, for another node:
     /// the newest Point de reprise of its worktree, or its last push.
     EarlierRelaunch,
+    /// Nothing, for a Run sans dépôt: its folder, `kept` when its Runner came
+    /// back with it, empty anywhere else.
+    Folder { kept: bool },
 }
 
 /// What a node was doing when its session died: what it does once resumed.
@@ -230,27 +233,36 @@ pub fn resumed_after_lost_runner(
     };
     let why = format!(
         "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
-         on {resumes_on}, in a new clone of the Run."
+         on {resumes_on}, {}.",
+        place(restored)
     );
     carries_on(&why, restored, OUTPUTS_AS_LAST_RELAYED, standing)
 }
 
-/// What a node interrupted on the Runner `runner` reads first when its Run
-/// was set aside since and resumed on another one, `now_on` (CORE-737): its
-/// machine was not lost, the Run left it.
+/// What a node that ended on the Runner `runner` reads first when its Run was
+/// set aside since and runs again on `now_on`: another one (CORE-737), or the
+/// same when the Run ended set aside. The Run left its machine, never lost.
 pub fn resumed_after_set_aside(
     runner: &str,
     now_on: Option<&str>,
     restored: RestoredFrom,
     standing: &Standing,
 ) -> String {
+    if now_on == Some(runner) {
+        let why = format!(
+            "This session ended on Runner `{runner}` while its Run was set aside. The session \
+             resumes on that Runner again."
+        );
+        return carries_on(&why, restored, OUTPUTS_RESTORED, standing);
+    }
     let resumes_on = match now_on {
         Some(name) => format!("Runner `{name}`"),
         None => "another Runner".to_string(),
     };
     let why = format!(
         "This session ended on Runner `{runner}`, then its Run was set aside and left that \
-         Runner. The session resumes on {resumes_on}, in a new clone of the Run."
+         Runner. The session resumes on {resumes_on}, {}.",
+        place(restored)
     );
     carries_on(&why, restored, OUTPUTS_RESTORED, standing)
 }
@@ -267,6 +279,15 @@ pub fn resumed_in_a_new_sub_worktree(
          session resumes there, in a new one."
     );
     carries_on(&why, restored, OUTPUTS_RESTORED, standing)
+}
+
+/// Where a session resumed on the Runner its Run moved to works: a Run sans
+/// dépôt has no clone.
+fn place(restored: RestoredFrom) -> &'static str {
+    match restored {
+        RestoredFrom::Folder { .. } => "in the Run's folder there",
+        _ => "in a new clone of the Run",
+    }
 }
 
 /// `why` the session resumes, then what it finds: its conversation, its files
@@ -287,6 +308,10 @@ fn carries_on(why: &str, restored: RestoredFrom, outputs: &str, standing: &Stand
                                           whatever you did after your last turn end may no \
                                           longer exist."
             .to_string(),
+        RestoredFrom::Folder { kept: true } => {
+            "Your working folder is as your session left it.".to_string()
+        }
+        RestoredFrom::Folder { kept: false } => super::set_aside::FOLDER_EMPTY.to_string(),
     };
     format!(
         "{why} Your conversation is intact. {restored} {outputs} Your last command may have been \
@@ -587,6 +612,33 @@ mod tests {
     }
 
     #[test]
+    fn a_node_without_repository_is_told_what_became_of_its_folder() {
+        let empty = resumed_after_lost_runner(
+            "A",
+            Some("B"),
+            RestoredFrom::Folder { kept: false },
+            &AtWork,
+        );
+        assert!(empty.contains("it is empty now"), "{empty}");
+        assert!(empty.contains(OUTPUTS_AS_LAST_RELAYED), "{empty}");
+        let kept =
+            resumed_after_lost_runner("A", Some("A"), RestoredFrom::Folder { kept: true }, &AtWork);
+        assert!(kept.contains("as your session left it"), "{kept}");
+        let aside = resumed_after_set_aside(
+            "A",
+            Some("B"),
+            RestoredFrom::Folder { kept: false },
+            &AtWork,
+        );
+        assert!(aside.contains("it is empty now"), "{aside}");
+        assert!(aside.contains(OUTPUTS_RESTORED), "{aside}");
+        for message in [&empty, &kept, &aside] {
+            assert!(!message.contains("clone"), "{message}");
+            assert!(!message.contains("git"), "{message}");
+        }
+    }
+
+    #[test]
     fn a_node_resumed_on_the_runner_it_lost_is_never_told_it_moved() {
         let back = resumed_after_lost_runner("A", Some("A"), RestoredFrom::LastPush, &AtWork);
         assert!(back.contains("Runner `A`) was lost"), "{back}");
@@ -613,6 +665,9 @@ mod tests {
         assert!(moved.contains("was set aside"), "{moved}");
         assert!(moved.contains("resumes on Runner `B`"), "{moved}");
         assert!(moved.contains("Point de reprise 0123456789ab)"), "{moved}");
+        let back = resumed_after_set_aside("A", Some("A"), point, &AtWork);
+        assert!(back.contains("resumes on that Runner again"), "{back}");
+        assert!(!back.contains("new clone"), "{back}");
     }
 
     #[test]

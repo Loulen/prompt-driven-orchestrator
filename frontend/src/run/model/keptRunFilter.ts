@@ -1,4 +1,5 @@
 import type { Attributes } from "../../shared/extensions/attributes";
+import { sessionsShownOf } from "./listedSessions";
 import { EMPTY_RUN_FILTER, type RunFilterValue } from "./runFilter";
 
 /**
@@ -48,6 +49,7 @@ export function loadKeptRunFilter(): KeptRunFilter {
         projects: strings(v.projects),
         pipelines: strings(v.pipelines),
         launchers: strings(v.launchers),
+        sessions: sessionsShownOf(v.sessions),
       },
       attributes: attributes(v.attributes),
       projectAttributes: attributes(v.projectAttributes),
@@ -59,8 +61,11 @@ export function loadKeptRunFilter(): KeptRunFilter {
 
 export function saveKeptRunFilter({ filter, attributes, projectAttributes }: KeptRunFilter): void {
   try {
-    const { projects, pipelines, launchers } = filter;
-    localStorage.setItem(KEY, JSON.stringify({ projects, pipelines, launchers, attributes, projectAttributes }));
+    const { projects, pipelines, launchers, sessions } = filter;
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ projects, pipelines, launchers, sessions, attributes, projectAttributes }),
+    );
   } catch {
     // quota / disabled / private mode → in-memory only for this session
   }

@@ -25,7 +25,7 @@ function renderHeader() {
   const onNewRun = vi.fn();
   render(
     <>
-      <RunsPaneHeader pane={pane} runs={[]} onNewRun={onNewRun} />
+      <RunsPaneHeader pane={pane} onNewRun={onNewRun} />
     </>,
   );
   return onNewRun;

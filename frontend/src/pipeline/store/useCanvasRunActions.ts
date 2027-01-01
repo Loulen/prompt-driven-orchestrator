@@ -10,6 +10,7 @@ import { reviewUrl, runHasDiff } from "../../run/model/runRefs";
 import { useReviewSeen } from "../../review/store/useReviewUnread";
 import { reopenRun, retryAll } from "../../run/api/commands";
 import { useRunShell } from "../../session/store/useRunShell";
+import { useShellRefusals } from "../../session/store/useShellRefusals";
 import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 import { toastRefusal } from "../../shared/authorization/refusal";
 // #723 — orchestrator pastilles on the run-view node card.
@@ -73,10 +74,16 @@ export function useCanvasRunActions(activeRunState: RunState | null, onSelectRun
   const handleOpenShell = useCallback(async () => {
     if (activeRunState) await openShell(activeRunState.run_id, activeRunState.name);
   }, [activeRunState, openShell]);
+  // ACD-717: the shell of a Run on the machine may be refused where a sandboxed one is not.
+  const shellRun = finishedRun
+    ? { project_id: activeRunState.project_id, sandboxed: activeRunState.sandbox !== "off" }
+    : null;
+  const whyNotOpenShell = useShellRefusals(shellRun ? [shellRun] : []);
+  const openShellRefused = shellRun ? whyNotOpenShell(shellRun) : undefined;
   // CORE-42, CORE-205: Reopen and Retry all greyed, with why, when the caller may not make them.
   const whyNotOnRun = useWhyNotOnRun(activeRunState?.run_id);
   // API 0.46: a Run stopped while it waited for a Runner never had one; the daemon refuses its reopen.
   const reopenRefused = activeRunState?.never_had_a_runner ? NEVER_HAD_A_RUNNER : whyNotOnRun("reopen_run");
   const retryAllRefused = whyNotOnRun("retry_all");
-  return { reviewHref, reviewPending, reviewTone, reviewTitle, finishedRun, runShell, confirmRetryAll, setConfirmRetryAll, handleReopen, handleRetryAll, handleOpenShell, reopenRefused, retryAllRefused };
+  return { reviewHref, reviewPending, reviewTone, reviewTitle, finishedRun, runShell, confirmRetryAll, setConfirmRetryAll, handleReopen, handleRetryAll, handleOpenShell, reopenRefused, retryAllRefused, openShellRefused };
 }

@@ -12,6 +12,7 @@ use tracing::error;
 use crate::application::append_event::Appended;
 use crate::application::sandbox as run_sandbox;
 use crate::domain::scheduler;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::{event, projection, state};
 use crate::Runs;
 
@@ -34,6 +35,29 @@ pub async fn append_event_with(run: &Runs, event: &event::Event) -> Result<Appen
 /// is safe.
 pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended> {
     let appended = append_event_with(state, event).await?;
+    after_append(state, event).await;
+    Ok(appended)
+}
+
+/// [`append_event`], for an event decided on `read`, the Run's log: a no-op,
+/// with nothing behind it, when another writer appended to it since.
+pub async fn append_event_after(
+    state: &Runs,
+    event: &event::Event,
+    read: &[event::Event],
+) -> Result<Appended> {
+    let Some(last) = read.last().and_then(|e| e.id) else {
+        return append_event(state, event).await;
+    };
+    let appended = state.append_event().execute_after(event, last).await?;
+    if appended == Appended::Written {
+        after_append(state, event).await;
+    }
+    Ok(appended)
+}
+
+/// What follows an event of the log ([`append_event`]).
+async fn after_append(state: &Runs, event: &event::Event) {
     if matches!(
         event.kind,
         event::EventKind::RunCompleted
@@ -52,7 +76,8 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended
         crate::application::run_secrets::erase_on_end(state, &event.run_id).await;
     }
     // ADR-0133: the Point de reprise of a Run on a provided Runner, pushed at
-    // each turn end of a node, deleted at the Run's end. Both detached.
+    // each turn end of a node, deleted at the Run's end (at its archive for a
+    // session ended while set aside). Both detached.
     match event.kind {
         event::EventKind::NodeAwaitingUser => {
             crate::application::resume_point::push_on_turn_end(state, event).await;
@@ -62,11 +87,10 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<Appended
         | event::EventKind::RunSkipped
         | event::EventKind::RunHalted
         | event::EventKind::RunArchived => {
-            crate::application::resume_point::delete_on_end(state, &event.run_id).await;
+            crate::application::resume_point::delete_on_end(state, event).await;
         }
         _ => {}
     }
-    Ok(appended)
 }
 
 /// Whether a run_id has been tombstoned by forget (ADR-0024).
@@ -215,13 +239,17 @@ pub async fn load_events(runs: &Runs, run_id: &str) -> Result<Vec<event::Event>>
 
 /// The id of every Run of the log, newest first.
 pub async fn load_all_run_ids(runs: &Runs) -> Result<Vec<String>> {
-    runs.store.run_ids().await
+    runs.store.run_ids(Sessions::Shown).await
 }
 
 /// The id of every archived Run, off the Résumés (ADR-0084); none when they
 /// cannot be read: the caller then looks at every Run.
 pub async fn archived_run_ids(runs: &Runs) -> HashSet<String> {
-    let summaries = runs.store.summaries().await.unwrap_or_default();
+    let summaries = runs
+        .store
+        .summaries(Sessions::Shown)
+        .await
+        .unwrap_or_default();
     summaries
         .into_iter()
         .filter(|s| s.status == state::RunStatus::Archived)
@@ -232,7 +260,7 @@ pub async fn archived_run_ids(runs: &Runs) -> HashSet<String> {
 /// The id of every live Run, newest first, off the Résumés (ADR-0084): the
 /// only Runs that may hold a session, wait for a slot or go stale.
 pub async fn load_live_run_ids(runs: &Runs) -> Result<Vec<String>> {
-    runs.store.live_run_ids().await
+    runs.store.live_run_ids(Sessions::Shown).await
 }
 
 /// Reload events and re-project the run state; `None` (logged) when the log

@@ -35,8 +35,9 @@ pub use pane::PaneResponse;
 pub use reply::ReplyResponse;
 pub use sessions::{AttachResponse, ShellResponse};
 pub use support::{
-    AskSupportRequest, CoreSourceResponse, OpenSupportRequest, StillThereView, SupportAgentView,
-    SupportStatusResponse,
+    AskSupportRequest, CheckSupportRequest, CheckSupportResponse, CoreSourceRequest,
+    CoreSourceResponse, OpenSupportRequest, StillThereView, SupportAgentView, SupportAsideView,
+    SupportPhaseView, SupportRefusalView, SupportStatusResponse,
 };
 pub use terminal_text::TerminalTextResponse;
 pub use terminal_zoom::TerminalZoomResponse;
@@ -88,6 +89,16 @@ pub fn router(session: Arc<Session>) -> Router {
             "/sessions/{session_id}/wait-user",
             post(wait::declare_hosted),
         )
+        // The hook after the question tool of a session's harness.
+        .route(
+            "/sessions/{session_id}/wait-user/lift",
+            post(wait::lift_hosted),
+        )
+        // The turn end of a session's harness.
+        .route(
+            "/sessions/{session_id}/wait-user/turn-ended",
+            post(wait::hosted_turn_ended),
+        )
         // CORE-124: the Zoom du terminal, the same on every Poste.
         .route(
             "/sessions/{session_id}/terminal-zoom",
@@ -95,6 +106,7 @@ pub fn router(session: Arc<Session>) -> Router {
         )
         // CORE-125: a Session hébergée by its id, for the detail of a session.
         .route("/sessions/{session_id}/hosted", get(hosted::read))
+        .route("/sessions/hosted", get(hosted::read_by_key))
         .route("/sessions/{session_id}/terminate", post(hosted::terminate))
         .route("/sessions/{session_id}/relaunch", post(hosted::relaunch))
         .route("/sessions/{session_id}/config", put(hosted::configure))
@@ -120,7 +132,9 @@ pub fn router(session: Arc<Session>) -> Router {
                 .post(support::open)
                 .delete(support::close),
         )
+        .route("/sessions/support/check", post(support::check))
         .route("/sessions/support/ask", post(support::ask))
+        .route("/sessions/support/resume", post(support::resume))
         .route("/sessions/support/keep", post(support::keep))
         .route("/sessions/support/source", post(support::source))
         .with_state(session)

@@ -222,7 +222,7 @@ function NodeDetailPanelOfRun({
         onSelectIter={setSelectedIter}
         statusLabel={isOnDemand && node.status === "pending" ? "On demand" : undefined}
         trailing={barSlot ? null : controls}
-        setAside={nodeShowsSetAside(node, setAside)}
+        setAside={nodeShowsSetAside(node, setAside) ? setAside : null}
       />
       {barSlot?.element && barSlot.runActive && controls && createPortal(controls, barSlot.element)}
 

@@ -159,7 +159,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
     handleReopen,
     handleRetryAll,
     handleOpenShell,
-    reopenRefused, retryAllRefused,
+    reopenRefused, retryAllRefused, openShellRefused,
   } = useCanvasRunActions(activeRunState, onSelectRun);
 
   const { profiles: agentProfiles } = useAgentProfiles();
@@ -254,7 +254,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
           finishedRun={finishedRun}
           onReopen={handleReopen}
           onRetryAll={() => setConfirmRetryAll(true)}
-          reopenRefused={reopenRefused} retryAllRefused={retryAllRefused}
+          reopenRefused={reopenRefused} retryAllRefused={retryAllRefused} openShellRefused={openShellRefused}
           onOpenShell={handleOpenShell}
           run={activeRunState}
           runEdit={runEdit}
@@ -378,7 +378,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
 
       {/* #598 / ADR-0049: the finished-run group's Open-shell and Retry-all
           modals, reusing the exact components the left-panel row uses. */}
-      {runShell.shell && <RunShellModal session={runShell.shell.session} runName={runShell.shell.runName} onClose={runShell.close} />}
+      {runShell.shell && <RunShellModal session={runShell.shell.session} runName={runShell.shell.runName} place={runShell.shell.place} onClose={runShell.close} />}
       {confirmRetryAll && <RetryAllConfirmModal onConfirm={handleRetryAll} onCancel={() => setConfirmRetryAll(false)} />}
       <NodePlayRetryConfirm nodePlay={nodePlay} />
       {finishConfirm && <FinishEditingConfirmModal {...finishConfirm} />}

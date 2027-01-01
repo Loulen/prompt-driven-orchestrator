@@ -37,11 +37,6 @@ pub(super) fn session(
     // ADR-0092: the records and state of the Sessions hébergées live under the
     // daemon's `~/.pdo/`, never in the folder a session works in.
     let pdo_home = r.home_root.clone().unwrap_or_else(|| r.repo_root.clone());
-    let hosted = Arc::new(HostedSide {
-        runs: runs.clone(),
-        db: r.db.clone(),
-        home: r.home_root.clone(),
-    });
     Session::new(
         SessionPorts {
             tmux,
@@ -57,14 +52,13 @@ pub(super) fn session(
             projects: run.projects,
             hosted: HostedPorts {
                 store: Arc::new(FsHostedStore::new(pdo_home.join(".pdo").join("hosted"))),
-                places: hosted.clone(),
-                harness: hosted.clone(),
-                admission: hosted,
+                runs: Arc::new(HostedSide { runs: runs.clone() }),
             },
             support: Arc::new(SupportSide {
                 runs: runs.clone(),
                 db: r.db.clone(),
             }),
+            support_runs: Arc::new(HostedSide { runs: runs.clone() }),
             events: r.bus.clone(),
             // The skills PDO manages, from the bank; the core's repository,
             // read at this binary's tag.
@@ -82,8 +76,8 @@ pub(super) fn session(
             daemon_port: r.port,
             tmux_cmd_override: r.tmux_cmd_override.clone(),
             allowed_ws_origins: r.allowed_ws_origins.clone(),
-            // One folder per Actor, under the daemon's `~/.pdo/`, like the
-            // Sessions hébergées'.
+            // What is remembered of each Actor's agent, under the daemon's
+            // `~/.pdo/`, like the Sessions hébergées.
             support_root: pdo_home.join(".pdo").join("support"),
             // The clones of the core, cloned at the first demand.
             core_source_root: pdo_home.join(".pdo").join("core-source"),

@@ -2,6 +2,7 @@
 //! artifact the Manager injects into its blackboard.
 
 use super::relaunch_dead::relaunch_dead_nodes;
+use super::resume_cut::resume_cut_creation;
 use super::*;
 
 pub(super) async fn pause_run(state: Arc<Runs>, run_id: String) -> Response {
@@ -100,8 +101,19 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
         return resume_cut_creation(&state, &run_state).await;
     }
 
-    // Before anything is written: a resume its container refuses leaves the Run
-    // as it was.
+    // Before anything is written: a resume that finds no Runner, or that its
+    // container refuses, leaves the Run as it was.
+    let reopens = matches!(
+        run_state.status,
+        state::RunStatus::Halted | state::RunStatus::Failed
+    );
+    let run_state = match reopens {
+        true => match Box::pin(place_again(&state, run_state)).await {
+            Ok(placed) => placed,
+            Err(refused) => return refused.into_response(),
+        },
+        false => run_state,
+    };
     let rearmed = match rearm_sandbox(&state, run_state).await {
         Ok(rearmed) => rearmed,
         Err(refused) => return refused.into_response(),
@@ -142,7 +154,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     (StatusCode::OK, Json(summary.into_response_body())).into_response()
 }
 
-async fn append_resumed(state: &Runs, run_id: &str) -> Result<(), Box<Response>> {
+pub(super) async fn append_resumed(state: &Runs, run_id: &str) -> Result<(), Box<Response>> {
     let resume_event = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -157,19 +169,6 @@ async fn append_resumed(state: &Runs, run_id: &str) -> Result<(), Box<Response>>
         let why = Json(serde_json::json!({ "error": format!("error: {e}") }));
         Box::new((StatusCode::INTERNAL_SERVER_ERROR, why).into_response())
     })
-}
-
-/// Resume a Run whose creation the last stop cut (CORE-776): its creation is
-/// finished first, the extensions told and its Affectation asked.
-async fn resume_cut_creation(state: &Arc<Runs>, run: &state::RunState) -> Response {
-    if run.status == state::RunStatus::Paused {
-        if let Err(failed) = append_resumed(state, &run.run_id).await {
-            return *failed;
-        }
-    }
-    state.finish_when_free(&run.run_id);
-    let body = ReEvalSummary::default().into_response_body();
-    (StatusCode::OK, Json(body)).into_response()
 }
 
 /// The readiness tick after a resume or a reopen re-evaluated the edges of
@@ -238,7 +237,7 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
     }
     // Before anything is written, as in `resume_run`. The Run may have been
     // driven again meanwhile: whether it re-opens is asked again.
-    let mut rearmed = match rearm_sandbox(&state, run_state).await {
+    let mut rearmed = match rearm_if(&state, run_state, true).await {
         Ok(rearmed) => rearmed,
         Err(refused) => return refused.into_response(),
     };

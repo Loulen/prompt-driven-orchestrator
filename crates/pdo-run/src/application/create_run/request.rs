@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use axum::http::StatusCode;
 use pdo_workspace::domain::branches::FetchError;
 use pdo_workspace::domain::provisioning;
+use pdo_workspace::domain::remote_reads::UnreadRemote;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -126,6 +127,11 @@ pub struct CreateRunRequest {
     /// its fetch-free cut by design (ADR-0070 §3).
     #[serde(skip)]
     pub source_fetch_error: Option<FetchError>,
+    /// The remotes of the primary repository the cut did not need and that
+    /// could not be read: the Run names them. `#[serde(skip)]` like
+    /// `source_fetch_error`: the daemon decides it, never a body.
+    #[serde(skip)]
+    pub unread_remotes: Vec<UnreadRemote>,
     /// The Actor of the Run's `run` × `create` (API 0.8): the caller of `POST
     /// /runs`, or the Trigger of a fire. `#[serde(skip)]` like
     /// `source_fetch_error`: the daemon decides it, never a body. Frozen into
@@ -142,6 +148,19 @@ pub struct CreateRunRequest {
     /// `RunStarted` as `provenance`; a retry keeps it.
     #[serde(skip)]
     pub provenance: Option<crate::domain::provenance::RunProvenance>,
+    /// The session this Run executes (`Host::open_session`), its one agent.
+    /// `#[serde(skip)]` like `created_by`: no `POST /runs` body sets it. Frozen
+    /// into `RunStarted` as `session`.
+    #[serde(skip)]
+    pub session: Option<crate::domain::session_run::SessionRun>,
+}
+
+impl CreateRunRequest {
+    /// A request that names nothing: the daemon fills in what it creates.
+    pub(super) fn empty() -> Self {
+        serde_json::from_value(serde_json::json!({ "pipeline": "", "input": "" }))
+            .expect("every other field has a default")
+    }
 }
 
 /// The top-level keys `POST /runs` accepts, kept in lock-step with
@@ -254,7 +273,7 @@ pub struct CreateRunResponse {
     #[ts(optional)]
     pub waiting: Option<pdo_extension_api::WaitReason>,
     /// The Run is prepared on a provided Runner (CORE-441): which, and its
-    /// phase. Its first node starts once that Runner has cloned it. Absent
+    /// phase. Its first node starts once that Runner holds its workspace. Absent
     /// for any other Run.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use tracing::{info, warn};
 
-use crate::application::hosted::HostedRegistry;
 use crate::application::ports::{SessionOwners, Tmux};
 use crate::domain::names::{parse_session_name, ParsedSession};
 use crate::domain::reaper::{
@@ -78,7 +77,6 @@ pub struct SweepOrphans {
     tmux: Arc<dyn Tmux>,
     owners: Arc<dyn SessionOwners>,
     gauge: Arc<ReaperGauge>,
-    hosted: Option<Arc<HostedRegistry>>,
 }
 
 impl SweepOrphans {
@@ -91,15 +89,7 @@ impl SweepOrphans {
             tmux,
             owners,
             gauge,
-            hosted: None,
         }
-    }
-
-    /// The same sweep, keeping the Sessions hébergées `hosted` records live
-    /// (ADR-0092). Without it, every name with their prefix is killed.
-    pub fn with_hosted(mut self, hosted: Arc<HostedRegistry>) -> Self {
-        self.hosted = Some(hosted);
-        self
     }
 
     /// One pass, on the TTLs read fresh from the settings: a `PUT /settings`
@@ -131,16 +121,8 @@ impl SweepOrphans {
         let mut owner_of: HashMap<usize, usize> = HashMap::new();
         for (index, session_name) in names.into_iter().enumerate() {
             let parsed = parse_session_name(&session_name);
-            let mut recorded = false;
             match &parsed {
-                None | Some(ParsedSession::Support) => {}
-                // A Session hébergée lives by its record alone.
-                Some(ParsedSession::Hosted) => {
-                    recorded = self
-                        .hosted
-                        .as_ref()
-                        .is_some_and(|hosted| hosted.holds_live(&session_name));
-                }
+                None => {}
                 Some(ParsedSession::Manager { run_id }) => {
                     owner_of.insert(index, owners.len());
                     owners.push((run_id.clone(), "__manager__".into()));
@@ -160,7 +142,6 @@ impl SweepOrphans {
                 session_name,
                 parsed,
                 info: None,
-                recorded,
             });
         }
         let facts = self.owners.owners(&owners).await?;

@@ -67,7 +67,8 @@ impl Skills {
     ) -> GitCredentials {
         match source.kind {
             crate::domain::source::SourceKind::Git => self.host.git_credentials(
-                &GitOperation::new(actor.clone(), &source.url, GitOperationKind::Skills),
+                &GitOperation::new(actor.clone(), &source.url, GitOperationKind::Skills)
+                    .at(self.scanner.address_of(&source.url)),
             ),
             crate::domain::source::SourceKind::Local => GitCredentials::daemon(),
         }

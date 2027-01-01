@@ -19,9 +19,14 @@ export function fetchRunEvents(runId: string): Promise<DaemonEvent[]> {
   return request<DaemonEvent[]>("GET", `/runs/${encodeURIComponent(runId)}/events`);
 }
 
-/** The Runs of the list: every Run but the archived ones (CORE-377). */
+/** The Runs of the list: every Run but the archived ones (CORE-377) and the Runs de session. */
 export function fetchRuns(): Promise<RunListEntry[]> {
   return request<RunListEntry[]>("GET", "/runs");
+}
+
+/** The Runs de session, which {@link fetchRuns} leaves out: those not archived. */
+export function fetchSessionRuns(): Promise<RunListEntry[]> {
+  return request<RunListEntry[]>("GET", "/runs?sessions=only");
 }
 
 /** A page of archived Runs, and how many the query keeps in all. */

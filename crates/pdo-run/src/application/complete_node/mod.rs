@@ -277,22 +277,16 @@ pub async fn complete_node_iteration(
     // after the output validation above, so a completion refused on its outputs
     // commits nothing and records no `NodeDelivered`. The artifact store never
     // travels through git (#796), so the validation does not need the delivery.
-    // CORE-383: a Run sans dépôt has no branch to deliver onto: its node's work
-    // stays in `work/`, and only its artifacts remain.
-    let delivered = if pre_run_state.place.no_repo {
-        Ok(None)
-    } else {
-        deliver_node_run(
-            state,
-            &events,
-            &pre_run_state,
-            &worktree_dir,
-            &run_id,
-            &node_id,
-            iter,
-        )
-        .await
-    };
+    let delivered = deliver_node_run(
+        state,
+        &events,
+        &pre_run_state,
+        &worktree_dir,
+        &run_id,
+        &node_id,
+        iter,
+    )
+    .await;
     let ended = match delivered {
         Ok(ended) => ended,
         Err(refusal) => return CompletionAttempt::refused(refusal),

@@ -8,7 +8,7 @@ use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
-use pdo_extension_api::WaitReason;
+use pdo_extension_api::{Actor, WaitReason};
 
 use super::request::{CreateRunRequest, CreateRunResponse, InputFile};
 use crate::application::session_claim::SessionClaim;
@@ -28,13 +28,11 @@ impl Runs {
         match self.start_run(req, attachments, session).await {
             Ok(run_id) => {
                 let (queue_rank, preparation) = self.created_standing(&run_id).await;
-                let said =
-                    queue_rank.and_then(|_| self.runners().wait_reason(&run_id, reader.as_ref()));
-                let waiting = match said {
-                    None if queue_rank.is_some() => self.floor_wait_reason(&run_id).await,
-                    said => said,
+                let why = match queue_rank {
+                    Some(_) => self.why_it_waits(&run_id, reader.as_ref()).await,
+                    None => None,
                 };
-                let waiting = match waiting {
+                let waiting = match why {
                     Some(why) => Some(self.with_absolute_link(why).await),
                     None => None,
                 };
@@ -52,6 +50,19 @@ impl Runs {
 }
 
 impl Runs {
+    /// Why the waiting Run `run_id` waits, as `reader` reads it: what its
+    /// provider says, else the Plancher imposé when it is what holds it.
+    pub(crate) async fn why_it_waits(
+        &self,
+        run_id: &str,
+        reader: Option<&Actor>,
+    ) -> Option<WaitReason> {
+        match self.runners().wait_reason(run_id, reader) {
+            Some(said) => Some(said),
+            None => self.floor_wait_reason(run_id).await,
+        }
+    }
+
     /// `why` with its link under the Public URL when it is a link of the
     /// interface (`#/…`, `/…`): the person may read it outside the browser.
     async fn with_absolute_link(&self, mut why: WaitReason) -> WaitReason {

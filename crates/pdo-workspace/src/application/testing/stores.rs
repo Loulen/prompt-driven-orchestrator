@@ -277,3 +277,25 @@ impl ProjectDeletions for RecordingDeletions {
         ready(())
     }
 }
+
+/// The skill context's word, scripted: refuses with `refusal` when set, and
+/// records each `(current, next)` it was asked about.
+#[derive(Default)]
+pub struct ScriptedSkills {
+    pub refusal: Mutex<Option<String>>,
+    pub asked: Mutex<Vec<(Option<String>, String)>>,
+}
+
+impl SkillSelections for ScriptedSkills {
+    fn refusal<'a>(
+        &'a self,
+        current: Option<&'a StoredSetting>,
+        next: &'a StoredSetting,
+    ) -> BoxFuture<'a, StoreResult<Option<String>>> {
+        self.asked.lock().unwrap().push((
+            current.map(|s| s.as_str().to_string()),
+            next.as_str().to_string(),
+        ));
+        ready(Ok(self.refusal.lock().unwrap().clone()))
+    }
+}

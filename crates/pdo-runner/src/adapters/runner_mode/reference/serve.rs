@@ -15,7 +15,7 @@ use crate::adapters::files;
 /// The branch its `HEAD` names, when it says.
 fn check_access(url: &str, env: &[(String, String)]) -> anyhow::Result<Option<String>> {
     let cwd = std::env::temp_dir();
-    let out = git_naming(&cwd, &["ls-remote", "--symref", url, "HEAD"], env, url)
+    let out = files::git(&cwd, &["ls-remote", "--symref", url, "HEAD"], env)
         .with_context(|| format!("check the access to {}", redact(url)))?;
     Ok(out.lines().find_map(|line| {
         line.strip_prefix("ref: ")
@@ -78,18 +78,6 @@ pub(super) fn sound(dir: &Path) -> bool {
     files::git(dir, &["fsck", "--connectivity-only", "--no-progress"], &[]).is_ok()
 }
 
-/// `git` naming `url` in its arguments, its failure saying `url` without its
-/// credentials.
-fn git_naming(
-    dir: &Path,
-    args: &[&str],
-    env: &[(String, String)],
-    url: &str,
-) -> anyhow::Result<String> {
-    files::git(dir, args, env)
-        .map_err(|e| anyhow::anyhow!("{}", format!("{e:#}").replace(url, &redact(url))))
-}
-
 /// Create or update the Dépôt de référence `repo` from `url`, then clone it
 /// at `dest`.
 fn fill_and_clone(
@@ -106,7 +94,7 @@ fn fill_and_clone(
         // A gc after a fetch runs before the clone, not behind it.
         files::git(repo, &["config", "gc.autoDetach", "false"], &[])?;
     }
-    git_naming(
+    files::git(
         repo,
         &[
             "fetch",
@@ -118,7 +106,6 @@ fn fill_and_clone(
             "+refs/tags/*:refs/tags/*",
         ],
         env,
-        url,
     )
     .with_context(|| format!("fetch {} into its reference repository", redact(url)))?;
     if let Some(head) = head {
@@ -141,7 +128,7 @@ fn fill_and_clone(
         &[],
     )
     .context("clone from the reference repository")?;
-    git_naming(dest, &["remote", "set-url", "origin", url], &[], url)?;
+    files::git(dest, &["remote", "set-url", "origin", url], &[])?;
     info!(
         "{} served from its reference repository: fetched in {:.2} s, cloned in {:.2} s",
         redact(url),

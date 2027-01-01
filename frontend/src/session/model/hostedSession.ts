@@ -4,6 +4,7 @@
 // mirrors for the extensions.
 
 import type { Actor } from "../../shared/generated/Actor";
+import type { WaitReason } from "../../shared/generated/WaitReason";
 import type { StatusTone } from "../../shared/ui/kit/tones";
 
 export type HostedKind = "agent" | "shell";
@@ -19,7 +20,27 @@ export interface HostedConfig {
   prompt?: string | null;
 }
 
-export type HostedFolder = { kind: "path"; path: string } | { kind: "project_repo" } | { kind: "home" };
+/** Where a session works: a folder of the daemon's machine, used as it is, or
+ *  a folder of its own, a copy of a repository or an empty one. */
+export type HostedFolder =
+  | { kind: "path"; path: string }
+  | { kind: "project_repo" }
+  | { kind: "home" }
+  | { kind: "repository_copy"; repository?: string; branch?: string }
+  | { kind: "empty" };
+
+/** What the core says of a session set aside. */
+export interface HostedSetAside {
+  since: string;
+  phase: "set_aside" | "waiting" | "resuming";
+  /** The Runner it left, the one it resumes on. */
+  runner_name?: string | null;
+  resuming_on?: string | null;
+  /** Whether an answer is kept for its agent. */
+  answered?: boolean;
+  /** Why its last resume was refused. */
+  refusal?: string | null;
+}
 
 export interface HostedSession {
   /** Its tmux session's name: what its terminal is opened by. */
@@ -35,6 +56,15 @@ export interface HostedSession {
   state: HostedState;
   end_reason: EndReason | null;
   wait_message?: string | null;
+  /** Why it is not started yet, while it waits for a place. */
+  waiting?: WaitReason | null;
+  /** Set aside while its agent waits: it gave its place on a Runner back. */
+  set_aside?: HostedSetAside | null;
+  /** Whether a question its agent asks in its harness's own dialog puts it in
+   *  `awaiting_user` by itself. */
+  question_hooks?: boolean;
+  /** The Run that executes it; none for one opened by an older version. */
+  run_id?: string | null;
   terminal_zoom: number;
   created_at: string;
   updated_at: string;
@@ -91,9 +121,21 @@ export function kindLabel(kind: HostedKind): string {
   return kind === "agent" ? "Agent" : "Shell";
 }
 
-/** Where it works, as a person reads it: `~` for the home folder. */
-export function folderLabel(session: Pick<HostedSession, "folder" | "cwd">): string {
-  return session.folder.kind === "home" ? "~" : session.cwd;
+/** Whether it works in a folder of its own, made for its Run: a copy of a
+ *  repository or an empty folder, whatever was asked for. */
+export function inItsOwnFolder({ cwd, run_id }: Pick<HostedSession, "cwd" | "run_id">): boolean {
+  return !!run_id && cwd.split("/").includes(run_id);
+}
+
+/** Where it works, as a person reads it: `~` for the home folder, what the
+ *  folder holds when it is one of its own, whatever was asked for. */
+export function folderLabel(session: Pick<HostedSession, "folder" | "cwd" | "run_id">): string {
+  const { folder, cwd } = session;
+  if (!inItsOwnFolder(session)) return folder.kind === "home" ? "~" : cwd;
+  if (folder.kind !== "repository_copy" && folder.kind !== "project_repo") return "An empty folder";
+  const branch = folder.kind === "repository_copy" && folder.branch ? `, from ${folder.branch}` : "";
+  const repository = folder.kind === "repository_copy" && folder.repository?.split("/").filter(Boolean).pop();
+  return `A copy of ${repository || "its project's repository"}${branch}`;
 }
 
 /** `45 s`, `12 min`, `2 h 14 min`, `3 d 4 h`: how long since `iso`. */

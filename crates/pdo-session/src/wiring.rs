@@ -11,7 +11,7 @@ use crate::application::ports::{
     DaemonGauges, NodeInputs, NodePanes, NodeQuestions, NodeWaits, RunProjects, RunShells,
     SessionOwners, TerminalWindow, Tmux,
 };
-use crate::application::support::{CoreRepository, SupportAgents, SupportSkills};
+use crate::application::support::{CoreRepository, SupportAgents, SupportRuns, SupportSkills};
 
 /// Every port the context needs, as the composition root plugs them in.
 pub struct SessionPorts {
@@ -36,11 +36,13 @@ pub struct SessionPorts {
     pub extensions: Arc<dyn ExtensionHost>,
     /// The Projets of a Run, its sessions' Operations are in (CORE-3).
     pub projects: Arc<dyn RunProjects>,
-    /// Where the Sessions hébergées are recorded, resolve their folder and
-    /// harness, and take their slot of the Cap (ADR-0092).
+    /// The Runs that execute the Sessions hébergées, and the records of those
+    /// a daemon before them held (ADR-0092).
     pub hosted: HostedPorts,
     /// Which agent a choice resolves to, for the Agents de support.
     pub support: Arc<dyn SupportAgents>,
+    /// The Runs that execute the Agents de support.
+    pub support_runs: Arc<dyn SupportRuns>,
     /// The kernel's bus, where the Agents de support tell what changed of
     /// them (hence `/ws`).
     pub events: Arc<dyn EventBus>,
@@ -59,7 +61,8 @@ pub struct SessionOptions {
     pub tmux_cmd_override: Option<String>,
     /// Extra WebSocket origins (`PDO_ALLOWED_WS_ORIGINS`), parsed at boot.
     pub allowed_ws_origins: Vec<String>,
-    /// The state folder of the Agents de support: one folder per Actor.
+    /// The state folder of the Agents de support: what is remembered of each
+    /// Actor's, in a folder of its own.
     pub support_root: PathBuf,
     /// Where the clones of the core the Agents de support read are kept, one
     /// per tag.

@@ -30,11 +30,13 @@ pub enum SessionKind {
     LibraryAssistant,
     /// The shell of a Run, opened by hand: no agent.
     Shell,
-    /// A Session hébergée (API 0.19): an agent or a shell an extension has
-    /// the core hold outside any Run.
+    /// A Session hébergée (API 0.19): the agent of an extension, in a Run of
+    /// its own.
     Hosted,
-    /// An Agent de support: an interactive agent the core holds outside any
-    /// Run, one per Actor, with the rights of the Actor who opens it.
+    /// An Agent de support: an interactive agent, one per Actor, in a Run of its
+    /// own, with the rights of the Actor who opens it. Its
+    /// [`id`](SessionRef::id) is the name of its person's agent
+    /// (`pdo-support-…`), the same whatever the Run, not that of its terminal.
     SupportAgent,
 }
 
@@ -46,7 +48,9 @@ pub struct SessionRef {
     /// The session's name.
     pub id: String,
     pub kind: SessionKind,
-    /// The Run it belongs to; `None` for a session outside any Run.
+    /// The Run it belongs to; `None` for a Session hébergée, whose Run is in
+    /// [`HostedSession::run_id`](crate::HostedSession::run_id), and for an
+    /// Agent de support.
     pub run_id: Option<String>,
     /// The Node it runs, for a [`SessionKind::Node`].
     pub node_id: Option<String>,
@@ -63,7 +67,8 @@ pub struct SessionRef {
 }
 
 impl SessionRef {
-    /// The session `id`, of a `kind`, outside any Run.
+    /// The session `id`, of a `kind`, its Run not said yet
+    /// ([`in_run`](Self::in_run)).
     pub fn new(id: impl Into<String>, kind: SessionKind) -> Self {
         Self {
             id: id.into(),
@@ -121,9 +126,8 @@ pub struct SessionLaunch {
     /// sees it; `None` for any other session.
     pub node: Option<NodeLaunch>,
     /// The absolute path of the folder the session runs in, for a session
-    /// outside any Run: the Agent de support and a Session hébergée (the
-    /// folder it is opened or relaunched in). `None`
-    /// for a Node (read [`NodeLaunch::repository`]) and the Pipeline Manager.
+    /// no Pipeline holds: the Agent de support and a Session hébergée (the
+    /// folder it is opened or relaunched in). `None` for a Node (read [`NodeLaunch::repository`]) and the Pipeline Manager.
     /// API 0.34; absent before.
     pub working_dir: Option<String>,
 }

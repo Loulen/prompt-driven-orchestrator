@@ -15,13 +15,12 @@
 //!   Node that waits for a person, on behalf of an Actor (API 0.23).
 //! - **Session ledger**: who started each session, who takes control of its
 //!   terminal, when it ends, as the extensions are told (CORE-61).
-//! - **Sessions hébergées**: an agent or a shell an extension has the core
-//!   hold outside any Run (ADR-0092), recorded across restarts: relaunched,
-//!   configured, typed into, forgotten, their declared wait and their
-//!   Artefacts live.
-//! - **Agent de support**: one interactive agent per Actor, outside any Run,
-//!   with the rights of its Actor, opened on a choice of agent and asked
-//!   questions while it lives.
+//! - **Sessions hébergées**: the agent of an extension the core holds in a Run
+//!   of its own (ADR-0092): opened, relaunched, configured, typed into,
+//!   forgotten, their declared wait and their Artefacts live.
+//! - **Agent de support**: one interactive agent per Actor, in a Run of its own
+//!   that holds no place, with the rights of its Actor, opened on a choice of
+//!   agent and asked questions while it lives.
 //!
 //! Hexagonal inside: `domain/` holds the pure rules, `application/` the ports
 //! (tmux behind the one [`Tmux`](application::ports::Tmux) port) and one use case
@@ -51,7 +50,7 @@ use application::reply::Reply;
 use application::session_ledger::SessionLedger;
 use application::shared_terminal::SharedTerminalRegistry;
 use application::status::ReadStatus;
-use application::support::{Support, SupportLaunch, SupportSources};
+use application::support::{Support, SupportSessions, SupportSources};
 use application::sweep::{ReaperGauge, SweepOrphans};
 use application::terminal::Terminals;
 use application::terminal_text::SendTerminalText;
@@ -102,26 +101,25 @@ impl Session {
             projects,
             hosted,
             support,
+            support_runs,
             events,
             support_skills,
             core_repository,
         } = ports;
+        let (support_waits, support_inputs) = (waits.clone(), inputs.clone());
         let typed = Arc::new(TypedInput::default());
         let typing = Arc::new(application::agent_input::TypingLocks::default());
         let shared_terminals = Arc::new(SharedTerminalRegistry::default());
         let reaper = Arc::new(ReaperGauge::default());
         let ledger = Arc::new(SessionLedger::new(tmux.clone(), extensions.clone()));
-        let hosted = Arc::new(
-            Hosted::new(
-                hosted,
-                tmux.clone(),
-                extensions.clone(),
-                ledger.clone(),
-                options.daemon_port,
-                options.tmux_cmd_override.clone(),
-            )
-            .with_typed(typed.clone()),
-        );
+        let hosted = Arc::new(Hosted::new(
+            hosted,
+            tmux.clone(),
+            extensions.clone(),
+            ledger.clone(),
+            waits.clone(),
+            typed.clone(),
+        ));
         // A Session hébergée's Operations are in the Projet of its record.
         let projects: Arc<dyn RunProjects> = Arc::new(WithHosted {
             runs: projects,
@@ -161,7 +159,7 @@ impl Session {
             .with_projects(projects.clone())
             .with_terminals(shared_terminals.clone())
             .with_inputs(inputs.clone())
-            .with_questions(questions)
+            .with_questions(questions.clone())
             .with_typing(typing.clone()),
             agent_input: AgentInput::new(
                 waits.clone(),
@@ -172,7 +170,7 @@ impl Session {
             .with_projects(projects.clone())
             .with_terminals(shared_terminals.clone())
             .with_inputs(inputs)
-            .with_typing(typing),
+            .with_typing(typing.clone()),
             write_to_node: Arc::new(
                 WriteToNode::new(
                     waits.clone(),
@@ -191,8 +189,7 @@ impl Session {
             .with_projects(projects.clone())
             .with_ledger(ledger.clone())
             .with_registry(shared_terminals),
-            sweep: SweepOrphans::new(tmux.clone(), owners, reaper.clone())
-                .with_hosted(hosted.registry().clone()),
+            sweep: SweepOrphans::new(tmux.clone(), owners, reaper.clone()),
             read_status: ReadStatus::new(gauges, reaper),
             read_pane: ReadPane::new(panes, tmux.clone(), extensions.clone())
                 .with_projects(projects.clone()),
@@ -207,16 +204,20 @@ impl Session {
             attach: AttachTerminal::new(tmux.clone(), terminal_window, extensions.clone())
                 .with_projects(projects),
             support: Support::new(
-                tmux.clone(),
+                SupportSessions {
+                    tmux: tmux.clone(),
+                    runs: support_runs,
+                    records: hosted.registry().clone(),
+                    waits: support_waits,
+                    inputs: support_inputs,
+                    questions,
+                    typing,
+                },
                 support,
                 extensions,
-                SupportLaunch {
-                    root: options.support_root.clone(),
-                    daemon_port: options.daemon_port,
-                    tmux_cmd_override: options.tmux_cmd_override.clone(),
-                },
+                ledger.clone(),
+                options.support_root.clone(),
             )
-            .with_ledger(ledger.clone())
             .with_events(events)
             .with_sources(Arc::new(SupportSources::new(
                 support_skills,
@@ -243,6 +244,15 @@ impl Session {
     pub fn set_terminal_beat_interval(&self, interval: Duration) {
         self.terminal_beat_ms
             .store(interval.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Stop what a daemon before the Runs de session held outside any Run: the
+    /// sessions of the extensions, the Agents de support. At boot, before the
+    /// orphan sweep, which reads their names as no name PDO gives. Nothing to
+    /// do from the second start on. Blocking.
+    pub fn stop_former(&self) {
+        self.hosted.stop_former();
+        self.support.close_former();
     }
 
     /// tmux, on the daemon's private socket: the one way the rest of PDO

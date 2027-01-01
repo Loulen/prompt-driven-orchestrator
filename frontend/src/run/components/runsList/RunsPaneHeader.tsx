@@ -1,7 +1,6 @@
 import { ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import { ExtensionActionButtons } from "../../../shared/extensions/ExtensionActions";
-import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { IconButton } from "../../../shared/ui/kit";
 import LeftPaneBar from "../../../shared/ui/LeftPaneBar";
 import {
@@ -16,7 +15,6 @@ const NO_EXTRA = {};
 
 interface Props {
   pane: RunsPaneState;
-  runs: RunListEntry[];
   onNewRun: () => void;
 }
 
@@ -24,7 +22,7 @@ interface Props {
  *  search's loupe (CORE-377), the filters' funnel (CORE-110), expand /
  *  collapse all and New run. The Projets
  *  are set up in Settings › Projects. */
-export default function RunsPaneHeader({ pane, runs, onNewRun }: Props) {
+export default function RunsPaneHeader({ pane, onNewRun }: Props) {
   // CORE-5: greyed, with its reason, when no Projet allows creating a Run.
   const noRunReason = useRunCreationRightsStore((s) => whyNoRunAnywhere(s.rights));
   useRecheckRunCreationRights(noRunReason !== undefined);
@@ -40,7 +38,8 @@ export default function RunsPaneHeader({ pane, runs, onNewRun }: Props) {
       />
       {/* CORE-377 — the Recherche de Runs, before the funnel. */}
       <RunSearchLoupe pane={pane} />
-      {(runs.length > 0 || pane.filterActive || pane.archivedCount > 0) && <RunFilterFunnel pane={pane} />}
+      {/* CORE-746 — on an empty list too: the sessions it hides show from there. */}
+      <RunFilterFunnel pane={pane} />
       {/* #783 — expand / collapse every child Run: not a filter. */}
       {pane.allParentIds.length > 0 && (
         <IconButton

@@ -14,7 +14,10 @@ use crate::application::node::launch::find_node_type;
 use crate::application::node::launch::node_run_isolation;
 use crate::application::node::lives_on::lives_on;
 use crate::application::node::reentry::reentered_payload;
-use crate::application::node::resumed_launch::{resumed_launch, ResumedLaunch};
+use crate::application::node::resumed_launch::{
+    hosted_again, resumed_launch, tell_started, ResumedLaunch,
+};
+use crate::application::node::support_folder;
 use crate::application::reopen::IssuedCommand;
 use crate::application::sandbox as run_sandbox;
 use crate::application::settings::stored_autocomplete_turn_end;
@@ -131,8 +134,10 @@ pub async fn reattach_node_session(
             return ReattachOutcome::HarnessMissing { reason };
         }
     }
-    // Re-resolve turn-end auto-completion FRESH.
-    let inject_hook = stored_autocomplete_turn_end(state).await;
+    // Re-resolve turn-end auto-completion FRESH; the turn end of a session's
+    // agent completes nothing.
+    let hosted = hosted_again(state, run_state);
+    let inject_hook = hosted.is_none() && stored_autocomplete_turn_end(state).await;
 
     // #708: the frozen harness's staging set is already on disk (filled at the first
     // spawn, marker present) — `stage_harness_set` returns its env idempotently, which
@@ -186,13 +191,15 @@ pub async fn reattach_node_session(
         Ok(key) => key,
         Err(refused) => return refused,
     };
+    // What an Agent de support reads in its folder, which this Runner may not
+    // have.
+    if let Err(error) = support_folder::write(state, run_state, &working_dir, &launch.env).await {
+        return ReattachOutcome::ResumeFailed { error };
+    }
     // CORE-497: the turn end's wait is re-armed as the iteration was launched
     // (ADR-0007: never the current YAML); a payload without it reads not interactive.
-    let launch_interactive = find_launch_node_started_payload(events, node_id, iter)
-        .as_ref()
-        .and_then(|p| p.get("interactive"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let launched = find_launch_node_started_payload(events, node_id, iter).unwrap_or_default();
+    let launch_interactive = launched["interactive"].as_bool().unwrap_or(false);
 
     if first_message.is_some() && !descriptor.reads_a_message_on_resume() {
         warn!(
@@ -214,6 +221,10 @@ pub async fn reattach_node_session(
         interactive: launch_interactive,
         session_env: crate::application::node::extension_launch::env_pairs(&launch.env),
         message: first_message,
+        model: hosted
+            .as_ref()
+            .and(launched["model"].as_str().map(String::from)),
+        hosted,
     };
     match state.runner().resume_node(&command) {
         Ok(()) => {}
@@ -233,11 +244,7 @@ pub async fn reattach_node_session(
     if stop_if_moved_on(state, &command.key, session_name).await {
         return ReattachOutcome::Resumed;
     }
-    // CORE-61: the resumed session is a session started again, by the Run's
-    // creator.
-    state
-        .sessions()
-        .started_named(session_name, run_state.created_by.clone());
+    tell_started(state, run_state, session_name);
     // CORE-400: a resumed harness may block on a dialog at start too, as a
     // launched one: on another Runner (ADR-0133), Claude Code asks again to
     // trust its managed settings, and the node stayed « Running » on it.
@@ -301,9 +308,9 @@ pub(crate) async fn enter_tentative(
     };
     let _admission = state.admission_lock.lock().await;
     // CORE-527: the cap bounds the daemon's machine only.
-    let on_daemon_machine = crate::domain::projection::project(events)
-        .is_none_or(|run| admission::runs_on_daemon_machine(&run));
-    if on_daemon_machine {
+    let counted =
+        crate::domain::projection::project(events).is_none_or(|run| admission::under_the_cap(&run));
+    if counted {
         let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
         let live = count_global_live_sessions_excluding(
             state,

@@ -21,6 +21,11 @@ pub struct SetAside {
     #[ts(optional)]
     pub runner_name: Option<String>,
     pub phase: SetAsidePhase,
+    /// The Run has no repository: its folder stays on the Runner it left,
+    /// and does not follow it to another one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub no_repo: bool,
     /// When a person first asked for its Reprise (an answer, Resume, a
     /// message to its Pipeline Manager): the order of the Runs that wait for
     /// a Runner to resume.
@@ -104,6 +109,11 @@ pub struct LastResume {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub nodes: Vec<String>,
+    /// Its folder is empty where it resumed: a Run without a repository
+    /// whose files stayed on the Runner it left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub folder_empty: bool,
 }
 
 impl SetAside {

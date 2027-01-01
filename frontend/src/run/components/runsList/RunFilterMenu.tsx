@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, Calendar, ExternalLink, FolderGit2, UserRound, Workflow, X, Zap } from "lucide-react";
+import { ArrowRight, Bot, Calendar, ExternalLink, FolderGit2, UserRound, Workflow, X, Zap } from "lucide-react";
 import type { Attributes } from "../../../shared/extensions/attributes";
 import ExtensionBoundary from "../../../shared/extensions/ExtensionBoundary";
 import { useListFilters } from "../../../shared/extensions/listFilters";
@@ -16,6 +16,7 @@ import {
   type DateRange,
   type RunDateFilter,
 } from "../../model/runDateFilter";
+import { SESSIONS_CHOICES } from "../../model/listedSessions";
 import {
   ANY_SOURCE,
   ANY_TRIGGER,
@@ -26,7 +27,7 @@ import {
 } from "../../model/runFilter";
 
 /* CORE-110 — the Runs filters, in the popover the header's funnel opens: one
-   row per filter (Project, Pipeline, Launched by, Date), then the extensions'
+   row per filter (Project, Pipeline, Launched by, Date, Sessions), then the extensions'
    list filters of the Runs (`runs/filter`) and of their Projet
    (`projects/filter`), then the count and « Clear all ». CORE-377: Project,
    Pipeline and Launched by take several values. */
@@ -263,6 +264,15 @@ export default function RunFilterMenu({
       </Row>
       <Row icon={Calendar} label="Date" testId="run-filter-date" top>
         <DateControl value={value.date} onChange={(date) => onChange({ ...value, date })} />
+      </Row>
+      <Row icon={Bot} label="Sessions" testId="run-filter-sessions">
+        <Segmented
+          size="sm"
+          label="Sessions"
+          items={SESSIONS_CHOICES}
+          value={value.sessions}
+          onChange={(sessions) => onChange({ ...value, sessions })}
+        />
       </Row>
       {anyExtension && <div className="sh-rf__rule" role="separator" />}
       <ExtensionRows filters={runFilters} filter={attributeFilter} onChange={onAttributeFilterChange} />

@@ -1,7 +1,8 @@
 # L'Agent de support est une session du core par Acteur, hors Run, avec les Droits de l'Acteur
 
 > Statut : accepted (grilling du 2026-11-20). Numéro attribué à la fusion vers `main`.
-> Vocabulaire : CONTEXT.md § *Agent de support*.
+> Vocabulaire : CONTEXT.md § *Agent de support*. Remplacée par ADR draft-une-session-hors-pipeline-est-un-run
+> (§1, 5 : l'Agent de support est un Run de session, sans place).
 
 ## Contexte
 

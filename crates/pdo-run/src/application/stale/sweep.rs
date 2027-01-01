@@ -137,7 +137,8 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
             let working_dir = if node_run_isolation(&events, &run_state, node_id, *iter) {
                 crate::application::paths::sub_worktree(state, &run_state, node_id, *iter)
             } else {
-                worktree_dir.clone()
+                let folder = run_state.session_folder().unwrap_or(&worktree_dir);
+                folder.to_path_buf()
             };
 
             let session_name =
@@ -198,8 +199,9 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                 node_id,
                 *iter,
                 now,
-                // A turn that ended on a question to the user never completes it.
-                autocomplete_turn_end && !awaiting_user,
+                // A turn that ended on a question to the user never completes it,
+                // nor does any turn a session.
+                autocomplete_turn_end && !awaiting_user && run_state.session.is_none(),
                 &node_harness,
             );
 

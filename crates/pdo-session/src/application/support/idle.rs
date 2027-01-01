@@ -1,20 +1,20 @@
 //! The idle watch of the Agents de support: each live agent's clock, started
-//! over by its person's input; « Still there? » once the instance's idle
-//! timeout runs out; the agent closed when nobody answers. And what changed
-//! of an agent, told on the bus for every tab of its Actor.
+//! over by its person's input; once the instance's idle timeout runs out, on
+//! the daemon's machine « Still there? », then the agent closed when nobody
+//! answers, and on a provided Runner the agent set aside. And what changed of
+//! an agent, told on the bus for every tab of its Actor.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
-use pdo_kernel::authorization::authorize;
 use pdo_kernel::event_bus::guarded;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
-use super::{Support, SupportError, ASK};
-use crate::domain::names::{support_session_name_of, SUPPORT_SESSION_PREFIX};
+use super::ports::SupportPlace;
+use super::{Support, SupportError};
 use crate::domain::support_idle::{
     is_terminal_reply, rfc3339, IdleStep, Idleness, SupportChange, SUPPORT_AGENT_CHANGED,
 };
@@ -46,9 +46,7 @@ impl Watched {
 }
 
 impl Support {
-    pub(super) fn watched(
-        &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Watched>> {
+    pub(super) fn watched(&self) -> std::sync::MutexGuard<'_, HashMap<String, Watched>> {
         match self.idle.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
@@ -59,37 +57,23 @@ impl Support {
     /// far is no new answer.
     pub(super) fn start_clock(&self, session: &str) {
         let started = self.starts.fetch_add(1, Ordering::SeqCst) + 1;
-        let watched = Watched::new(self.clock.now(), self.tmux.last_output_at(session), started);
+        let terminal = self.live(session).map(|live| live.terminal);
+        let output = terminal.and_then(|name| self.sessions.tmux.last_output_at(&name));
+        let watched = Watched::new(self.clock.now(), output, started);
         self.watched().insert(session.to_string(), watched);
         self.tell(session, SupportChange::Opened);
     }
 
-    /// End the agent `session`, whoever asks: its tmux session, its clock,
-    /// the agent its record names (its Actor's last choice stays). Whether it
-    /// was alive.
-    pub(super) fn end(&self, session: &str) -> bool {
-        let existed = self.tmux.session_exists(session);
-        self.tmux.kill(session);
-        self.watched().remove(session);
-        let mut record = self.record(session);
-        if record.agent.take().is_some() {
-            if let Err(e) = self.write_record(session, &record) {
-                warn!("Support agent {session}: its record was not written: {e}");
-            }
-        }
-        if existed && self.tmux.session_exists(session) {
-            warn!("Failed to close support agent {session}: the tmux session is still alive");
-        }
-        existed
-    }
-
-    /// Its person typed into the terminal of `session`: when that is an Agent
-    /// de support, its clock starts over. Any other session, nothing.
+    /// Its person typed into the terminal `terminal`: when that is an Agent
+    /// de support's, its clock starts over. Any other session's, nothing.
     /// `bytes` the terminal sends on its own (focus reports, answers to the
     /// harness's queries) are nobody's input.
-    pub fn note_input(&self, session: &str, bytes: &[u8]) {
-        if session.starts_with(SUPPORT_SESSION_PREFIX) && !is_terminal_reply(bytes) {
-            self.input(session);
+    pub fn note_input(&self, terminal: &str, bytes: &[u8]) {
+        if is_terminal_reply(bytes) {
+            return;
+        }
+        if let Some(session) = self.session_of_terminal(terminal) {
+            self.input(&session);
         }
     }
 
@@ -113,11 +97,8 @@ impl Support {
     /// from its person, so the Operation of a question: `session` × `ask` on
     /// its session.
     pub fn keep(&self, actor: &Actor) -> Result<String, SupportError> {
-        let session = support_session_name_of(actor);
-        let operation =
-            Operation::new(ResourceKind::Session, Verb::Action(ASK.into())).on(session.clone());
-        authorize(self.host.as_ref(), actor, &operation).map_err(SupportError::Refused)?;
-        if !self.tmux.session_exists(&session) {
+        let session = self.may_ask(actor)?;
+        if self.live(&session).is_none() {
             return Err(SupportError::NotOpen);
         }
         self.input(&session);
@@ -126,43 +107,47 @@ impl Support {
 
     /// One pass of the watch: the live agents' clocks at the instance's idle
     /// timeout. An agent that outlived a daemon restart starts its clock now;
-    /// one gone on its own is told closed; one idle asks « Still there? »; one
-    /// that went unanswered closes; one that wrote since the last pass is told
-    /// answered.
+    /// one gone on its own is told closed; one idle on the daemon's machine
+    /// asks « Still there? », and closes once it went unanswered; one idle on
+    /// a provided Runner is set aside; one that wrote since the last pass is
+    /// told answered. One its Runner prepares, or set aside, is left alone.
     pub async fn watch_idle_once(&self) {
         let timeout = self.agents.idle_timeout().await;
         let timeout_secs = u32::try_from(timeout.as_secs()).unwrap_or(u32::MAX);
         // The clocks started from here on belong to sessions the list below
         // may not hold yet.
         let listed_after = self.starts.load(Ordering::SeqCst);
-        let live: HashSet<String> = self
-            .tmux
-            .list_pdo_sessions()
-            .into_iter()
-            .filter(|name| name.starts_with(SUPPORT_SESSION_PREFIX))
-            .collect();
-        let outputs: Vec<(String, Option<SystemTime>)> = live
-            .iter()
-            .map(|name| (name.clone(), self.tmux.last_output_at(name)))
-            .collect();
+        let mut live = HashMap::new();
+        for (name, agent) in self.all_live() {
+            let provided = match self.sessions.runs.place(&agent.run_id).await {
+                SupportPlace::On(_) => true,
+                SupportPlace::Here => false,
+            };
+            let output = self.sessions.tmux.last_output_at(&agent.terminal);
+            live.insert(name, (agent, provided, output));
+        }
         let now = self.clock.now();
         let mut changes = Vec::new();
-        let mut to_close = Vec::new();
+        let (mut to_close, mut to_set_aside) = (Vec::new(), Vec::new());
         {
             let mut watched = self.watched();
             let gone: Vec<String> = watched
                 .iter()
-                .filter(|(name, w)| !live.contains(*name) && w.started <= listed_after)
+                .filter(|(name, w)| !live.contains_key(*name) && w.started <= listed_after)
                 .map(|(name, _)| name.clone())
                 .collect();
             for name in gone {
                 watched.remove(&name);
                 changes.push((name, SupportChange::Closed { idle: false }));
             }
-            for (name, output) in outputs {
+            for (name, (agent, provided, output)) in live {
                 let entry = watched
                     .entry(name.clone())
                     .or_insert_with(|| Watched::new(now, output, 0));
+                if agent.is_preparing() {
+                    entry.idleness.input(now);
+                    continue;
+                }
                 if let Some(output) = output {
                     if entry.last_output.is_some_and(|seen| output > seen) {
                         changes.push((
@@ -175,6 +160,15 @@ impl Support {
                     if entry.last_output.is_none_or(|seen| output > seen) {
                         entry.last_output = Some(output);
                     }
+                }
+                if agent.is_set_aside() {
+                    continue;
+                }
+                if provided {
+                    if entry.idleness.ran_out(now, timeout) {
+                        to_set_aside.push((name, agent.run_id));
+                    }
+                    continue;
                 }
                 match entry.idleness.step(now, timeout) {
                     IdleStep::Ask { closes_at } => {
@@ -203,10 +197,37 @@ impl Support {
             if !self.still_unanswered(&name) {
                 continue;
             }
-            if self.end(&name) {
-                info!("Closed support agent {name}: nobody answered « Still there? »");
+            match self.end(&name, None).await {
+                Ok(true) => {
+                    info!("Closed support agent {name}: nobody answered « Still there? »");
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    warn!("Support agent {name}, idle, was not closed: {e:?}");
+                    continue;
+                }
             }
             self.tell(&name, SupportChange::Closed { idle: true });
+        }
+        for (name, run_id) in to_set_aside {
+            self.set_idle_aside(&name, &run_id, timeout_secs).await;
+        }
+    }
+
+    /// Set the agent `session`, without a question for `idle_secs`, aside:
+    /// one at work, or that cannot be, is asked again at the next pass.
+    async fn set_idle_aside(&self, session: &str, run_id: &str, idle_secs: u32) {
+        // Written first: a tab told of it by its Run reads for how long.
+        self.remember(session, |record| record.aside_after_secs = Some(idle_secs));
+        match self.sessions.runs.set_aside(run_id).await {
+            Ok(()) => {
+                info!("Set support agent {session} aside: no question for {idle_secs}s");
+                self.tell(session, SupportChange::SetAside { idle_secs });
+            }
+            Err(why) => {
+                debug!("Support agent {session} is idle and not set aside yet: {why}");
+                self.remember(session, |record| record.aside_after_secs = None);
+            }
         }
     }
 

@@ -18,6 +18,7 @@ use crate::domain::disk_health::{
     one_decimal, sort_heaviest_first, DiskLevel, DiskThresholds, Footprint,
 };
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::Runs;
 use pdo_runner::adapters::disk::{probe_filesystem, FsUsage};
 
@@ -33,7 +34,7 @@ impl Runs {
     /// embedded Runner's), then each provided Runner's last report. The level
     /// is the worst of them all.
     pub async fn read_disk_health(&self, actor: &Actor, thresholds: DiskThresholds) -> DiskHealth {
-        let summaries: Vec<RunSummary> = match self.store.summaries().await {
+        let summaries: Vec<RunSummary> = match self.store.summaries(Sessions::Shown).await {
             Ok(summaries) => summaries
                 .into_iter()
                 .filter(|s| crate::application::archive::queue::holds_disk(self, s))

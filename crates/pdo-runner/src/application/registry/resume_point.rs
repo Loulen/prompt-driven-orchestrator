@@ -4,15 +4,29 @@
 //! there from a lost Runner takes the last Point de reprise and conversation
 //! that Runner left (CORE-528).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use pdo_extension_api::RunnerId;
 use pdo_harness::adapters::transcripts::{conversation_dir_name, moved_conversation};
 use tracing::info;
 
+use crate::application::relay::RunOwner;
 use crate::application::sandboxes::mirrored_conversation;
-use crate::domain::contract::ConversationQuery;
+use crate::domain::contract::{CloneState, ConversationQuery};
+use crate::domain::resume_point::AsideQuery;
+
+/// The provided Runner a Run left, with what it needs to act on the Run's
+/// remote once more: it forgot the Run with its Affectation (a Mise de côté,
+/// a restart of the daemon).
+#[derive(Debug, Clone)]
+pub struct FormerRunner {
+    pub id: RunnerId,
+    /// For whom the git operations of the Run are made.
+    pub owner: RunOwner,
+    /// The daemon's repository of the Run.
+    pub repo: PathBuf,
+}
 
 /// What the registry asks a Run's provided Runner about its Point de reprise.
 impl super::RunnerRegistry {
@@ -41,13 +55,15 @@ impl super::RunnerRegistry {
         run_id: &str,
         working_dir: &Path,
         refs: &[String],
-        last: Option<&RunnerId>,
+        last: Option<&FormerRunner>,
     ) -> anyhow::Result<Option<String>> {
         if let Some(provided) = self.provided_for(run_id) {
             return provided.restore_resume_point(run_id, working_dir, refs);
         }
-        match last.and_then(|id| self.provided(id)) {
-            Some(provided) => provided.restore_resume_point_on_daemon(run_id, working_dir, refs),
+        match last.and_then(|last| Some((self.provided(&last.id)?, last))) {
+            Some((provided, last)) => {
+                provided.restore_resume_point_on_daemon(run_id, working_dir, refs, last)
+            }
             None => Ok(None),
         }
     }
@@ -116,21 +132,45 @@ impl super::RunnerRegistry {
         Ok(true)
     }
 
-    /// Delete the hidden refs of a Run from its remote, `repo` being the
-    /// daemon's repository, through its provided Runner (its creator's
-    /// credentials), or `last`, the provided Runner it was on before it moved
-    /// back to the embedded Runner. Nothing for a Run never on one.
-    pub fn delete_resume_points(
+    /// What the Points de reprise of a Run set aside from `last` hold that no
+    /// branch does ([`ProvidedRunner::work_set_aside`](super::ProvidedRunner::work_set_aside)).
+    /// Blocking: git over the network.
+    pub fn work_set_aside(
         &self,
         run_id: &str,
-        repo: &Path,
-        last: Option<&RunnerId>,
-    ) -> anyhow::Result<usize> {
+        query: &AsideQuery,
+        last: &FormerRunner,
+    ) -> Result<CloneState, String> {
+        match self.provided(&last.id) {
+            Some(provided) => provided.work_set_aside(run_id, query, last),
+            None => Err(format!("no extension provides the Runner `{}`", last.id)),
+        }
+    }
+
+    /// What the copy the Runner `last` keeps of a Run set aside holds that its
+    /// remote does not ([`ProvidedRunner::clone_state`](super::ProvidedRunner::clone_state)).
+    /// Blocking: the Runner's answer.
+    pub fn copy_left_on(
+        &self,
+        run_id: &str,
+        pushed: &[String],
+        last: &RunnerId,
+    ) -> Result<CloneState, String> {
+        match self.provided(last) {
+            Some(provided) => provided.clone_state(run_id, pushed),
+            None => Err(format!("no extension provides the Runner `{last}`")),
+        }
+    }
+
+    /// Delete the hidden refs of a Run from its remote, with its creator's
+    /// credentials, through its provided Runner, or `last`, the provided Runner
+    /// it was on before it was set aside or moved back to the embedded Runner.
+    pub fn delete_resume_points(&self, run_id: &str, last: &FormerRunner) -> anyhow::Result<usize> {
         let provided = self
             .provided_for(run_id)
-            .or_else(|| last.and_then(|id| self.provided(id)));
+            .or_else(|| self.provided(&last.id));
         match provided {
-            Some(provided) => provided.delete_resume_points(run_id, repo),
+            Some(provided) => provided.delete_resume_points(run_id, last),
             None => Ok(0),
         }
     }

@@ -5,6 +5,8 @@
 //! - `GET /sessions/{id}/hosted`: the session, and who drives its terminal
 //!   (`driving`, the Actor of the Pilote or of the one Poste; `null` while no
 //!   one shows it);
+//! - `GET /sessions/hosted?extension=&key=`: the same, for the session that has
+//!   that key now; `404` too when its read is refused;
 //! - `POST /sessions/{id}/terminate`, `POST /sessions/{id}/relaunch`, `PUT
 //!   /sessions/{id}/config` (a configuration): the gesture, answering the
 //!   session as it now stands;
@@ -29,6 +31,7 @@ use pdo_kernel::Actor;
 use serde::Deserialize;
 
 use crate::application::hosted::HostedByIdError;
+use crate::domain::hosted::HostedRecord;
 use crate::Session;
 
 /// `GET /sessions/{id}/hosted`.
@@ -38,14 +41,35 @@ pub(super) async fn read(
     AxumPath(id): AxumPath<String>,
 ) -> Response {
     match session.hosted().read_by_id(&actor, &id) {
-        Ok(record) => {
-            let mut body = serde_json::to_value(&record.session).unwrap_or_default();
-            body["driving"] = serde_json::to_value(session.terminals().registry().driver(&id))
-                .unwrap_or_default();
-            Json(body).into_response()
-        }
+        Ok(record) => view(&session, &record),
         Err(refusal) => refused(refusal),
     }
+}
+
+#[derive(Deserialize)]
+pub(super) struct KeyQuery {
+    extension: String,
+    key: String,
+}
+
+/// `GET /sessions/hosted?extension=&key=`.
+pub(super) async fn read_by_key(
+    State(session): State<Arc<Session>>,
+    Extension(actor): Extension<Actor>,
+    Query(KeyQuery { extension, key }): Query<KeyQuery>,
+) -> Response {
+    match session.hosted().read_by_key(&actor, &extension, &key) {
+        Ok(record) => view(&session, &record),
+        Err(refusal) => refused(refusal.into()),
+    }
+}
+
+/// The session, and who drives its terminal.
+fn view(session: &Session, record: &HostedRecord) -> Response {
+    let mut body = serde_json::to_value(&record.session).unwrap_or_default();
+    body["driving"] = serde_json::to_value(session.terminals().registry().driver(record.id()))
+        .unwrap_or_default();
+    Json(body).into_response()
 }
 
 /// `POST /sessions/{id}/terminate`.
@@ -54,7 +78,7 @@ pub(super) async fn terminate(
     Extension(actor): Extension<Actor>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
-    answer(session.hosted().terminate_by_id(&actor, &id))
+    answer(session.hosted().terminate_by_id(&actor, &id).await)
 }
 
 /// `POST /sessions/{id}/relaunch`.

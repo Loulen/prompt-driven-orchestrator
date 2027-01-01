@@ -3,7 +3,8 @@
 //! its sessions (its nodes', its Pipeline Manager's) stopped, its
 //! Affectation given back. Its nodes still wait for a person, marked set
 //! aside. A person (`pdo run set-aside`, its route) or a Runner provider
-//! (`Host::set_aside_run`) asks for it; the core never decides it alone.
+//! (`Host::set_aside_run`) asks for it; the core decides it alone only for an
+//! idle Agent de support ([`session_run`](crate::application::session_run)).
 //!
 //! Its **Reprise** is in [`resume`]; the Runs that wait for a Runner to
 //! resume go ahead of the new Runs ([`queue`]).
@@ -34,7 +35,7 @@ use crate::application::node::launch::{
 use crate::domain::event::{Event, EventKind};
 use crate::domain::recovery::Conversation;
 use crate::domain::set_aside::{
-    check_with, live_nodes, no_conversation, AsideNode, Asking, LiveNode, SessionFacts,
+    check_with, live_nodes, named, no_conversation, AsideNode, Asking, LiveNode, SessionFacts,
 };
 use crate::domain::{
     projection,
@@ -137,7 +138,10 @@ impl Runs {
                 Err(e) => {
                     return Err(SetAsideRefusal::new(
                         SET_ASIDE_FAILED,
-                        format!("the Point de reprise of the node {node_id} was not pushed: {e:#}"),
+                        format!(
+                            "the Point de reprise of {} was not pushed: {e:#}",
+                            named(node_id)
+                        ),
                     )
                     .on_node(node_id))
                 }
@@ -258,7 +262,11 @@ impl Runs {
             let script = find_node_type(run_state, node_id) == Some("script");
             let resumes = find_launch_session_id(events, node_id, iter).is_some()
                 && match find_launch_harness(events, node_id, iter) {
-                    Some(name) => descriptors.resolve(&name).is_some_and(|d| d.can_resume()),
+                    Some(name) => descriptors.resolve(&name).is_some_and(|d| {
+                        // The agent of a session is only resumed by identity.
+                        let by_id = run_state.session.is_none() || !d.resume_by_id.is_empty();
+                        d.can_resume() && by_id
+                    }),
                     None => true,
                 };
             SessionFacts {

@@ -41,9 +41,9 @@ impl RunnerRegistry {
 impl RunnerRegistry {
     /// Why the waiting Run `run_id` waits, as its provider tells `reader`
     /// ([`RunnerProvider::wait_reason`](pdo_extension_api::RunnerProvider::wait_reason)).
-    /// `None` without a provider, when it has nothing to say (no reason, or
-    /// a blank one), or when it panics (with a warning). A blank remedy or
-    /// link is left unsaid.
+    /// `None` without a provider, or when it has nothing to say (no reason, a
+    /// blank one, a panic, with a warning): then the Runners too old for the
+    /// Run, if any. A blank remedy or link is left unsaid.
     pub fn wait_reason(
         &self,
         run_id: &str,
@@ -58,6 +58,13 @@ impl RunnerRegistry {
             None
         })
         .and_then(said)
+        .or_else(|| {
+            let why = self.too_old_for(run_id)?;
+            Some(
+                pdo_extension_api::WaitReason::new(why)
+                    .with_remedy("Update the pdo of that Runner"),
+            )
+        })
     }
 }
 
@@ -71,6 +78,7 @@ fn said(mut why: pdo_extension_api::WaitReason) -> Option<pdo_extension_api::Wai
     }
     why.remedy = why.remedy.filter(|remedy| !blank(remedy));
     why.link = why.link.filter(|link| !blank(link));
+    why.link_label = why.link_label.filter(|label| !blank(label));
     Some(why)
 }
 

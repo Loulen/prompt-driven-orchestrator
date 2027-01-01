@@ -155,6 +155,21 @@ describe("handleWaitingAlert", () => {
     expect(fetchRun).toHaveBeenCalledTimes(1);
   });
 
+  it("the park of a session's Run alerts nobody, listed or not; that of a pipeline's Run does", async () => {
+    prefs({ notification: true, scope: "all" });
+    const session = { extension: "demo", kind: "Board" };
+    const parked: WsMessage = {
+      type: "event",
+      event: { id: 20, run_id: "r1", ts: "2026-11-08T10:00:00Z", kind: "run_interrupted", node_id: null, iter: null, payload: { reason: "it stopped" } },
+    };
+    await handleWaitingAlert(parked, sources([entry({ session })]), vi.fn());
+    const fetchRun = vi.fn(async () => ({ run_id: "r1", session }) as unknown as RunState);
+    await handleWaitingAlert(parked, sources([], { fetchRun }), vi.fn());
+    expect(shown).toEqual([]);
+    await handleWaitingAlert(parked, sources(mine), vi.fn());
+    expect(shown).toHaveLength(1);
+  });
+
   it("the click opens the Run on its node, once the surfaces are closed", async () => {
     prefs({ notification: true, scope: "all" });
     const open = vi.fn();

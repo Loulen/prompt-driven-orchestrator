@@ -16,7 +16,7 @@ use crate::domain::declared_wait::{
     NodeWaitFacts, WaitRefusal, CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED,
     COMPLETION_NOT_RELEASED_MESSAGE, SOURCE_AGENT_RESUMED,
 };
-use crate::domain::names::{node_session_name, parse_session_name, ParsedSession};
+use crate::domain::names::{node_session_name, parse_session_name, ParsedSession, HOSTED_NODE};
 use crate::domain::proposed_answers::{proposed_answers, ProposedAnswers};
 use crate::domain::secret_request::plan_secret_request;
 
@@ -185,6 +185,27 @@ impl DeclareWait {
         }
     }
 
+    /// The agent of the Run de session `run_id` declares it waits for a
+    /// person, saying `message`: its Operation was asked on the session.
+    pub(crate) async fn on_session_run(
+        &self,
+        run_id: &str,
+        message: Option<&str>,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        let none = ProposedAnswers::default();
+        self.declare(run_id, HOSTED_NODE, 1, CAUSE_DECLARED, message, &none)
+            .await
+    }
+
+    /// The turn of the agent of the Run de session `run_id` ended: the rule of
+    /// [`Self::on_turn_end`], its Operation asked on the session.
+    pub(crate) async fn on_session_turn_end(
+        &self,
+        run_id: &str,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        self.turn_end(run_id, HOSTED_NODE, 1).await
+    }
+
     /// The agent of `(node, iter)` requested the secret `name` (`pdo secret
     /// request`): the run context authorized it and knows the Run lacks it.
     pub async fn on_secret_requested(
@@ -203,8 +224,9 @@ impl DeclareWait {
     /// The harness signalled the turn end of `(node, iter)` (CORE-364, its
     /// `Stop` hook under `claude`): an interactive node now waits on its user,
     /// cause `turn_ended`. `Noop` on a node that is not interactive, that
-    /// already shows another wait — never replaced; a `turn_ended` wait is
-    /// refreshed (CORE-495) — or whose agent still has background work open:
+    /// already shows another wait — never replaced, but for the wait on a
+    /// harness's dialog, answered since; a `turn_ended` wait is refreshed
+    /// (CORE-495) — or whose agent still has background work open:
     /// it waits on that work, whose end will wake it (CORE-496, ADR-0113 §1).
     /// Such a turn end lifts a `turn_ended` wait still shown from an earlier
     /// turn: the agent went back to work before the sweep saw it.

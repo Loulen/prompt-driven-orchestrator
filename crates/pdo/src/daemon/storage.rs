@@ -135,7 +135,7 @@ pub(crate) async fn init_db(db: &sqlx::SqlitePool, repo_root: &Path) -> Result<(
         .await
         .context("failed to create project and provisioning rules tables")?;
     let recorded =
-        pdo_run::adapters::sqlite_event_store::record_legacy_projects(db, repo_root, |path| {
+        pdo_run::adapters::sqlite_legacy_projects::record_legacy_projects(db, repo_root, |path| {
             let db = db.clone();
             async move {
                 Ok(pdo_workspace::adapters::sqlite::first_project_containing(&db, &path).await?)

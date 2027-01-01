@@ -129,6 +129,7 @@ impl Bench {
             interactive: false,
             session_env: vec![],
             iterations,
+            hosted: None,
             unopened: Some(self.unopened(&session)),
         };
         self.runner.launch_node(&command).map(|_| session)
@@ -150,6 +151,8 @@ impl Bench {
             interactive: false,
             session_env: vec![],
             message: None,
+            model: None,
+            hosted: None,
         };
         let resumed = self.runner.resume_node(&command).map(|()| session);
         resumed.map_err(|e| anyhow::anyhow!("{e}"))

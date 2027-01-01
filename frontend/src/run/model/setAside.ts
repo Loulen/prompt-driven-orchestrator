@@ -78,8 +78,24 @@ export interface SetAsideLine {
   title: string;
 }
 
-export const SET_ASIDE_TIP =
-  "Its sessions stopped while it waited for you, and its place on the Runner was given back. An answer resumes it, with its conversation and its files.";
+/**
+ * What its Reprise brings back: its conversation always; its files unless it
+ * has no repository and resumes on another Runner than the one it left.
+ */
+function comesBack(setAside: SetAside): string {
+  const elsewhere = setAside.resuming_on !== givenBackRunner(setAside);
+  return setAside.no_repo && elsewhere
+    ? "its conversation comes back, its folder is empty there"
+    : "its conversation and its files come back";
+}
+
+/** The tooltip of what is set aside: why it stopped, and what an answer brings back. */
+export function setAsideTip(setAside: SetAside | null | undefined): string {
+  const back = setAside?.no_repo
+    ? `with its conversation; without a repository, its files come back only on ${givenBackRunner(setAside)}`
+    : "with its conversation and its files";
+  return `Its sessions stopped while it waited for you, and its place on the Runner was given back. An answer resumes it, ${back}.`;
+}
 
 export function setAsideCanvasLine(setAside: SetAside | null | undefined, nodeCount: number): SetAsideLine | null {
   if (!setAside) return null;
@@ -89,14 +105,14 @@ export function setAsideCanvasLine(setAside: SetAside | null | undefined, nodeCo
         tone: "skipped",
         icon: "moon",
         text: `Set aside since ${clockOf(setAside.since)} · ${awaitingNodes(Math.max(1, nodeCount))} · it takes no place; an answer resumes it`,
-        title: SET_ASIDE_TIP,
+        title: setAsideTip(setAside),
       };
     case "resuming":
       return {
         tone: "running",
         icon: "spinner",
         text: `Resuming on ${resumingRunner(setAside)}…`,
-        title: "Its conversation and its files come back, in about 20 s.",
+        title: `${sentence(comesBack(setAside))}, in about 20 s.`,
       };
     case "waiting":
       return {
@@ -149,7 +165,7 @@ export function setAsideBanner(setAside: SetAside): SetAsideBannerText {
       return {
         tone: "running",
         title: `Resuming on ${resumingRunner(setAside)}`,
-        text: "its conversation and its files come back · about 20 s · your answer goes in once it is back",
+        text: `${comesBack(setAside)} · about 20 s · your answer goes in once it is back`,
         resume: false,
       };
     case "waiting":
@@ -200,5 +216,6 @@ export function resumedLine(lastResume: LastResume | null | undefined, nodeId: s
   const to = lastResume.runner_name ?? "its Runner";
   const from = lastResume.from_name && lastResume.from_name !== lastResume.runner_name ? ` (was on ${lastResume.from_name})` : "";
   const took = lastResume.took_ms != null ? ` · ${Math.max(1, Math.round(lastResume.took_ms / 1000))} s` : "";
-  return `resumed on ${to} at ${clockOf(lastResume.at)}${from}${took} · its conversation and its files came back`;
+  const back = lastResume.folder_empty ? "its conversation came back, its folder is empty" : "its conversation and its files came back";
+  return `resumed on ${to} at ${clockOf(lastResume.at)}${from}${took} · ${back}`;
 }

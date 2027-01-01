@@ -38,13 +38,14 @@ pub(super) async fn hand_over(
         );
         // `SweepFirst`: advance the run + re-drive throttled waiters, THEN fire
         // this node's edges, then the single completion gate.
-        run_advance::complete_node(
+        // Boxed: a debug build polls its callers on a small stack.
+        Box::pin(run_advance::complete_node(
             &tail_state,
             &tail_run,
             &tail_node,
             run_advance::CompletionOrder::SweepFirst,
             complete_when_awaiting_user,
-        )
+        ))
         .await;
         // Nobody listens once the request is gone.
         let _ = done.send(());

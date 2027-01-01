@@ -35,7 +35,12 @@ pub(super) async fn deliver_node(
         harness: deliver.harness.clone(),
         names: deliver.names.clone(),
     };
-    let mut sequenced = side.embedded.deliver_node(request).await?;
+    // Without a repository, no branch to deliver onto: its outputs and its
+    // transcripts alone.
+    let mut sequenced = match &run.url {
+        Some(_) => side.embedded.deliver_node(request).await?,
+        None => super::no_repository::node_ended(side, &deliver),
+    };
     let RunnerEvent::NodeEnded(ended) = &mut sequenced.event else {
         bail!("a delivery answered with something else than a Fin de nœud");
     };
@@ -68,15 +73,18 @@ fn attach(ended: &mut NodeEnded, (outputs, transcripts): (Vec<FileBlob>, Vec<Fil
 }
 
 /// Push the Run's branch (and an isolated node's own) once its work is on
-/// it. A conflict delivered nothing: nothing to push.
+/// it. A conflict delivered nothing: nothing to push; nor does a Run without
+/// a repository.
 fn push_after_delivery(run: &ClonedRun, deliver: &WireDeliver) -> anyhow::Result<()> {
+    let Some(url) = &run.url else {
+        return Ok(());
+    };
     let branch = format!("pdo/run-{}", deliver.key.run_id);
-    files::push_branch(&deliver.run_worktree, &run.url, &branch, &run.git_env)
-        .context(PUSH_FAILED)?;
+    files::push_branch(&deliver.run_worktree, url, &branch, &run.git_env).context(PUSH_FAILED)?;
     if deliver.isolated && !deliver.sub_branch.is_empty() {
         if let Err(e) = files::push_branch(
             &deliver.run_worktree,
-            &run.url,
+            url,
             &deliver.sub_branch,
             &run.git_env,
         ) {

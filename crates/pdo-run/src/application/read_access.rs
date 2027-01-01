@@ -12,6 +12,7 @@
 
 use pdo_kernel::authorization::{authorize_read, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_session::domain::hosted_target::HostedTarget;
 
 use crate::domain::run_summary::RunSummary;
 use crate::domain::state::RunState;
@@ -22,13 +23,22 @@ pub fn read_run(run_id: &str) -> Operation {
     Operation::new(ResourceKind::Run, Verb::Read).on(run_id)
 }
 
+/// The read of the Run `run_id`, launched in `project`: the one of its session
+/// (`session`) when it executes one.
+pub fn read_of(run_id: &str, project: Option<&str>, session: Option<&HostedTarget>) -> Operation {
+    match session {
+        Some(session) => session.operation(Verb::Read),
+        None => read_run(run_id).in_projects(project),
+    }
+}
+
 impl Runs {
     /// Whether `actor` may read the Run `run_id`, in the Projets of the Run.
     pub async fn authorize_read(&self, actor: &Actor, run_id: &str) -> Result<(), Denied> {
         if self.extensions().allows_everything() {
             return Ok(());
         }
-        let operation = self.scoped(read_run(run_id)).await;
+        let operation = self.as_asked(read_run(run_id)).await?;
         authorize_read(self.extensions(), actor, &operation)
     }
 
@@ -51,7 +61,7 @@ impl ReadableRuns<'_> {
         if host.allows_everything() {
             return true;
         }
-        let operation = read_run(run.run_id()).in_projects(run.project_id());
+        let operation = read_of(run.run_id(), run.project_id(), run.session().as_ref());
         authorize_read(host, self.actor, &operation).is_ok()
     }
 
@@ -73,6 +83,8 @@ pub trait ListedRun {
     fn run_id(&self) -> &str;
     /// The Projet recorded on the Run (ADR-0087).
     fn project_id(&self) -> Option<&str>;
+    /// What its session is asked on, for a Run de session: it is read as it.
+    fn session(&self) -> Option<HostedTarget>;
 }
 
 impl ListedRun for RunState {
@@ -82,6 +94,10 @@ impl ListedRun for RunState {
     fn project_id(&self) -> Option<&str> {
         self.project_id.as_deref()
     }
+    fn session(&self) -> Option<HostedTarget> {
+        let session = self.session.as_ref()?;
+        Some(session.target(&self.run_id))
+    }
 }
 
 impl ListedRun for RunSummary {
@@ -90,5 +106,8 @@ impl ListedRun for RunSummary {
     }
     fn project_id(&self) -> Option<&str> {
         self.project_id.as_deref()
+    }
+    fn session(&self) -> Option<HostedTarget> {
+        self.session_target()
     }
 }

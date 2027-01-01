@@ -242,6 +242,18 @@ impl Projects for NoProjects {
     }
 }
 
+/// An Agent de support's instructions, in one line.
+struct PlainInstructions;
+impl SupportInstructions for PlainInstructions {
+    fn instructions<'a>(
+        &'a self,
+        _dir: &'a Path,
+        _away: bool,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async { Ok("You are the support agent.".to_string()) })
+    }
+}
+
 /// An empty bank: nothing to deliver.
 struct NoSkills;
 impl NodeSkills for NoSkills {
@@ -379,6 +391,7 @@ pub async fn build_with(
             tmux_cmd_override: (!b.real_harnesses).then(|| "exec true".to_string()),
             docker_cmd_override: b.docker_cmd_override,
             sandbox_home_override: home.clone(),
+            pdo_bin_override: None,
             private_dirs: None,
         },
     );
@@ -401,9 +414,11 @@ pub async fn build_with(
                 ),
             ),
             runners,
+            session_records: Arc::new(NoSessionRecords),
             waits: Arc::new(NoWaits),
             projects: Arc::new(NoProjects),
             skills: Arc::new(NoSkills),
+            support: Arc::new(PlainInstructions),
             sandbox_profiles: Arc::new(NoProfiles),
             settings: Arc::new(DefaultSettings),
             bank: Arc::new(NoBank),
@@ -492,4 +507,19 @@ pub async fn append_event(state: &TestState, event: &Event) -> anyhow::Result<()
 /// Every event of `run_id`, in append order.
 pub async fn load_events(db: &sqlx::SqlitePool, run_id: &str) -> anyhow::Result<Vec<Event>> {
     sqlite_event_store::load(db, run_id).await
+}
+
+/// No session is executed by a Run.
+struct NoSessionRecords;
+
+impl pdo_run::application::ports::SessionRecords for NoSessionRecords {
+    fn follow(&self, _: pdo_session::domain::hosted::HostedRecord, _: i64) {}
+    fn follow_at_boot(&self, _: Vec<(pdo_session::domain::hosted::HostedRecord, i64)>) {}
+    fn by_id(&self, _: &str) -> Option<pdo_session::domain::hosted::HostedRecord> {
+        None
+    }
+    fn forget(&self, _: &str) {}
+    fn all(&self) -> Vec<pdo_session::domain::hosted::HostedRecord> {
+        Vec::new()
+    }
 }

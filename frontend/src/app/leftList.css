@@ -71,6 +71,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .lp-pipe.lp-opener {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .lp-opener > svg {
+    flex: none;
+  }
+  .lp-opener__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .lp-pipe.lp-failed {
     color: var(--color-st-failed);
   }

@@ -3,6 +3,7 @@ import { useDaemonSocket } from "../../run/store/useDaemonSocket";
 import { ApiError } from "../../shared/http/client";
 import { fetchTerminalZoom, putTerminalZoom } from "../api/sessions";
 import { clampTerminalZoom, DEFAULT_TERMINAL_ZOOM } from "../model/terminalZoom";
+import { useStandingSession } from "./useStandingSession";
 
 /** The Zoom du terminal of one session, live. */
 export interface TerminalZoomState {
@@ -23,7 +24,8 @@ export interface TerminalZoomState {
  * Poste, by the Host or the API reaches every terminal that shows it. Read
  * again after each resync of the stream.
  */
-export function useTerminalZoom(session: string): TerminalZoomState {
+export function useTerminalZoom(named: string): TerminalZoomState {
+  const session = useStandingSession(named);
   const { subscribe } = useDaemonSocket();
   // Keyed by the session it is about: another session starts at 100 %, unread.
   const [heard, setHeard] = useState<{ session: string; zoom: number; hosted: boolean | null }>({

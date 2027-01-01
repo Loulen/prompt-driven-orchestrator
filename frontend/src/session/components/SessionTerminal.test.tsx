@@ -7,27 +7,36 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WsMessage } from "../../run/model/liveStream";
 
-const { subscribers, terminalProps, mounts, fetchZoom, putZoom } = vi.hoisted(() => ({
+const { subscribers, terminalProps, mounts, fetchZoom, putZoom, fetchHosted, fetchByKey } = vi.hoisted(() => ({
   subscribers: [] as ((msg: WsMessage) => void)[],
   terminalProps: [] as Record<string, unknown>[],
   mounts: { count: 0 },
   fetchZoom: vi.fn(),
   putZoom: vi.fn(),
+  fetchHosted: vi.fn(),
+  fetchByKey: vi.fn(),
 }));
 
-const subscribe = (listener: (msg: WsMessage) => void) => {
-  subscribers.push(listener);
-  return () => {
-    subscribers.splice(subscribers.indexOf(listener), 1);
+vi.mock("../../run/store/useDaemonSocket", () => {
+  // As the stream's: a listener subscribed twice is one, gone at the first leave.
+  const subscribe = (listener: (msg: WsMessage) => void) => {
+    if (!subscribers.includes(listener)) subscribers.push(listener);
+    return () => {
+      const at = subscribers.indexOf(listener);
+      if (at >= 0) subscribers.splice(at, 1);
+    };
   };
-};
-vi.mock("../../run/store/useDaemonSocket", () => ({
-  useDaemonSocket: () => ({ status: "connected", subscribe }),
-}));
+  return { subscribe, useDaemonSocket: () => ({ status: "connected", subscribe }) };
+});
 
 vi.mock("../api/sessions", () => ({
   fetchTerminalZoom: (session: string) => fetchZoom(session),
   putTerminalZoom: (session: string, zoom: number) => putZoom(session, zoom),
+}));
+
+vi.mock("../api/hostedSessions", () => ({
+  fetchHostedSession: (session: string) => fetchHosted(session),
+  fetchHostedSessionByKey: (extension: string, key: string) => fetchByKey(extension, key),
 }));
 
 // The core's terminal, as the extensions get it: what it is handed.
@@ -57,7 +66,12 @@ import { ApiError } from "../../shared/http/client";
 const HOSTED = "pdo-hosted-1a2b3c";
 
 function emit(msg: WsMessage) {
-  act(() => subscribers.forEach((listener) => listener(msg)));
+  act(() => [...subscribers].forEach((listener) => listener(msg)));
+}
+
+/** What the core's terminal is told it waits for before it connects. */
+function unattached() {
+  return terminalProps.at(-1)!.unattached;
 }
 
 function fontScale() {
@@ -70,6 +84,10 @@ beforeEach(() => {
   toasts.length = 0;
   fetchZoom.mockReset();
   putZoom.mockReset();
+  fetchHosted.mockReset();
+  fetchHosted.mockImplementation(async (id: string) => ({ id, state: "running" }));
+  fetchByKey.mockReset();
+  fetchByKey.mockRejectedValue(new ApiError("no hosted session", { status: 404 }));
   fetchZoom.mockImplementation(async (session: string) =>
     session.startsWith("pdo-hosted-") ? { zoom: 125, hosted: true } : { zoom: 100, hosted: false },
   );
@@ -107,6 +125,54 @@ describe("the exported session terminal", () => {
     // Another session's change is not this one's.
     emit({ type: "hosted_session_changed", session: { id: "pdo-hosted-other", terminal_zoom: 50 } });
     expect(fontScale()).toBe(1.5);
+  });
+
+  describe("of a session of an earlier version, relaunched as a Run", () => {
+    // Each test has its own: a page follows one for its whole life.
+    function relaunched(name: string) {
+      const old = { id: `pdo-hosted-${name}`, extension: "test", key: name, state: "ended" } as const;
+      const run = { ...old, id: `pdo-${name}-__session__-iter-1`, run_id: name, state: "running", terminal_zoom: 150 } as const;
+      fetchHosted.mockImplementation(async (id: string) => (id === old.id ? old : run));
+      fetchZoom.mockImplementation(async (id: string) => ({ zoom: id === old.id ? 125 : 150, hosted: true }));
+      return { old, run };
+    }
+    const shows = (id: string) =>
+      waitFor(() => expect(terminalProps.at(-1)).toMatchObject({ session: id, unattached: undefined }));
+
+    it("goes on with it", async () => {
+      const { old, run } = relaunched("t1");
+      render(<SessionTerminal session={old.id} />);
+      await shows(old.id);
+      emit({ type: "hosted_session_changed", session: run });
+      await shows(run.id);
+      await waitFor(() => expect(fontScale()).toBe(1.5));
+    });
+
+    // Full screen: the detail leaves, the terminal alone goes on.
+    it("goes on with it once another brick of the page is gone", async () => {
+      const { old, run } = relaunched("t2");
+      const page = (detail: boolean) => (
+        <>
+          {detail && <TerminalZoom session={old.id} />}
+          <SessionTerminal session={old.id} />
+        </>
+      );
+      const { rerender } = render(page(true));
+      await shows(old.id);
+      rerender(page(false));
+      emit({ type: "hosted_session_changed", session: run });
+      await shows(run.id);
+    });
+
+    it("goes on with it after a resync, when its relaunch was missed", async () => {
+      const { old, run } = relaunched("t3");
+      render(<SessionTerminal session={old.id} />);
+      await shows(old.id);
+      fetchByKey.mockResolvedValue(run);
+      emit({ type: "resync" });
+      await shows(run.id);
+      expect(fetchByKey).toHaveBeenCalledWith("test", "t3");
+    });
   });
 
   it("combines the zoom the host imposes with the session's", async () => {
@@ -153,6 +219,104 @@ describe("the exported session terminal", () => {
     expect(mounts.count, "not before its process is up").toBe(1);
     emit({ type: "hosted_session_changed", session: { id: HOSTED, state: "running" } });
     expect(mounts.count).toBe(2);
+  });
+
+  describe("a session that is not up yet (CORE-744)", () => {
+    const at = (state: string) => ({ id: HOSTED, state });
+    const changed = (state: string) =>
+      emit({ type: "hosted_session_changed", session: { id: HOSTED, state } } as WsMessage);
+
+    it("connects to one opened while it was starting only once it runs", async () => {
+      fetchHosted.mockResolvedValue(at("starting"));
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBe("starting"));
+      changed("starting");
+      expect(unattached()).toBe("starting");
+      changed("running");
+      expect(unattached()).toBeUndefined();
+    });
+
+    it("connects to one whose agent asks at once: its running was not seen", async () => {
+      fetchHosted.mockResolvedValue(at("starting"));
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBe("starting"));
+      changed("awaiting_user");
+      expect(unattached()).toBeUndefined();
+    });
+
+    it("connects to nothing before it knows, and to a session that runs at once", async () => {
+      let answer: (session: unknown) => void = () => {};
+      fetchHosted.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      mounts.count = 0;
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(fontScale()).toBe(1.25));
+      expect(unattached()).toBe("probing");
+      await act(async () => answer(at("running")));
+      expect(unattached()).toBeUndefined();
+      expect(mounts.count).toBe(1);
+    });
+
+    it("does not go back to starting on an answer older than what it heard", async () => {
+      let answer: (session: unknown) => void = () => {};
+      fetchHosted.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(fontScale()).toBe(1.25));
+      changed("running");
+      await act(async () => answer(at("starting")));
+      expect(unattached()).toBeUndefined();
+    });
+
+    it("reads it again after a resync, which replays nothing", async () => {
+      fetchHosted.mockResolvedValue(at("starting"));
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBe("starting"));
+      fetchHosted.mockResolvedValue(at("running"));
+      emit({ type: "resync" });
+      await waitFor(() => expect(unattached()).toBeUndefined());
+    });
+
+    it("waits again while a relaunch waits", async () => {
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBeUndefined());
+      changed("ended");
+      expect(unattached(), "its last screen stays").toBeUndefined();
+      changed("starting");
+      expect(unattached()).toBe("starting");
+    });
+
+    it("connects to one set aside only once its resume is done, its state unchanged meanwhile", async () => {
+      const aside = (phase: string) => ({ id: HOSTED, state: "awaiting_user", set_aside: { since: "t", phase } });
+      fetchHosted.mockResolvedValue(aside("resuming"));
+      mounts.count = 0;
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBe("set_aside"));
+      emit({ type: "hosted_session_changed", session: aside("resuming") } as WsMessage);
+      expect(unattached()).toBe("set_aside");
+      expect(mounts.count).toBe(1);
+      changed("running");
+      expect(unattached()).toBeUndefined();
+      expect(mounts.count, "it connects anew").toBe(2);
+    });
+
+    it("lets go of a session set aside while it shows it, and connects anew when it is back", async () => {
+      mounts.count = 0;
+      render(<SessionTerminal session={HOSTED} />);
+      await waitFor(() => expect(unattached()).toBeUndefined());
+      const aside = { id: HOSTED, state: "awaiting_user", set_aside: { since: "t", phase: "set_aside" } };
+      emit({ type: "hosted_session_changed", session: aside } as WsMessage);
+      expect(unattached()).toBe("set_aside");
+      // It waits for a person again at once: its running was not seen.
+      changed("awaiting_user");
+      expect(unattached()).toBeUndefined();
+      expect(mounts.count).toBe(2);
+    });
+
+    it("connects at once to a session whose state it cannot read", async () => {
+      fetchHosted.mockRejectedValue(new ApiError("no such session", { status: 404 }));
+      render(<SessionTerminal session="pdo-run1-impl-iter-1" />);
+      await waitFor(() => expect(screen.getByTestId("core-terminal")).toBeInTheDocument());
+      await waitFor(() => expect(unattached()).toBeUndefined());
+    });
   });
 
   it("keeps 100 % when the zoom cannot be read", async () => {

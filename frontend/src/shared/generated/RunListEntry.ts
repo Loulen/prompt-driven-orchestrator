@@ -7,6 +7,7 @@ import type { PreparationFailure } from "./PreparationFailure";
 import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
 import type { RunStatus } from "./RunStatus";
+import type { SessionOpener } from "./SessionOpener";
 import type { SetAside } from "./SetAside";
 
 export type RunListEntry = { run_id: string, pipeline_name: string, status: RunStatus, 
@@ -112,6 +113,11 @@ archive_incomplete?: ArchiveIncomplete,
  */
 effective_repo: string, 
 /**
+ * It runs in a container, where its shell opens; absent for a Run on the
+ * machine.
+ */
+sandboxed?: boolean, 
+/**
  * The Projet the Run was launched in (ADR-0087): the group the list
  * ranks it under. Absent for a Run launched in no Projet.
  */
@@ -140,4 +146,9 @@ queue_rank?: number,
  * A Run set aside (ADR-0133): where its Reprise stands, with its place
  * among the Runs that wait for a Runner to resume. Absent for any other.
  */
-set_aside?: SetAside, };
+set_aside?: SetAside, 
+/**
+ * What opened it, for a Run de session (`?sessions=shown` or `only`):
+ * what its row says in place of a Pipeline. Absent for any other Run.
+ */
+session?: SessionOpener, };

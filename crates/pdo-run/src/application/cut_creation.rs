@@ -250,27 +250,24 @@ impl Runs {
         if !run.place.no_repo && run.place.run_dir.is_some() {
             return true;
         }
-        let repo = (!run.place.no_repo).then(|| effective_repo_root(self, run));
+        let repo = effective_repo_root(self, run);
         let harnesses = crate::application::agent_chain::run_harnesses_of(self, run_id, run).await;
         let request = harnesses.asked_in(
             AssignmentRequest::new(run_id)
                 .in_project(run.project_id.clone())
                 .by(run.created_by.clone())
+                .without_repository(run.place.no_repo)
                 .sandboxed(!run.sandbox.is_off()),
         );
         let floor = self.floor_of_waiting(run);
-        let placed = {
-            let (runners, floor) = (self.runners().clone(), floor.clone());
-            let ask = move || floor.place(&runners, request, repo.as_deref());
-            tokio::task::spawn_blocking(ask).await
-        };
-        match placed {
+        match floor.place(self.runners(), request, repo).await {
             Ok(Placed::On(affectation)) => match affectation.runner {
                 Some(runner) => {
                     // Its preparation says when it is there (as at a creation).
                     self.runners().record(run_id, None);
                     let name = affectation.name.unwrap_or_else(|| runner.to_string());
-                    self.begin_preparation(run_id, runner, name).await;
+                    self.begin_preparation(run_id, runner, name, run.place.no_repo)
+                        .await;
                     false
                 }
                 None => self.raise_cut(run_id, &floor).await,

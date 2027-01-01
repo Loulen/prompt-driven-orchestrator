@@ -1,8 +1,7 @@
 //! The coarse tiers of the agentic-profile chain (ADR-0057, amended by ADR-0118): the Projet, the Défaut d'un Acteur, the
 //! instance and its legacy defaults, and the profiles snapshot — read fresh,
 //! each degrading to transparent on a store error, so a lookup never fails a
-//! spawn. A node's spawn lays its Node and Run tiers over them; a Session
-//! hébergée resolves on them alone.
+//! spawn. A node's spawn lays its Node and Run tiers over them.
 
 use std::collections::BTreeMap;
 
@@ -16,11 +15,15 @@ use crate::application::settings::{stored_default_harness, stored_default_harnes
 use crate::domain::state::RunState;
 use crate::Runs;
 
-/// The Actor whose Défaut applies to a Run: the Dernier éditeur of the
-/// Trigger that fired it, else its Créateur. `None` on a Run older than
+/// The Actor whose Défaut applies to a Run: whoever started the session it
+/// executes last, else the Dernier éditeur of the Trigger that fired it, else
+/// its Créateur. `None` on a Run older than
 /// either was recorded.
 pub fn author_of(run: &RunState) -> Option<&Actor> {
-    run.trigger_editor.as_ref().or(run.created_by.as_ref())
+    let starter = run.session.as_ref().and_then(|s| s.starter.as_ref());
+    starter
+        .or(run.trigger_editor.as_ref())
+        .or(run.created_by.as_ref())
 }
 
 /// The Projet, Acteur and instance tiers, and the one profiles snapshot every
@@ -88,18 +91,6 @@ impl CoarseTiers {
     pub fn resolve(&self, tiers: &agent_choice::Tiers<'_>) -> agent_choice::Resolved {
         agent_choice::resolve(tiers, &self.profiles, agent_choice::DEFAULT_PROFILE_ID)
     }
-}
-
-/// The combination of a session outside any Run (a Session hébergée): the
-/// Projet it works in, then the Défaut of the Actor who opens it, then the
-/// instance — harness, model and effort from the first explicit tier.
-pub async fn resolve_outside_run(
-    runs: &Runs,
-    project: Option<&str>,
-    actor: Option<&Actor>,
-) -> agent_choice::Resolved {
-    let coarse = CoarseTiers::read(runs, project, actor).await;
-    coarse.resolve(&coarse.tiers())
 }
 
 /// The harnesses a Run can launch, as its Affectation is asked with them.

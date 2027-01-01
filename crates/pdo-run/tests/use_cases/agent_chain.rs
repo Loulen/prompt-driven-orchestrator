@@ -1,10 +1,9 @@
 //! CORE-381: the coarse tiers of the agentic-profile chain — the Projet, the
-//! Défaut d'un Acteur and the instance — as a spawn and a Session hébergée
-//! read them.
+//! Défaut d'un Acteur and the instance — as a spawn reads them.
 
-use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo, Tier, Via};
+use pdo_harness::agent_choice::{AgentChoice, Resolved, ResolvedCombo, Tier, Via};
 use pdo_kernel::Actor;
-use pdo_run::application::agent_chain::{author_of, resolve_outside_run};
+use pdo_run::application::agent_chain::{author_of, CoarseTiers};
 use pdo_run::application::ports::InstanceDefaults;
 use pdo_run::domain::event::{Event, EventKind};
 use pdo_run::domain::projection::project;
@@ -34,6 +33,12 @@ fn seed_profiles(w: &World) {
     profiles.insert("all_purpose".into(), combo("claude", "opus", "medium"));
 }
 
+/// What the coarse tiers resolve to, without a Node nor a Run tier.
+async fn resolve(w: &World, project: Option<&str>, actor: Option<&Actor>) -> Resolved {
+    let coarse = CoarseTiers::read(&w.runs, project, actor).await;
+    coarse.resolve(&coarse.tiers())
+}
+
 #[tokio::test]
 async fn the_defaut_of_the_actor_supplies_harness_model_and_effort() {
     let w = world();
@@ -43,7 +48,7 @@ async fn the_defaut_of_the_actor_supplies_harness_model_and_effort() {
         .lock()
         .unwrap()
         .push((alice(), "cheap".into()));
-    let resolved = resolve_outside_run(&w.runs, None, Some(&alice())).await;
+    let resolved = resolve(&w, None, Some(&alice())).await;
     assert_eq!(resolved.tier, Tier::Actor);
     assert_eq!(resolved.combo, combo("claude", "claude-haiku-5-5", "high"));
     assert_eq!(
@@ -53,7 +58,7 @@ async fn the_defaut_of_the_actor_supplies_harness_model_and_effort() {
         }
     );
     // Another Actor, without a Défaut: today's behaviour, the floor.
-    let resolved = resolve_outside_run(&w.runs, None, Some(&Actor::LocalOperator)).await;
+    let resolved = resolve(&w, None, Some(&Actor::LocalOperator)).await;
     assert_eq!(resolved.tier, Tier::Default);
 }
 
@@ -74,7 +79,7 @@ async fn the_projet_profile_wins_over_the_defaut() {
         .unwrap(),
     ));
     w.projects.0.lock().unwrap().push(project);
-    let resolved = resolve_outside_run(&w.runs, Some("p1"), Some(&alice())).await;
+    let resolved = resolve(&w, Some("p1"), Some(&alice())).await;
     assert_eq!(resolved.tier, Tier::Project);
     assert_eq!(resolved.combo.model.as_deref(), Some("opus"));
 }
@@ -94,7 +99,7 @@ async fn a_deleted_defaut_resolves_at_the_instance() {
         }),
         ..Default::default()
     });
-    let resolved = resolve_outside_run(&w.runs, None, Some(&alice())).await;
+    let resolved = resolve(&w, None, Some(&alice())).await;
     assert_eq!(resolved.tier, Tier::Instance);
     assert_eq!(resolved.warnings.len(), 1);
     assert_eq!(resolved.warnings[0].tier, Tier::Actor);

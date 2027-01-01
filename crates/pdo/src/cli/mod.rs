@@ -268,8 +268,8 @@ pub enum Commands {
         #[command(subcommand)]
         action: SessionAction,
     },
-    /// Your support agent: an agent the core holds for you outside any Run,
-    /// with your rights. Open it on a profile or a harness, ask it, read it,
+    /// Your support agent: an agent the core opens for you in a Run of
+    /// its own, with your rights. Open it on a profile or a harness, ask it, read it,
     /// close it. Exits 4 when you ask with none open.
     Support {
         #[command(subcommand)]

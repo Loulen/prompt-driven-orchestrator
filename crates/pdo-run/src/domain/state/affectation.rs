@@ -107,6 +107,10 @@ pub struct PreparationFailure {
     pub runner_name: String,
     /// The phase the preparation failed in.
     pub phase: PreparationPhase,
+    /// The Run has no repository: its Runner cloned nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub no_repo: bool,
     /// What went wrong, without what to do about it.
     pub cause: String,
     /// What to do about it, when the failure says.
@@ -140,6 +144,7 @@ impl PreparationFailure {
             runner: preparation.runner.clone(),
             runner_name: preparation.runner_name.clone(),
             phase: preparation.phase,
+            no_repo: preparation.no_repo,
             cause,
             remedy: text("remedy"),
             code: text("code"),
@@ -156,6 +161,11 @@ pub struct RunPreparation {
     /// How the provider names that Runner to people; its id without one.
     pub runner_name: String,
     pub phase: PreparationPhase,
+    /// The Run has no repository: its Runner makes its folder, and clones
+    /// nothing in the `cloning` phase.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub no_repo: bool,
 }
 
 /// How far the preparation of a Run on its Runner went.
@@ -164,7 +174,7 @@ pub struct RunPreparation {
 #[serde(rename_all = "snake_case")]
 pub enum PreparationPhase {
     /// Its branch pushed, then cloned on the Runner with its secondary
-    /// repositories.
+    /// repositories; its folder made there, for a Run without a repository.
     Cloning,
     /// Cloned; its provisioning rules applied there.
     Provisioning,
@@ -181,6 +191,15 @@ impl PreparationPhase {
 }
 
 impl RunPreparation {
+    /// What its Runner does, as people read it: the word of its phase, or
+    /// what `cloning` is for a Run without a repository.
+    pub fn doing(&self) -> &'static str {
+        match self.phase {
+            PreparationPhase::Cloning if self.no_repo => "making its folder",
+            phase => phase.word(),
+        }
+    }
+
     /// The preparation a `RunPreparing` payload describes; `None` without a
     /// Runner.
     pub fn of_payload(payload: Option<&serde_json::Value>) -> Option<Self> {
@@ -196,10 +215,12 @@ impl RunPreparation {
             .cloned()
             .and_then(|phase| serde_json::from_value(phase).ok())
             .unwrap_or(PreparationPhase::Cloning);
+        let no_repo = payload.get("no_repo").and_then(|v| v.as_bool()) == Some(true);
         Some(Self {
             runner,
             runner_name,
             phase,
+            no_repo,
         })
     }
 }

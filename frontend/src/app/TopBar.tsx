@@ -5,6 +5,7 @@ import ExtensionBanner from "../shared/extensions/ExtensionBanner";
 import ExtensionDecorations from "../shared/extensions/ExtensionDecorations";
 import ExtensionNavigation from "../shared/extensions/ExtensionNavigation";
 import ExtensionPageHost from "../shared/extensions/ExtensionPageHost";
+import { useSettingsAttention } from "../shared/extensions/pageCounter";
 import ExtensionTopbarEnd from "../shared/extensions/ExtensionTopbarEnd";
 import { BrandMark } from "../shared/ui/brand/BrandMark";
 import { SettingsIcon, StatsIcon } from "../shared/ui/brand/AccentIcons";
@@ -123,14 +124,7 @@ export default function TopBar({
             data-testid="open-stats"
           />
           <DarkModeToggle />
-          <IconButton
-            icon={SettingsIcon}
-            label="Settings"
-            pressed={settingsOpen}
-            className="sh-tb__surface"
-            onClick={onOpenSettings}
-            data-testid="open-settings"
-          />
+          <SettingsButton open={settingsOpen} onClick={onOpenSettings} />
           {/* 0.8: the `topbar/account` components, at the far right (none without extension). */}
           <ExtensionDecorations<DecorationContext>
             location="topbar/account"
@@ -161,6 +155,24 @@ function NewRunButton({ onNewRun }: { onNewRun: () => void }) {
       disabledReason={noRunReason}
       onClick={onNewRun}
       data-testid="topbar-new-run"
+    />
+  );
+}
+
+/** Settings, with what the extensions' pages there ask attention for (contract 1.10). */
+function SettingsButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  const { count, detail } = useSettingsAttention();
+  return (
+    <IconButton
+      icon={SettingsIcon}
+      label="Settings"
+      aria-label={count ? `Settings, ${count}` : "Settings"}
+      description={count ? detail : undefined}
+      badge={count || null}
+      pressed={open}
+      className="sh-tb__surface"
+      onClick={onClick}
+      data-testid="open-settings"
     />
   );
 }

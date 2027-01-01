@@ -222,9 +222,10 @@ pub async fn complete_node(
             retry_waiting_nodes(state).await;
         }
         CompletionOrder::SweepFirst => {
-            advance_run(state, run_id).await;
-            retry_waiting_nodes(state).await;
-            fire_edges(state, run_id, completed_node_id).await;
+            // Boxed: a debug build polls them on a small stack.
+            Box::pin(advance_run(state, run_id)).await;
+            Box::pin(retry_waiting_nodes(state)).await;
+            Box::pin(fire_edges(state, run_id, completed_node_id)).await;
         }
     }
 

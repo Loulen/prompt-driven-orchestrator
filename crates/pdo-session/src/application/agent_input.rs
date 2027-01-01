@@ -19,15 +19,16 @@ use std::time::Duration;
 
 use pdo_harness::probes::Keystroke;
 use pdo_harness::registry::{InputProfile, TYPING_PACE_MS};
-use pdo_kernel::authorization::{authorize, Denied};
+use pdo_kernel::authorization::Denied;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::Actor;
 use std::collections::HashMap;
 
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tracing::info;
 
-use crate::application::declared_wait::{node_target, TypedInput};
+use crate::application::declared_wait::TypedInput;
+use crate::application::pilot_guard::authorize_text;
 use crate::application::ports::{
     NoInputProfiles, NoRunProjects, NodeInputs, NodeWaits, RunProjects, Tmux,
 };
@@ -275,10 +276,15 @@ impl AgentInput {
         run_id: &str,
         node_id: &str,
     ) -> Result<(), InputError> {
-        let operation = Operation::new(ResourceKind::Node, Verb::Action("send_text".into()))
-            .on(node_target(run_id, node_id))
-            .in_projects(self.projects.projects_of_run(run_id).await);
-        authorize(self.host.as_ref(), actor, &operation).map_err(InputError::Refused)
+        authorize_text(
+            self.host.as_ref(),
+            self.projects.as_ref(),
+            actor,
+            run_id,
+            node_id,
+        )
+        .await
+        .map_err(InputError::Refused)
     }
 
     /// The live session of `(run, node, iter)`, no other poste driving it,

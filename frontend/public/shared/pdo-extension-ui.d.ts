@@ -769,12 +769,13 @@ export function personColor(person: { name?: string; actor?: Actor | null }): st
 // ---------------------------------------------------------------- the session terminal (since 0.19)
 
 /** The core's session terminal, for any session by its id: its tmux session's
- *  name (a Session hébergée's `id`, `pdo-hosted-…`). Poste, Pilote, Spectateur
+ *  name (a Session hébergée's `id`). Poste, Pilote, Spectateur
  *  and Prise de main, resizing and reconnection are the core's; no xterm to
  *  ship, no protocol to write. Its text follows the session's Zoom du terminal
  *  (live, the same on every Poste) times the `zoom` the host imposes. It fills
- *  its parent, which needs a height. A Session hébergée relaunched after it
- *  ended is connected to anew. Since 0.19. */
+ *  its parent, which needs a height. A Session hébergée is connected to once it
+ *  is started (until then its screen says so), and anew when it is relaunched
+ *  after it ended or resumes after it was set aside. Since 0.19. */
 export function SessionTerminal(props: {
   session: string;
   /** A zoom the host imposes, as a factor (`1`: none). */
@@ -808,8 +809,8 @@ export function TerminalZoom(props: { session: string }): ReactNode;
 
 // ---------------------------------------------------------------- the detail of a Session hébergée (since 0.19)
 // The bricks of a session's detail: the extension lays them out (a drawer, a
-// pane) and adds its own around them. Each takes the session's id (its `id`,
-// `pdo-hosted-…`) and follows it live; they share one subscription per session.
+// pane) and adds its own around them. Each takes the session's id (its `id`)
+// and follows it live; they share one subscription per session.
 
 export type HostedKind = "agent" | "shell";
 export type HostedState = "starting" | "running" | "awaiting_user" | "ended";
@@ -822,6 +823,20 @@ export interface HostedConfig {
   prompt?: string | null;
 }
 
+/** A Session hébergée set aside: its Run gave its place on a Runner back. Since 1.17. */
+export interface HostedSetAside {
+  since: string;
+  /** `waiting`: its resume was asked, no Runner has a place. */
+  phase: "set_aside" | "waiting" | "resuming";
+  runner_name?: string;
+  /** The Runner it resumes on, while `resuming`. */
+  resuming_on?: string;
+  /** Whether an answer is kept for its agent. */
+  answered?: boolean;
+  /** Why its last resume was refused. */
+  refusal?: string;
+}
+
 /** A Session hébergée, as the core records it. */
 export interface HostedSession {
   id: string;
@@ -829,13 +844,29 @@ export interface HostedSession {
   key: string;
   kind: HostedKind;
   config: HostedConfig;
-  folder: { kind: "path"; path: string } | { kind: "project_repo" } | { kind: "home" };
+  /** Where it works: a folder of the daemon's machine, used as it is, or one of
+   *  its own (`repository_copy`, `empty`, since 1.13). */
+  folder:
+    | { kind: "path"; path: string }
+    | { kind: "project_repo" }
+    | { kind: "home" }
+    | { kind: "repository_copy"; repository?: string; branch?: string }
+    | { kind: "empty" };
   cwd: string;
   project: string | null;
   started_by: Actor | null;
   state: HostedState;
   end_reason: "terminated" | "exited" | null;
   wait_message?: string | null;
+  /** Why it is not started yet, while it is `starting` and waits for a place. Since 1.13. */
+  waiting?: { reason: string; remedy?: string; link?: string; link_label?: string } | null;
+  /** While it is set aside: it holds no process and no place, still `awaiting_user`. Since 1.17. */
+  set_aside?: HostedSetAside | null;
+  /** Whether a question its agent asks in its harness's own dialog puts it in
+   *  `awaiting_user` by itself, and its answer lifts the wait. Since 1.13. */
+  question_hooks?: boolean;
+  /** The Run that executes it. Since 1.13. */
+  run_id?: string | null;
   terminal_zoom: number;
   created_at: string;
   updated_at: string;
@@ -851,7 +882,7 @@ export interface HostedLiveArtifact {
 /** One entry of its journal: what happened to it, when, by whom. */
 export interface HostedSessionEvent {
   at: string;
-  kind: "opened" | "running" | "awaiting_user" | "resumed" | "terminated" | "exited" | "relaunched" | "configured";
+  kind: "opened" | "running" | "awaiting_user" | "set_aside" | "resumed" | "terminated" | "exited" | "relaunched" | "configured";
   by?: Actor;
   message?: string;
 }
@@ -861,7 +892,9 @@ export interface HostedSessionEvent {
  *  Poste); `error.status` is `403` when the Actor may not read it, `404` when
  *  there is no such session (or it was forgotten). Each gesture is the
  *  Opération its extension's would be (`session` × `terminate`, `relaunch`,
- *  `configure`) and rejects with the refusal. Since 0.19. */
+ *  `configure`) and rejects with the refusal. A session an earlier version
+ *  opened takes another id when it is relaunched: the hook and the bricks follow
+ *  it, and `session.id` is its id then. Since 0.19. */
 export function useHostedSession(session: string): {
   session: (HostedSession & { driving: Actor | null }) | null;
   live: HostedLiveArtifact[];
@@ -880,10 +913,11 @@ export function useHostedSession(session: string): {
 export function SessionHeader(props: { session: string; name?: string; context?: ReactNode; actions?: ReactNode }): ReactNode;
 
 /** Its gestures: the host's buttons first (`children`: « Full screen »…), then Terminate while
- *  it lives, Relaunch once ended; a refusal shows under them and in a toast. */
+ *  it lives, Relaunch once ended (not a shell, which none opens any more); a refusal shows under them and in a toast. */
 export function SessionActions(props: { session: string; children?: ReactNode }): ReactNode;
 
-/** « Waiting for you » and what its agent asked, while it waits; nothing otherwise. */
+/** « Waiting for you » and what its agent asked, while it waits; « Waiting for a
+ *  place » and why, while nothing runs it yet (since 1.13); nothing otherwise. */
 export function SessionWaiting(props: { session: string }): ReactNode;
 
 /** Its tabs: Details (`details`, what the host composes), Events, then the

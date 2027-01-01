@@ -6,13 +6,16 @@
 //!   cargo test -p pdo-daemon --test it demo_daemon -- --ignored --nocapture
 //! ```
 //!
-//! - `PDO_DEMO_PORT`: the port, `6280` by default. It binds `127.0.0.1`.
+//! - `PDO_DEMO_PORT`: the port, `6280` by default.
+//! - `PDO_BIND`: the address it listens on, `127.0.0.1` by default. A sandboxed
+//!   Run needs `0.0.0.0`: its container calls the daemon through the host gateway.
 //! - `PDO_DEMO_ROOT`: the directory the daemon keeps its state under, like the
 //!   working directory of `pdo daemon`; the current one by default. Pipelines
 //!   are read from `$PDO_DEMO_ROOT/.pdo/pipelines`, not from `$HOME`.
 //! - `PDO_TEST_EXTENSION_REFUSE`: what the test extension refuses (`none`, `all`,
-//!   `panic`, or rules `<resource>:<verb>[@<project>][~<actor>]` separated by
-//!   `,`, a bare `@` meaning « in no Projet »), `project:update` by default. `POST /ext/test/refusal {"refuse": …}`
+//!   `panic`, or rules `<resource>:<verb>[#<place>][@<project>][~<actor>]`
+//!   separated by `,`, a bare `@` meaning « in no Projet », `#machine` or
+//!   `#container` where the terminal runs), `project:update` by default. `POST /ext/test/refusal {"refuse": …}`
 //!   changes it while the daemon runs (CORE-5: `run:read@<p2>` hides the Runs
 //!   of a Projet, `repository:read` the loupe, `run:create@<p2>` the Projet in
 //!   the New Run form).
@@ -51,11 +54,13 @@
 //!   {"preamble": …}`).
 //! - `PDO_DEMO_RUNNER`: a directory; set, the test extension provides its
 //!   Runner `test-runner` (API 0.41, `test_extension/runners.rs`) and every
-//!   Run whose repository has an `origin` is assigned to it: `pdo runner` in
-//!   a child process, cloning under `<dir>/runner-root`, with the demo
-//!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
-//!   the embedded Runner, or to a second provided Runner `test-runner-b`
+//!   Run whose repository has an `origin`, or that has no repository, is
+//!   assigned to it: `pdo runner` in a child process, cloning under
+//!   `<dir>/runner-root`, with the demo daemon's `HOME` (its harness logins).
+//!   A relaunch after a loss goes to the embedded Runner, or to a second provided Runner `test-runner-b`
 //!   with `PDO_DEMO_RUNNERS=2` (same as `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b`).
+//!   A Run set aside comes back on the Runner it left, or on the one `PUT
+//!   /ext/test/runners/resume {"to": "test-runner-b"}` names.
 //!   Its tmux servers listen under `<dir>/tmux` (its `TMUX_TMPDIR`), never
 //!   beside the user's.
 //!   Kill the child (`pgrep -f runner_child`) to lose it:
@@ -119,7 +124,13 @@
 //!   start; `PUT /ext/test/runners/wait-reason` with `{"reason", "remedy"?,
 //!   "link"?}` has `POST /runs` and `pdo run create` give it for every Run
 //!   that waits from then on, `{"panic": true}` plays a provider that panics,
-//!   `null` takes it back.
+//!   `null` takes it back. The Run's page says it too, a `"link_label"` naming
+//!   the button of its link.
+//! - No Sandbox (`RunnerProvider::no_sandbox`): `PUT /ext/test/runners/no-sandbox
+//!   {"why": "no Runner here gives one"}` has the core refuse the Runs that ask
+//!   for a Sandbox, New Run say it under its Sandbox; `{"why": null}` takes it back.
+//! - The mark of its Settings page (`counter` on `settings/page`): `PUT
+//!   /ext/test/attention {"count": 1, "detail": "…"}`, `{"count": 0}` takes it back.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET
@@ -127,8 +138,9 @@
 //! /ext/test/bug-reports/refusal {"reason": …}` has the next ones refused.
 //!
 //! Its Sessions hébergées (API 0.19): `POST /ext/test/sessions {"key", "kind":
-//! "agent"|"shell", "folder"?: {"kind": "path", "path"}|{"kind": "home"}|
-//! {"kind": "project_repo"}, "project"?, "config"?: {"harness", "model",
+//! "agent", "folder"?: {"kind": "project_repo"}|{"kind": "repository_copy",
+//! "repository"?, "branch"?}|{"kind": "empty"}|{"kind": "path", "path"}|
+//! {"kind": "home"}, "project"?, "config"?: {"harness", "model",
 //! "effort", "prompt"}}` opens one on behalf of the caller, `GET
 //! /ext/test/sessions[/<key>]` reads them, `DELETE /ext/test/sessions/<key>`
 //! terminates one, `POST /ext/test/sessions/<key>/relaunch` relaunches an
@@ -137,17 +149,19 @@
 //! /ext/test/sessions/<key>/zoom {"zoom"}` sets its Zoom du terminal, `POST
 //! /ext/test/sessions/<key>/type {"text"}` lays a text in its input without
 //! Enter, `POST /ext/test/sessions/<key>/forget` forgets an ended one, `GET
-//! /ext/test/sessions/<key>/live[/<path>]` lists and reads its Artefacts live.
-//! The test page at `#/ext/test/topbar/end/hosted` opens the shell `demo`
-//! (`…/hosted/agent`: the agent `demo-agent`) and shows its terminal and its
-//! detail (the core's bricks: header, gestures, tabs, Artefacts live, Zoom du
+//! /ext/test/sessions/<key>/live[/<path>]` lists and reads its Artefacts live,
+//! `GET /ext/test/session-folders` says why no folder of the machine may be
+//! chosen. The test page at `#/ext/test/topbar/end/hosted` opens them with a
+//! form (key, Projet, where it works, prompt) and lists them; `…/hosted/<key>`
+//! (`…/hosted/agent`: the agent `demo-agent`, opened on the first visit) shows
+//! the terminal of one and its detail (the core's bricks: header, gestures, tabs, Artefacts live, Zoom du
 //! terminal, information, configuration, journal), the same for every
 //! browser; `test2` adds a tab to that detail (`session/detail`). The test
 //! page's icon counts the live sessions the caller started (`GET
 //! /ext/test/counter`), in the accent while one waits. The detail drives the
 //! session by its id: `GET /sessions/<id>/hosted`, `POST …/terminate`, `POST
 //! …/relaunch`, `PUT …/config`, `GET …/events`, `GET …/live[/<path>]`.
-//! Their records live under `$HOME/.pdo/hosted/`; a hosted session's `pdo`
+//! Each is a Run of one agent (`run_id`); a hosted session's `pdo`
 //! acts as who opened it (`pdo wait-user` declares its wait, `pdo complete`
 //! is refused).
 //!
@@ -193,6 +207,20 @@ use crate::test_extension::interop::Peer;
 use crate::test_extension::runners::{Answer, RunnerSetup, RUNNER};
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
+/// The address of `PDO_BIND`. Loopback without it, unlike `pdo daemon`: a demo
+/// opens to the network only when asked.
+fn demo_bind(text: Option<&str>) -> IpAddr {
+    text.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |text| {
+        text.parse().expect("PDO_BIND is an IP address")
+    })
+}
+
+#[test]
+fn the_demo_daemon_listens_where_it_is_asked_and_on_loopback_otherwise() {
+    assert_eq!(demo_bind(Some("0.0.0.0")), Ipv4Addr::UNSPECIFIED);
+    assert_eq!(demo_bind(None), Ipv4Addr::LOCALHOST);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "serves until killed: the demo daemon of the Feature Paths"]
 async fn demo_daemon() {
@@ -215,7 +243,12 @@ async fn demo_daemon() {
         .map(|text| Refusal::parse(&text).unwrap())
         .unwrap_or_else(|_| Refusal::parse("project:update").unwrap());
 
-    let config = pdo::Config::from_cli(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port).unwrap();
+    let bind = demo_bind(std::env::var("PDO_BIND").ok().as_deref());
+    // This process is the test binary: a container that mounted it as its `pdo`
+    // could not run `pdo complete`.
+    let config = pdo::Config::from_cli(Some(bind), port)
+        .unwrap()
+        .with_sandbox_pdo_bin(env!("CARGO_BIN_EXE_pdo"));
     let (ext, control) = TestExtension::new(refusal.clone());
     control.set_gate(crate::test_extension::gate::Gate::from_env());
     control

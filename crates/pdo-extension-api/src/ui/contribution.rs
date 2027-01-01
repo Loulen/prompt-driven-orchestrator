@@ -36,7 +36,10 @@ pub struct UiContribution {
     /// `extension_event`s, the events of its Sessions hébergées) and at each
     /// resync. Without one, the icon shows no counter. Since 0.20, a global
     /// [`UiElement::Action`] of `palette` reads its count the same way, shown
-    /// at the end of its row.
+    /// at the end of its row. Since contract 1.10, a [`UiElement::Page`] of
+    /// `settings/page` marks its entry of the Settings' list while its count
+    /// is above 0, `detail` in the mark's tooltip, and the Settings' icon of
+    /// the top bar shows the sum of the counts of these pages.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub counter: Option<String>,
@@ -344,7 +347,8 @@ impl UiContribution {
 
     /// The same page or panel, its icon showing the counter `path` answers
     /// (0.19, a panel 0.20); the same Action of `topbar/end`, its icon showing
-    /// it, or global Action of `palette`, its row showing it (0.20): see
+    /// it, or global Action of `palette`, its row showing it (0.20); the same
+    /// page of `settings/page`, marked in the Settings (contract 1.10): see
     /// [`UiContribution::counter`]. Ignored on any other element.
     pub fn with_counter(mut self, path: impl Into<String>) -> Self {
         let counted = match self.element {
@@ -414,6 +418,12 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&page).unwrap()["counter"],
             "/ext/test/counter"
+        );
+        let settings = UiContribution::page(UiLocation::SettingsPage, "prefs", "Notes", "Prefs")
+            .with_counter("/ext/test/attention");
+        assert_eq!(
+            serde_json::to_value(&settings).unwrap()["counter"],
+            "/ext/test/attention"
         );
         let tab = UiContribution::tab(UiLocation::RunDetail, "t", "T", "T").with_counter("/x");
         assert!(serde_json::to_value(&tab).unwrap().get("counter").is_none());

@@ -6,6 +6,7 @@ import type { OpenIntent } from "../../model/openIntent";
 import { useNewRunState } from "./useNewRunState";
 import { useOpenIntentSeeding } from "./useOpenIntentSeeding";
 import { useAttachments } from "./useAttachments";
+import { useGuardLock } from "./useGuardLock";
 import { useNewRunSubmit } from "./useNewRunSubmit";
 import { usePipelineOffer } from "./usePipelineOffer";
 import { useLaunchProject } from "./useLaunchProject";
@@ -37,8 +38,10 @@ interface NewRunFormArgs {
 export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerSaved, sections }: NewRunFormArgs) {
   const state = useNewRunState(open);
   useOpenIntentSeeding(open, openIntent, state);
+  // ACD-717: the guard the caller may not write stays as it is, and where it runs.
+  const guard = useGuardLock(open, openIntent, state);
   // ADR-0087: the Projet the Run is launched in, first field of Where.
-  const launch = useLaunchProject(open, openIntent, state);
+  const launch = useLaunchProject(open, openIntent, state, guard.repoRefusal !== undefined);
   const {
     selectedPipeline, setSelectedPipelineId, setPipelineChosen, overrides, setOverrides,
     setVarsOpen,
@@ -143,7 +146,7 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     },
     [setAgentChoice, setHarness],
   );
-  const submit = useNewRunSubmit(state, {
+  const submit = useNewRunSubmit({ ...state, ...guard }, {
     primaryInProject: launch.primaryInProject,
     launchProject: launch.launchProject,
     ambiguousReason: launch.ambiguousReason,
@@ -175,6 +178,7 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
 
   return {
     ...state,
+    ...guard,
     ...launch,
     ...clone,
     repoProject,

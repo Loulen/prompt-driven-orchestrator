@@ -379,14 +379,14 @@ impl World {
         }
     }
 
-    /// The operations the host was asked about, as `(resource action, target)`.
-    pub fn asked(&self) -> Vec<String> {
+    /// The operations the host was asked about, in order.
+    pub fn asked(&self) -> Vec<Operation> {
         self.host
             .asked
             .lock()
             .unwrap()
             .iter()
-            .map(|(_, op)| format!("{op:?}"))
+            .map(|(_, op)| op.clone())
             .collect()
     }
 

@@ -1,9 +1,8 @@
 //! The Artefacts live of the Sessions hébergées (ADR-0089, ADR-0092): the
-//! files their agent writes in its `PDO_LIVE_DIR`, under their state folder,
-//! listed and read for their extension, and a change published each time the
+//! files their agent writes in its `PDO_LIVE_DIR`, in their Run, listed and read for their extension, and a change published each time the
 //! list differs from the last one published.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use pdo_extension_api::{HostedLiveArtifactsChanged, HostedRefusal, LiveArtifact};
 
@@ -32,7 +31,7 @@ impl Hosted {
         path: &str,
     ) -> Result<Vec<u8>, HostedRefusal> {
         let record = self.recorded(extension, key)?;
-        let dir = live_dir(&self.registry.store().state_dir(record.id()));
+        let dir = self.live_dir_of(&record);
         let file = live_file(&dir, path).ok_or_else(|| {
             HostedRefusal::new(400, format!("`{path}` is not a path under PDO_LIVE_DIR"))
         })?;
@@ -54,6 +53,11 @@ impl Hosted {
     /// Publish the Artefacts live of every recorded session whose list
     /// changed since it was last published. Blocking: it reads the disk.
     pub fn scan_live(&self) {
+        // A session gone with its Run's archive says nothing more.
+        self.live_seen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|id, _| self.registry.by_id(id).is_some());
         for record in self.registry.all() {
             let artifacts = self.live_of(&record);
             let changed = {
@@ -85,8 +89,17 @@ impl Hosted {
             .remove(id);
     }
 
+    /// Where the agent of `record` publishes: in its Run; what one left before
+    /// the Runs de session is in its state folder.
+    fn live_dir_of(&self, record: &HostedRecord) -> PathBuf {
+        match &record.run {
+            Some(run) => run.live_dir.clone(),
+            None => live_dir(&self.registry.store().state_dir(record.id())),
+        }
+    }
+
     pub(super) fn live_of(&self, record: &HostedRecord) -> Vec<LiveArtifact> {
-        let dir = live_dir(&self.registry.store().state_dir(record.id()));
+        let dir = self.live_dir_of(record);
         let mut artifacts = Vec::new();
         collect(&dir, "", &mut artifacts);
         artifacts.sort_by(|a, b| a.path.cmp(&b.path));

@@ -252,13 +252,19 @@ in. So is every read the core guards (0.8, CORE-5, below).
   review comment `<run>/<comment>`.
 - `projects` (0.8): the ids of the Projets the Operation is in, without duplicates; empty: **out
   of any Projet**.
+- `place` (contract 1.10, `Operation::place`, a `Place`): where the terminal of the Shell de run it
+  opens runs, `"container"` (its Run is sandboxed) or `"machine"`. Given on `session` × `create`,
+  and on `attach`, `take_control` and `read` of that shell; absent (`None`) on every other
+  Operation. Refuse on a value that is there, never on its absence; the default allows. With
+  `"machine"` refused, « Open shell » is greyed on a Run without Sandbox and still opens in the
+  container of a sandboxed one.
 
 The core fills `projects` for its own Operations:
 
 | Resource | Projets |
 | --- | --- |
 | `run`, `node` | the Projet recorded on the Run at its launch (ADR-0087); a creation: the Projet it names (`project_id`), else the parent Run's for a Run created from a node session, else none |
-| `session` | the Projets of the session's Run (node, manager, run shell); a session outside any Run is in none |
+| `session` | the Projets of the session's Run (node, manager, run shell), or the Projet of a Session hébergée; the Agent de support is in none |
 | `review_comment` | the Projets of the Run in its target |
 | `project` (targeted) | that Projet |
 | `repository` (`fetch`, `fast_forward`) | every Projet the repository is a member of |
@@ -295,6 +301,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | Read | Operation | Refused |
 | --- | --- | --- |
 | `GET /runs`, `/runs/reapable`, `/runs/costs`, `/runs/{id}/children` | `run` × `read`, targeted, per Run listed | the Run is absent |
+| a Run de session in any of these reads, `/runs/{id}…` and the Stats included (1.16) | `session` × `read` on its session, in its Projet, in place of `run` × `read`: the same as `GET /sessions/{id}/hosted` | as for a Run |
 | `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`, no `runners`); refused `run` × `read`: the Run is absent |
 | any `GET /runs/{id}…` (detail, events, nodes, artifacts, diff, review comments, a node's pane…) | `run` × `read` on `{id}` | `403` `operation_refused` |
 | `/ws` | `run` × `read`, per Run a message is about (its events, `run_forgotten`, `operation_applied` on it or its nodes, its creation included), per connection (answer kept 5 s) | the message is not sent to that connection; a `trigger_fired` is sent without its `run_id` |
@@ -625,8 +632,9 @@ core's mechanisms (amendment #34):
   `terminate_session(actor, key)`, `relaunch_session(actor, key)`,
   `configure_session(actor, key, HostedConfig)`, `zoom_session(actor, key, zoom)`,
   `type_in_session(actor, key, text)`, `forget_session(actor, key)`, `live_artifacts(key)`,
-  `live_artifact(key, path)` (0.19): have
-  the core hold an agent or a shell outside any Run
+  `live_artifact(key, path)` (0.19), `hosted_path_refused()` (1.13),
+  `resume_session(actor, key, answer)` (1.17): have
+  the core hold an agent session of the extension's own
   ([Sessions hébergées](#sessions-hébergées-019)).
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
   for a person, on behalf of `actor`, and submit it ([Answering a Node](#answering-a-node-023)).
@@ -846,7 +854,9 @@ support agent and a Session hébergée of kind agent do too. `session_env` and `
   `session.extension` and `session.key` name it, absent for the other kinds), `support_agent`
   (0.30, the Agent de support), or `shell`, in the
   events only: a run shell runs no agent and asks no hook. `session.id` is the tmux session's name, the one the
-  terminals use (`/sessions/<id>/pty`).
+  terminals use (`/sessions/<id>/pty`), but for the support agent: there it is the name of its
+  person's agent (`pdo-support-…`), the same for each one they open, and the target of its
+  Operations. Its terminal is that of its Run.
 - `started_by`: who starts the session. A Node: the creator of its Run. The Pipeline Manager:
   the creator of the Run when it starts with the Run (`manager_enabled`), otherwise the Actor
   whose gesture starts it (its Start, `POST /runs/<id>/manager/start`; the sending of review
@@ -856,9 +866,9 @@ support agent and a Session hébergée of kind agent do too. `session_env` and `
 - `projects`: the Projet recorded on the Run (ADR-0087), or the Projet of a Session hébergée;
   none for a Run in no Projet and for the support agent.
 - `node`: for a Node, its `NodeLaunch` (above); `null` otherwise.
-- `working_dir` (0.34): the absolute path of the folder a session outside any Run runs in, the
-  folder its tmux session starts in. The Agent de support: its own folder,
-  `<home>/.pdo/support/<session>`. A
+- `working_dir` (0.34): the absolute path of the folder a session no Pipeline holds runs in, the
+  folder its tmux session starts in, on the machine of the Runner it is on. The Agent de support:
+  the empty folder of its Run, with its instructions and its skills. A
   Session hébergée: the folder it is opened in, resolved again at each relaunch (a relaunch
   publishes the folder of that launch). `null` for a Node (read `node.repository`) and for the
   Pipeline Manager. An extension that sets a `CLAUDE_CONFIG_DIR` reads it to trust that folder
@@ -898,17 +908,21 @@ The core publishes three events about its sessions, `SessionEvent` in the crate:
   a restart). Revoke there what `session_env` handed over.
 
 A session of a Run goes to every extension's `on_event` and on `/ws`, to the connections whose
-Actor may read the Run; a session outside any Run, only to the extensions.
+Actor may read the Run; a Session hébergée and the Agent de support (`run_id` is `null`), only to
+the extensions.
 Without an extension, nothing is published. `SessionEvent::from_event` reads one back in
 `on_event`; it answers `None` for a `kind` of session added by a later version of the API, so
 read the JSON yourself if you must see every session.
 
 ## Sessions hébergées (0.19)
 
-A Session hébergée (ADR-0092 of the core) is an agent or a shell an extension has the core hold
-**outside any Run**: no Pipeline, no worktree, no place in the list of the Runs. The extension
-names it by a key of its own; the core records it, keeps it across a restart of the daemon,
-publishes every change of its state and **never writes into its folder**.
+A Session hébergée (ADR-0092 of the core) is an agent an extension has the core hold, without a
+Pipeline of a person. The extension names it by a key of its own; the core records it, keeps it
+across a restart of the daemon and publishes every change of its state. Since contract 1.13, a
+**Run de session** executes it: a Run of one interactive agent, which never completes. It takes a
+place like any Run, waits for one when there is none, and goes to the Runner the provider names;
+the gestures below stay its only ones, with [its Mise de côté](#a-session-set-aside-117). In a folder of the daemon's machine, the core **writes
+nothing**: no skill, no file, no hook, no branch, no worktree.
 
 ```rust
 let session = host
@@ -919,34 +933,53 @@ let session = host
     .await?;
 ```
 
-- **`OpenSession`**: `key` (unique among the extension's sessions), `kind` (`agent` or `shell`),
-  `config` (`harness`, `model`, `effort`, `prompt`, each empty for the instance's default; a
-  shell reads none), `folder` (`{"kind": "path", "path": "/abs"}`, `{"kind": "project_repo"}`
-  for the primary repository of its Projet, `{"kind": "home"}` by default), `project` (its
+- **`OpenSession`**: `key` (unique among the extension's sessions), `kind` (`agent`; `shell` is
+  refused since 1.13, `400`: a session has an agent work),
+  `config` (`harness`, `model`, `effort`, `prompt`; naming neither harness, model nor effort
+  leaves the agent to the chain any Run resolves, naming one keeps the others at the harness's
+  own defaults), `folder` ([where it works](#where-a-session-works-113)), `project` (its
   Projet, or none), `pilot_guard` (its [Garde de pilotage](#a-garde-de-pilotage), an Operation,
-  or none: `OpenSession::guarded_by`).
+  or none: `OpenSession::guarded_by`), `title` and `origin` (1.16, next).
+- **How people find it (1.16).** The Runs list leaves the sessions out until its filter « Sessions »
+  shows them, and the Stats give their cost apart, by what opened them. The core names no
+  extension: it shows what `OpenSession` declares. `titled("Sketch to spec")` is the name of the
+  session on its row and its page (its `key` without one). `opened_from(origin)` says what opened
+  it, with a `SessionOrigin`: its `kind` (« Board », the same word for all of them, by which the
+  Stats add up), its `name` (« Sprint »; none when there is only one) and its `link`, a deep link
+  of the interface (`#/ext/…`, `#/runs/…`) the page offers as « Open the Board ». Without an
+  origin, it reads as the extension's id. The three are frozen at the opening, and shown to
+  whoever may read the session. A blank text, one over 80 characters or a link that is not a deep
+  link is refused, `400`.
 - **Opening** asks the Operation `session` × `open` (untargeted, in its Projet), resolves the
   folder (`400` when it is relative, missing, or a `project_repo` without a Projet or a
-  repository) and the harness (`400` for one the core does not know), then takes a slot of the
-  **Cap de sessions concurrentes**, shared with the Nodes: a full Cap refuses at once, `409`
-  `session cap reached (<live>/<cap> live sessions)`, nothing waits. A key the extension already
-  gave is `409`, an ended session's included: its record keeps the key. A refused Operation is
-  `403`, and nothing is opened.
+  repository) and the harness (`400` for one the core does not know), then creates its Run, which
+  is assigned like any other: a provider that refuses it is `409` with its reason
+  (`AssignmentRequest::session` tells it what it is asked for). It takes a place, on its Runner and
+  under the **Cap de sessions concurrentes** of the daemon's machine; with none free it is opened
+  all the same (`201`), stays `starting`, and its `waiting` says why (`reason`, and the provider's
+  `remedy` and `link`) until it starts by itself. Before 1.13, a full Cap refused it (`409`). A key
+  the extension already gave is `409`, an ended session's included: its record keeps the key. A
+  refused Operation is `403`; nothing refused leaves a session nor a Run.
 - **Its launch**: the Contribution au lancement of every extension is asked with the Actor of the
-  gesture as `started_by` (`session_env` and `session_preamble`, for an agent and a shell
-  alike, `session.kind` `hosted`). An agent reads the extensions' text then its `prompt`, and
-  **nothing of the core** (no runtime preamble, no Run, no completion); a shell runs `bash -i`,
-  respawned if it exits, so only « terminate » ends it. Its environment holds `PDO_SESSION_ID`
+  gesture as `started_by` (`session_env` and `session_preamble`, `session.kind` `hosted`). The
+  agent reads the extensions' text then its `prompt`, and
+  **nothing of the core** (no runtime preamble, no completion). Its environment holds `PDO_SESSION_ID`
   (its id), `PDO_DAEMON_URL` and `PDO_LIVE_DIR` (its Artefacts live, below), never `PDO_RUN_ID`
   nor `PDO_NODE_ID`, then the extensions' variables (an extension never sets one of the core's).
-  No skill is delivered. What the agent reads first lives in its state folder under the daemon's
-  `~/.pdo/hosted/<id>/`, beside its record.
-- **`HostedSession`**: `id` (its tmux session's name, `pdo-hosted-<…>`: what its terminal is
+  No skill is delivered. What the agent reads first, its settings and its Artefacts live are in
+  the tree of its Run, never in a folder of the machine it works in.
+- **`HostedSession`**: `id` (its tmux session's name, an opaque text: what its terminal is
   opened by, `/sessions/<id>/pty`, with the same Poste, Pilote and Prise de main as any session),
-  `extension`, `key`, `kind`, `config`, `folder`, `cwd` (the folder resolved), `project`,
+  `extension`, `key`, `kind`, `config`, `folder` (as asked for), `cwd` (the folder it works in, as
+  the daemon mirrors it for a Runner of its own), `project`,
   `started_by`, `state` (`starting`, `running`, `awaiting_user`, `ended`), `end_reason`
   (`terminated` or `exited`), `wait_message` (while `awaiting_user`, what its agent said it
-  waits for; absent otherwise), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
+  waits for; absent otherwise, and when it only ended its turn), `waiting` (1.13: why it is not
+  started yet, or since 1.17 not resumed yet, while it waits for a place; absent otherwise),
+  `set_aside` (1.17: [set aside](#a-session-set-aside-117), and how far its resume went; absent
+  otherwise), `question_hooks` (1.13: whether a question its agent asks in its
+  harness's own dialog declares its wait by itself, below), `run_id` (1.13: the Run that executes
+  it), `terminal_zoom` (its Zoom du terminal, in percent, 100 for a new
   session), `pilot_guard` (its Garde de pilotage, absent without one), `created_at`, `updated_at`.
 - **Reading** (`hosted_session(key)`, `hosted_sessions()`) is synchronous and answers only the
   calling extension's sessions, ended ones included.
@@ -955,25 +988,33 @@ let session = host
   (`terminated`), then kills its process. Its record stays. An ended session is answered as it
   is, with the reason it ended for; `404` for a key never given. Terminated while it is still
   being launched, the session never runs: `open_session` answers it ended.
-- **Relaunching** an ended session asks `session` × `relaunch` on it, resolves its folder and
-  harness again, then takes a slot of the Cap (full: `409` at once). The Actor of the gesture
+- **Relaunching** an ended session asks `session` × `relaunch` on it, resolves its harness again
+  and takes a place, or waits for one (`starting`, its `waiting` saying why). It works where it
+  did: on the Runner it is on, on another when that one was lost (its conversation follows it,
+  the files it left in its folder do not). One opened in a folder of the machine is `409`, with
+  the reason, once no session may open there. The Actor of the gesture
   now starts it: the Contribution au lancement is asked anew for them. An agent **resumes its
   conversation** when its harness re-enters one by the identity pinned at its launch (`claude`,
   `copilot`, `pi`), its harness did not change and the conversation was written (an agent nobody
   ever spoke to starts anew): it reads nothing again, and its model and
-  effort, as now configured, are re-posed. Otherwise (a harness that pins no identity, another
+  effort, as now configured, are re-posed. It is `awaiting_user` at once (1.17): its last turn is
+  over. Otherwise (a harness that pins no identity, another
   harness) it starts a new conversation and reads the extensions' text and its `prompt` again;
-  never a blind continue. A shell starts anew. Same `id`, same terminal. `409` for a session
-  that is not `ended`.
+  never a blind continue. Same `id`, same terminal. `409` for a session
+  that is not `ended`. One a core before the contract 1.13 opened was stopped by the update (see
+  [the runbook](runbook.md#sessions-an-earlier-version-left-open)): it keeps its key, its Projet, its
+  configuration, its zoom and who started it, and its relaunch opens its Run, with a new `id` and a new
+  conversation: find it again by its key (the shared module's bricks
+  [follow it](extension-ui.md#the-detail-of-a-session-hébergée) by themselves). When that Run does not
+  start, `hosted_session_changed` gives the session again as it was.
 - **Configuring** an agent session (`configure_session`, a whole `HostedConfig`) asks `session`
   × `configure` on it; the configuration replaces the whole previous one, is recorded and
   published at once, and applies at its next relaunch: a running agent keeps the one it was
   launched with, and a resumed conversation does not read a new initial prompt. `400` for a
-  shell or a harness the core does not know.
+  harness the core does not know.
 - **Its Zoom du terminal** (`zoom_session`, in percent from `MIN_TERMINAL_ZOOM` 50 to
   `MAX_TERMINAL_ZOOM` 200) asks `session` × `zoom` on it, then is recorded and published at once:
-  the size of its terminal's text on every Poste, wherever it shows, live or ended, agent or
-  shell. `400` out of range, after the Operation. Any Poste sets it too, through
+  the size of its terminal's text on every Poste, wherever it shows, live or ended. `400` out of range, after the Operation. Any Poste sets it too, through
   `PUT /sessions/<id>/terminal-zoom` (the same Operation, for the browser's Actor); the
   terminal `@pdo/extension-ui` exports follows it (see extension-ui.md).
 - **Laying a text** (`type_in_session`) asks `session` × `type` on it, then pastes the text in
@@ -981,15 +1022,15 @@ let session = host
   and submit it, as a file dropped on a terminal. `400` for an empty text, `409` for a session
   that is not running (or a paste tmux refused). The Enter that submits it lifts a declared
   wait.
-- **Forgetting** an ended session asks `session` × `forget` on it, then erases its record and
-  its state folder (its Artefacts live included) and publishes `hosted_session_forgotten`
+- **Forgetting** an ended session asks `session` × `forget` on it, then erases its Run, with
+  the folder and the branch it had of its own (its Artefacts live included) and publishes `hosted_session_forgotten`
   (`HostedSessionForgotten`, the session as last recorded). Its key is free again. `409` for a
   session that is not `ended`.
 - **Its life**: a session whose process exits ends (`exited`) within a few seconds. A restarted
   daemon takes back the live ones with who started them (an `awaiting_user` one still waits),
   and ends (`exited`) those whose process is gone. The live sessions of an extension the
-  restarted daemon does not have are terminated (`terminated`), their record kept. The orphan
-  sweep never kills a session recorded live, and kills any other name with its prefix. Attaching
+  restarted daemon does not have are terminated (`terminated`), their record kept. One whose
+  Runner is lost ends (`exited`), and comes back by itself if that Runner does. Attaching
   its terminal is `session` × `attach` in the Projet of its record; with `session` × `read`
   alone, the terminal opens read-only (see *A terminal watched read-only*).
 - **Its declared wait**: `pdo wait-user [--message]` typed by its agent (it reads
@@ -1000,10 +1041,27 @@ let session = host
   `running` again. `pdo wait-user` in a session that is not running exits `3`
   (`hosted_session_not_running`). The core tells the agent none of it: the extension's text
   does, if it wants the agent to wait.
+- **Its finished turn** (1.17): an agent whose turn is over and whom nobody answers waits for a
+  person, whether it says so or not. The harness's hook of the turn's end (`POST
+  /sessions/<id>/wait-user/turn-ended`: `session` × `wait_user`, for the caller) makes it
+  `awaiting_user`, without a `wait_message`; one that waits already, or is not running, is left
+  alone. The next text submitted in its terminal makes it `running` again, as above. An agent at
+  work never waits: with a command it left running in the background, it stays `running`, until a
+  turn ends with that work over. A harness without that hook, or a session in a folder of the daemon's machine
+  opened without the hooks, declares its wait only with `pdo wait-user`.
+- **A question in its harness's own dialog** (1.13): with `question_hooks`, the session is opened
+  and relaunched with the harness's hooks of a Node. The question makes it `awaiting_user`, its
+  text in `wait_message`; the choice made in the dialog, by its arrow keys too, makes it `running`
+  again (`POST /sessions/<id>/wait-user/lift`, called by the hook: `session` × `wait_user`, for
+  the caller; a session that does not wait is left alone). Escape answers nothing: it still waits.
+  Without `question_hooks` (a harness that has no such hook), only `pdo wait-user` declares.
 - **Never completed**: `pdo complete`, `pdo fail` and `pdo skip` in a Session hébergée exit `3`
-  with `REFUSED — hosted_session` and change nothing: it ends when someone terminates it.
-- **Its Artefacts live**: the files its agent writes in `PDO_LIVE_DIR`, a folder of its state
-  folder, never in its working folder, kept from one relaunch to the next and erased when it is
+  with `REFUSED — hosted_session` and change nothing: it ends when someone terminates it. The
+  gestures of a Run (stop, pause, archive, complete, retry) are refused on the Run that executes
+  it, all but its Mise de côté and the resume that follows; reading that Run asks `session` ×
+  `read`.
+- **Its Artefacts live**: the files its agent writes in `PDO_LIVE_DIR`, a folder of its Run,
+  never in a folder of the machine it works in, kept from one relaunch to the next and erased when it is
   forgotten. `live_artifacts(key)` lists them (`LiveArtifact`: `path` under the folder,
   `/`-separated, `size`, `modified_at`; `404` for a key the extension never gave, `503` from a
   host that holds no Session hébergée), `live_artifact(key, path)` reads one (`404` for a file
@@ -1011,6 +1069,79 @@ let session = host
   not read). Each change of the list (a file added, written or removed) is published within a
   few seconds as `hosted_live_artifacts_changed` (`HostedLiveArtifactsChanged`), with every
   Artefact live the session now has.
+
+### Where a session works (1.13)
+
+`OpenSession::folder` is a **folder of the daemon's machine**, used as it is, or **a folder of its
+own**, on the Runner that carries it:
+
+| `folder` | Works in | Where a folder of the machine is not given |
+| --- | --- | --- |
+| `{"kind": "path", "path": "/abs"}` | that folder | `409`, with the reason |
+| `{"kind": "project_repo"}` | the primary repository of its Projet | a copy of it, at its default branch |
+| `{"kind": "home"}` | the home folder of the daemon's user | an empty folder |
+| `{"kind": "repository_copy", "repository"?, "branch"?}` | a copy of that repository of its Projet (its primary one without `repository`), on a branch of its own started from `branch` (its default one without) | the same |
+| `{"kind": "empty"}` | an empty folder, without repository | the same |
+| none named (`HostedFolder::Unset`) | `project_repo` in a Projet that has a repository, else `home` | the same |
+
+A folder of the daemon's machine is not given to a session while an extension imposes a Sandbox
+(`Host::impose_sandbox`), nor while the embedded Runner takes no Run. `Host::hosted_path_refused()`
+answers why now, `None` when one may be chosen: ask it before offering the choice. The other
+kinds always open, so an extension that names none of them, or `project_repo`, needs no change.
+A session opened in such a folder runs on the daemon's machine, without a Sandbox.
+
+### A session set aside (1.17)
+
+A session that waits for a person holds its place on a Runner for nothing. As a Run
+([A Run set aside](#a-run-set-aside-adr-0133)), it gives that place back and resumes later where it
+was, on the Runner it left when it has a place, else on another. The core never does it by itself.
+
+- **Setting it aside** is `Host::set_aside_run` with the session's `run_id` (a provider of Runners
+  does it for the core, without an Actor), `POST /runs/{run_id}/set-aside` or `pdo run set-aside
+  <run_id>` for a person: its Garde de pilotage, when it has one, then `session` × `set_aside` on
+  the session, in its Projet. The refusals are those of a Run, the same codes: `node_working` or
+  `turn_not_ended` for an agent at work, `node_cannot_resume` for a harness that does not resume a
+  session by its identity, with the reason, `embedded_runner` on the daemon's own Runner. Refused,
+  it keeps its place and nothing changed.
+- **What you read**: `state` stays `awaiting_user`, and `HostedSession::set_aside`
+  (`HostedSetAside`) is there as long as it lasts, in every read and in each
+  `hosted_session_changed`; the journal gains `set_aside`, then `resumed` once it is back.
+
+  | Field | Says |
+  | --- | --- |
+  | `since` | when it was set aside |
+  | `phase` | `set_aside`: nobody asked for its resume, or it was refused; `waiting`: asked, no Runner has a place, and the session's `waiting` says why; `resuming`: a Runner took it |
+  | `runner_name` | the Runner it left |
+  | `resuming_on` | the Runner it resumes on, while `resuming` |
+  | `answered` | `true` when an answer is kept for its agent; its text is not told |
+  | `refusal` | why its last resume was refused |
+
+- **Resuming it**: `resume_session(actor, key, answer)` asks its Garde de pilotage, then `session` ×
+  `resume`, then asks for its Affectation (`AssignmentRequest::previous_runner` is the Runner it
+  left, `session` is `true`). It answers the session as it then stands, `phase` `resuming` or
+  `waiting`: the rest comes by `hosted_session_changed`. With an `answer`, the agent reads it first;
+  without one (« Resume »), it only learns that it changed machine, and waits for a person again. An
+  answer typed while it waits for a place is kept until a Runner has one. `409` when it is not set
+  aside, or when the provider refuses it, with the reason; `400` for an answer over 16 KiB. The
+  same resume is asked by `POST /runs/{run_id}/commands {"kind": "resume_run"}`, `pdo run resume
+  <run_id>`, and by an answer to its Run (`POST /runs/{run_id}/nodes/__session__/reply`), which
+  asks `session` × `type` instead.
+- **What comes back**: its conversation, its Artefacts live, and the uncommitted work of a copy of a
+  repository. A session without a repository finds its files on the Runner it left; on another one
+  its folder is empty: its agent is told so when it resumes, and told at its launch to keep what
+  matters in its Artefacts live.
+- **Meanwhile**, `type_in_session` is `409` (it has no terminal to type in) and `relaunch_session`
+  too (it is not ended). It may be configured, terminated, then relaunched as any session: its
+  uncommitted work is kept until then, and comes back as above. Its archive deletes that work: it is
+  refused (`409 work_not_retained`, reason `set_aside`, each file and unpushed commit named) unless
+  it is forced. `forget_session` forces it.
+
+```json
+"state": "awaiting_user",
+"waiting": { "reason": "Every Runner is full." },
+"set_aside": { "since": "2026-12-31T10:15:00Z", "phase": "waiting", "runner_name": "one",
+               "answered": true }
+```
 
 ### A Garde de pilotage
 
@@ -1027,7 +1158,7 @@ let guard = Operation::new(ResourceKind::Extension { extension: "acme".into(), k
                            Verb::Action("pilot".into()))
     .on("note-12")
     .in_projects(["p1"]);
-host.open_session(&actor, OpenSession::shell("note-12").in_project("p1").guarded_by(guard)).await?;
+host.open_session(&actor, OpenSession::agent("note-12").in_project("p1").guarded_by(guard)).await?;
 ```
 
 On the wire, the guard is the Operation as it serializes, its `resource` the wire name of its
@@ -1051,6 +1182,10 @@ On the wire, the guard is the Operation as it serializes, its `resource` the wir
   Host or by its id: guard, then `session` × `type`, `configure` or `relaunch`; refused, nothing
   pasted, changed or relaunched: `403` through the Host, `403` by its id (`404` when the refusal
   is concealed).
+- **Setting it aside** and **resuming** it (1.17), through the Host or by its Run: guard, then
+  `session` × `set_aside` or `resume`. **Answering** it by its Run, or writing in its terminal by
+  its Run: guard, then `session` × `type`. A provider of Runners that sets it aside has no Actor:
+  the guard is not asked.
 - **Terminating** it, through the Host or by its id (`POST /sessions/<id>/terminate`): guard,
   then `session` × `terminate`. Stopping it ends what its starter runs there; refused, it goes
   on: `403` through the Host, `403` by its id (`404` when the refusal is concealed). Forgetting
@@ -1084,7 +1219,8 @@ Projet). The whole session travels, its
 
 ```json
 { "type": "hosted_session_changed",
-  "session": { "id": "pdo-hosted-1a2b3c4d5e6f", "extension": "acme", "key": "note-12",
+  "session": { "id": "pdo-20261231-101500-1a2b3c4-__session__-iter-1",
+               "run_id": "20261231-101500-1a2b3c4", "extension": "acme", "key": "note-12",
                "kind": "agent", "config": { "model": "opus" },
                "folder": { "kind": "project_repo" }, "cwd": "/repos/app", "project": "p1",
                "started_by": { "kind": "identified", "namespace": "acme", "id": "bob" },
@@ -1095,10 +1231,10 @@ Projet). The whole session travels, its
 Its Artefacts live and its forgetting are published the same way, to the same connections:
 
 ```json
-{ "type": "hosted_live_artifacts_changed", "id": "pdo-hosted-1a2b3c4d5e6f",
+{ "type": "hosted_live_artifacts_changed", "id": "pdo-20261231-101500-1a2b3c4-__session__-iter-1",
   "extension": "acme", "key": "note-12",
   "artifacts": [{ "path": "plan.md", "size": 812, "modified_at": "…" }] }
-{ "type": "hosted_session_forgotten", "session": { "id": "pdo-hosted-1a2b3c4d5e6f", … } }
+{ "type": "hosted_session_forgotten", "session": { "id": "pdo-20261231-101500-1a2b3c4-__session__-iter-1", … } }
 ```
 
 Its start (and each relaunch), the take-overs of its terminal and its end are also
@@ -1106,7 +1242,7 @@ Its start (and each relaunch), the take-overs of its terminal and its end are al
 events](#session-events-013)), to the extensions only.
 
 **Its detail.** The core also keeps the journal of each Session hébergée, its last 50 changes
-(opened, running, waiting with its question, answered, terminated, exited, relaunched,
+(opened, running, waiting with its question, set aside, answered, terminated, exited, relaunched,
 configured; who made each gesture), recorded with it. The detail of a session the extension's UI
 composes from the core's bricks reads and drives it by its id, from any Poste, with the gestures
 above as the browser's Actor: `GET /sessions/<id>/hosted`, `POST …/terminate`, `POST
@@ -1409,9 +1545,25 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     relaunch after its Runner was lost. A sandboxed Run stays embedded whatever the answer, but a
     refusal that says it holds for it (`sandboxed_too`, below); a Run whose repository has no
     `origin` to push its branch to, whatever the answer; a panic is `Embedded`.
+    `without_repository` (contract 1.11) says that the Run has no repository: any Runner whose
+    `pdo` speaks the revision 12 of the runner contract makes it an empty folder. `unfit`
+    (contract 1.11, `[UnfitRunner { runner, why }]`, empty at first) names the Runners the core
+    found unable to carry this Run, such as one of an older `pdo` for a Run without a repository:
+    named by your answer, the core tells you to `forget` the Run and asks again with that Runner
+    in the list. Name another one or answer `Wait`: the Run then says `why` it waits, unless
+    `wait_reason` gives a reason. Name one of them again and the Run runs on the embedded Runner,
+    or is refused with `not_hosted` when that one takes no Run.
     `embedded_excluded` (contract 1.8) says that the embedded Runner does not take this Run
     ([Imposing the Sandbox](#imposing-the-sandbox-contract-18)): name one of your Runners or
     answer `Wait`; an `Embedded` answer has it wait too.
+    `session` (contract 1.13) says that the Run is that of a session no Pipeline holds (a Session
+    hébergée, the support agent). `holds_no_place` (contract 1.18) says that it takes no place: see
+    [below](#a-run-that-holds-no-place-contract-118).
+  - `would_assign(&AssignmentRequest) -> Assignment` (contract 1.18; default: what `assign`
+    answers, then `forget` at once): where that Run would go if it were asked now. Reserve and
+    record nothing: the Run does not exist and may never. Asked as the support agent's window
+    opens, and at each change of its harness, so that a refusal reads before a question is
+    written. Keep it quick.
   - `runner_name(&RunnerId) -> String` (default: the id): how people read that Runner. Asked
     with each Affectation to it and recorded with it (`run_assigned`, `runner_name`); the core
     shows it wherever it names the Runner: the Run's Info tab, a refused creation, a node's cause.
@@ -1438,8 +1590,18 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     `To wait less:`, `Open:`; the reason and the remedy end on a full stop unless they already
     end on `.`, `?`, `!` or `…`). The core's test extension says one at `PUT
     /ext/test/runners/wait-reason` (the object as JSON, `null` for none, `{"panic": true}`).
+    Since contract 1.10 the Run itself says it while it waits: `GET /runs/{id}` gives the same
+    object as `waiting`, asked for the Actor who reads, its link left as you wrote it, and the
+    banner of the Run shows the reason, the remedy and a button toward the link, named by
+    `WaitReason::link_label` (« Open » without one).
     Keep it quick: it is on the creation's path. `None`
     says nothing more than « every Runner that can carry it is full »; a panic is `None`.
+  - `no_sandbox() -> Option<String>` (contract 1.10; default: `None`): why no Runner gives a
+    Sandbox now, the embedded one included ([below](#giving-no-sandbox-contract-110)).
+  - `embedded_takes_runs() -> bool` (contract 1.10; default: `true`): `false`, and the core no
+    longer keeps a Run on the embedded Runner by itself. A Run whose repository the Runner you
+    named cannot host (no `origin` remote), or a Run without a repository of which you name an
+    `unfit` Runner again, is refused with the code `not_hosted` and its reason. `Assignment::Embedded` still sends a Run there.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` and
@@ -1514,7 +1676,8 @@ What a Run on a provided Runner does differently:
 
 - **Its branch is pushed.** The daemon pushes `pdo/run-<id>` to the `origin` of the Run's
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
-  and pushes again after every node. Each repository is cloned through the Runner's **Dépôt de
+  and pushes again after every node. It is given each address
+  [as written](#the-written-address-of-a-repository-114) (contract 1.14). Each repository is cloned through the Runner's **Dépôt de
   référence** of its `origin`: a bare repository under `<root>/.reference/`, created by the
   first Run, then updated by an incremental fetch, from which the clone is made locally. The
   access to the `origin` is checked with the Run's credentials first: refused, nothing is served
@@ -1526,12 +1689,13 @@ What a Run on a provided Runner does differently:
   the daemon, a relaunch or the Reprise of a Run set aside.
 - **It is prepared after its creation.** Its creation answers as soon as `assign` named the
   Runner: the Run is **preparing** (status `preparing`, `run_preparing` event, `preparation:
-  {runner, runner_name, phase}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase `cloning`
-  then `provisioning`) while its branch is pushed and the Runner clones and provisions it; nothing
+  {runner, runner_name, phase, no_repo?}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase
+  `cloning` then `provisioning`; with `no_repo`, a Run without a repository, `cloning` only makes its
+  folder) while its branch is pushed and the Runner clones and provisions it; nothing
   of it starts meanwhile. Then `run_assigned` makes it `running` and its first nodes start. A clone
   that fails fails the Run (`run_failed` with the cause) and the provider is told to `forget` it;
-  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, cause, remedy?,
-  code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
+  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, no_repo?, cause,
+  remedy?, code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
   the Run's failure banner shows and hands to the `run/failure` actions;
   stopping it ends it `halted` and the Runner frees its place; a restart of the daemon resumes the
   preparation on the same Runner. `pdo run create --wait-prepared` waits for the end of it.
@@ -1684,8 +1848,31 @@ What a Run on a provided Runner does differently:
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
-Sessions outside a Run (a Session hébergée, the support agent) always run
-in the daemon.
+A Session hébergée and the support agent are Runs of one agent: `assign` is asked for them as for
+any other, with `session` set.
+
+### A Run that holds no place (contract 1.18)
+
+The support agent of a person must open when the instance is full: that is when it is needed.
+Its Run asks for its Affectation with `holds_no_place` set (`session`, `without_repository` and no
+Projet with it), at its opening and each time it resumes after it was set aside. For such a
+request:
+
+- **Count it nowhere**: neither in the places of a Runner, nor in the Capacité you give, nor in
+  your queue. Name a Runner even when every place is taken, and keep the Runs that wait where
+  they are.
+- **Never answer `Wait`.** With no Runner able to carry it, answer `Refused` saying why: its person
+  reads the reason and the remedy in the window, before writing a question. The core takes a `Wait`
+  as a refusal (`no_runner`), then tells you to `forget` the Run. Resuming, the agent
+  stays set aside and says why.
+- **Say when only the harness is missing**: a refusal of code
+  `AssignmentRefusal::HARNESS_NOT_CARRIED` (`harness_not_carried`) reads « No Runner carries
+  <harness> », and choosing another agent lifts it. Any other code reads « The support agent has
+  no Runner to run on », with your reason.
+- It ends and is forgotten as any Run is. Idle, it is set aside by the core itself, and its
+  Reprise comes with `previous_runner`.
+
+On the embedded Runner it takes no slot of the session cap either.
 
 ### A Run that waits, a Run refused (0.46)
 
@@ -1729,6 +1916,26 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
 
+### Giving no Sandbox (contract 1.10)
+
+Only the embedded Runner gives a Sandbox. A provider whose embedded Runner takes no Run says it with
+`RunnerProvider::no_sandbox()`: a clause without its full stop, such as « no Runner here gives one:
+they already isolate their agents ». While it answers one:
+
+- **A Run whose creation asks for a Sandbox is refused** before `assign` is asked, with the `409`
+  `run_refused` of a refused Run ([above](#a-run-that-waits-a-run-refused-046)), its
+  `refusal.code` being `no_sandbox`. The core writes the reason, which names whose choice it is,
+  the profile and your clause: « This Run asks for a Sandbox (full), and … », « This Trigger asks … »,
+  « The default of the instance asks … ». The remedy says where to choose « Off ». A Trigger's fire is
+  recorded `refused` with both.
+- **New Run says it first**: `GET /settings` gives your clause as `sandbox_unavailable` (`null`
+  otherwise); the form shows the sentence under its Sandbox, with « Remove the Sandbox », and
+  greys Run.
+- A Run already in its Sandbox goes on. An answer is asked at each creation: nothing to signal.
+
+The core's test extension answers one at `PUT /ext/test/runners/no-sandbox` (`{"why": "…"}`, `null`
+for none).
+
 ### Imposing the Sandbox (contract 1.8)
 
 `Host::impose_sandbox(Some(SandboxFloor::Sandboxed))` says that the daemon's machine only takes
@@ -1765,8 +1972,8 @@ holds, and every extension that poses that one is named.
   "imposed_by": [{"id", "name"}]}`. New Run shows « Imposed by <name> » with the `name` of your
   manifest, words « Default » and « Off » by what they lead to, and warns when Docker is missing.
 
-It bears on Runs only: a session outside a Run (a Session hébergée, the support agent) runs on the
-daemon's machine without a Sandbox. It does nothing by default and with the `NeutralHost`. The
+It bears on every Run, those of the Sessions hébergées and of the support agents included. It does
+nothing by default and with the `NeutralHost`. The
 core's test extension poses it at `PUT /ext/test/sandbox-floor {"floor": "sandboxed" | null}`.
 
 ### A Run set aside (ADR-0133)
@@ -1778,7 +1985,8 @@ Pipeline Manager's), then tells you to `forget` the Run and asks the waiting Run
 `runner_place_freed` does). Its nodes still wait for a person, marked set aside (`set_aside: true`
 on the node, `set_aside: {since, runner, runner_name, phase, …}` on the Run in `GET /runs` and
 `GET /runs/{id}`, and on `/ws`); its status, its alerts and the Inbox do not change. A restart of
-the daemon reads it back as it was.
+the daemon reads it back as it was. A Run de session is set aside the same way since contract 1.17:
+[A session set aside](#a-session-set-aside-117) says what its extension reads.
 
 - **`Host::set_aside_run(SetAsideRequest) -> SettingAside`**: set the Run aside. A future, `Ok(())`
   once it is, or `Err(SetAsideRefusal { code, reason, node_id })`, the Run left as it was on its
@@ -1814,9 +2022,17 @@ the daemon reads it back as it was.
   node's wait (a session back without an answer waits again). An answer that comes while the
   sessions are brought back waits for them, then reaches the live session. Its Pipeline Manager
   resumes only when someone writes to it or starts it, which resumes the Run first (`409` while
-  the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
-  longer set aside. `Embedded` or `Refused` refuses the Reprise:
-  the Run stays set aside, `set_aside.refusal` says why.
+  the Run waits for a Runner). Nothing else launches in a Run set aside. `Embedded` or `Refused`
+  refuses the Reprise: the Run stays set aside, `set_aside.refusal` says why.
+- **A Run that ends set aside** (cancelled, say) is no longer set aside, and is on no Runner.
+  Whatever starts it again (a Retry, a reopen, a Start, its Pipeline Manager) asks for its
+  Affectation first, with `previous_runner` as its Reprise would have, and brings its Point de
+  reprise back there. `Wait` or `Refused` refuses that gesture, and the Run stays ended.
+- **A Run without a repository** (contract 1.11) has no Point de reprise of its folder: back on
+  the Runner it left, it finds its files there; on another one, an empty folder. Its conversation,
+  its inputs, its outputs and its live artifacts follow in both cases. Its agents are told at
+  their launch to write what matters in their live artifacts, and in the first message of the
+  Reprise that the folder is empty.
 
 ### A Runner drained (ADR-0133)
 
@@ -1925,23 +2141,28 @@ operation and a short `label` naming what they provide:
 | `kind` | The operation | Its Actor |
 | --- | --- | --- |
 | `clone` | the full clone of a repository added by its URL; with an extension installed, also the check (`git ls-remote`) that the remote answers before a clone already on disk is reused | who adds it |
-| `fetch` | the fetch of every remote of a repository (New Run, its synchronisation) | who opens or syncs |
+| `fetch` | the fetch of one remote of a repository (New Run, its synchronisation, the creation of a Run), asked for each of its remotes | who opens, syncs or creates |
 | `skills` | the shallow clone of a Source de skills, to scan or import it | who scans or imports |
-| `trigger_fetch` | the fetch before a Trigger fires | the Trigger's last editor, else the Trigger itself |
+| `trigger_fetch` | the fetch of one remote before a Trigger fires, asked for each | the Trigger's last editor, else the Trigger itself |
 
 `GitOperation` also carries `project` (the Projet of the operation: the target of a clone, the
 one Projet holding the fetched repository, the Trigger's, the one a Run on a provided Runner was
-launched in; `None` outside a Projet) and `url` (the remote as git is given
-it). The clone captures its Actor's environment with the request: it runs in the background.
+launched in; `None` outside a Projet), `url` (the remote as git is given it) and the
+[addresses](#the-written-address-of-a-repository-114) it reaches. The clone captures its Actor's
+environment with the request: it runs in the background.
 
 - **Off every argv.** The variables reach git's environment only, never a command line. Hand a
   secret through a credential helper: `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
   `GIT_CONFIG_VALUE_<n>` (the helper), and the secret under a name of its own that the helper
   reads. Never write it inside the helper's command, which git hands to a shell.
-- **Scope the helper to its host.** A fetch reaches every remote of the repository (`git fetch
-  --all`) with the environment given for `url`, its `origin`. Key the helper by URL
+- **One operation per remote (contract 1.12).** A repository with several remotes is fetched one
+  remote at a time, side by side: `git_env` is asked for each, with **its** `url`, and what it
+  gives reaches that remote only. A remote that refuses does not keep the others from being read.
+  Before 1.12 it was asked once, for `origin`, and git read every remote with the answer.
+- **Scope the helper to its host.** A remote may redirect to another host, and a PDO before 1.12
+  reads every remote with one environment. Key the helper by URL
   (`credential.https://git.example.com.helper`), or have it answer only for the `host=` it is
-  asked about, so a secret never reaches another remote.
+  asked about, so a secret never reaches another host.
 - **The core keeps its own.** `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS`, `SSH_ASKPASS_REQUIRE=never`,
   the operator's `GIT_SSH_COMMAND` in batch mode and `LC_ALL=C` are never overwritten: such a
   name is dropped with a warning, as is a name that is no shell identifier. The first registered
@@ -1959,7 +2180,77 @@ it). The clone captures its Actor's environment with the request: it runs in the
 With no extension answering, git runs with the daemon's credentials as before. The update of PDO
 and the `docker pull` of the sandbox image never ask: they are the instance's.
 
+### The written address of a repository (1.14)
+
+The git settings of a machine may rewrite an address before git reaches it
+(`url.<base>.insteadOf`, `pushInsteadOf`): another host, another protocol. A `GitOperation` says
+both, so an extension can choose which one its variables are for:
+
+| Field | What it holds |
+| --- | --- |
+| `address.written` | the address as the repository's configuration has it (`remote.<name>.url`, or `pushurl` for a push), or as it was typed, no setting applied |
+| `address.effective` | where the settings of the daemon's machine send the operation, when no variable comes with it; absent when that is the written address |
+| `other_addresses` | the same two fields for each other remote the gesture reaches: the ones fetched beside this one, each with an operation of its own, and the submodules of the repository; absent when there is none |
+| `url` | unchanged since before 1.14, the URL git is given: for a fetch or a push the daemon makes, the one `git remote get-url` (`--push`) says, which is `effective` (else `written`) but for the case below; for a clone, `written` |
+
+```json
+{ "actor": { "kind": "local_operator" }, "project": "p1", "kind": "fetch",
+  "url": "https://mirror.example.com/acme/app.git",
+  "address": { "written": "git@git.example.com:acme/app.git",
+               "effective": "https://mirror.example.com/acme/app.git" },
+  "other_addresses": [{ "written": "https://git.example.org/acme/lib.git" }] }
+```
+
+`address` is absent for a guard, and from a PDO before 1.14. An extension built for an earlier
+contract reads the fields it knew and ignores these.
+
+- **Without a variable, the machine's settings apply**, as before: an extension that gives none
+  changes nothing.
+- **`effective` may differ from `url` for a push.** The daemon pushes the branch of a Run on a
+  provided Runner by its URL, and git applies `pushInsteadOf` to a URL, not to a remote that has a
+  `pushurl`. With both, `url` is the `pushurl` and `effective` is where the push goes; the fetch of
+  the same branch, which `pushInsteadOf` leaves alone, has no `effective`.
+- **To reach the written address**, give a rule that rewrites it into itself, through
+  `GIT_CONFIG_COUNT`: `url.<written>.insteadOf` = `<written>`, and `url.<written>.pushInsteadOf` =
+  `<written>` for a push. git applies the longest rule that matches, so it wins over a rule on a
+  host or an organisation. Between two rules of the same length, the first one read wins, and the
+  files are read before the variables: a machine's rule on the whole address stays. Setting
+  `GIT_CONFIG_GLOBAL` (and `GIT_CONFIG_NOSYSTEM=1`) leaves the machine's files out, with everything
+  else they hold; the repository's own configuration is still read.
+- **Do it for `other_addresses` too**: git fetches a submodule that moved with the variables of the
+  remote it came with. A remote fetched beside this one is asked about on its own.
+- **A Runner is given the written address.** The `clone` of a Run on a provided Runner, and that of
+  its secondary repositories, has `url` = `address.written`: the settings of the daemon's machine do
+  not follow the Run, those of the Runner's machine apply there. `effective` still says where the
+  daemon's machine would send that clone: a read, so `pushInsteadOf` alone gives it none, even when
+  the push and the fetch of the same branch have one. The variables given for that `clone` also
+  serve the pushes the Runner makes to it.
+- **A refused fetch or push names the host git went to**: the written one once the variables undo
+  the rewriting. A refused clone names the written one.
+
 ### The guard of a Trigger
+
+A guard is a command that runs on the daemon's machine, so writing one is an Operation of its own
+(contract 1.10): `trigger` × `write_guard`, asked besides the one on the Trigger, in the same
+Projets.
+
+| Gesture | Asked, in order |
+| --- | --- |
+| create a Trigger with a guard | `trigger` × `create`, then `write_guard` (no target) |
+| set, change or remove the guard | `trigger` × `update`, then `write_guard` on the Trigger; moved to another Projet by the same edit, in each |
+| change the repository of a Trigger that has a guard | `trigger` × `update`, then `write_guard` on the Trigger, in the same Projets as above |
+| try a guard | `trigger` × `test_guard`, then `write_guard` (no target) |
+| edit anything else, the guard and the repository left out or sent back as they are | `trigger` × `update` alone: the guard is untouched |
+
+A guard runs in the repository of its Trigger, so what allows it there says nothing of another one.
+Its Projet does not decide that place: moved to another Projet with the same repository, the guard
+is not asked about.
+
+Refused, nothing is saved nor run, and the caller reads the Phrase de refus. The interface locks
+the guard, and the repository of a Trigger that has one, says that sentence under it and how to make the same check from the pipeline; the rest
+of the Trigger is still edited. A guard in place keeps running whoever wrote it. The audit journal
+has a row for each: `trigger.guard_set`, `guard_changed`, `guard_removed`, `guard_tested`, with who
+did it. A try is never announced as `write_guard` applied: it writes none.
 
 A Trigger's guard acts for whoever answers for the Trigger. Before it runs, `git_env` is asked
 with the `kind` `guard`: its Actor is the Trigger's last editor (else the Trigger itself), its

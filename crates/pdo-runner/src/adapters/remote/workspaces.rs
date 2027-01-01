@@ -38,36 +38,32 @@ impl Workspaces for RemoteRunner {
             .local
             .create_worktree(repo_root, worktree_dir, branch, source_ref)?;
         let prepared = (|| {
-            let url = files::push_url(repo_root).ok_or_else(|| {
+            let address = files::push_address(repo_root).ok_or_else(|| {
                 anyhow!(
                     "{} has no `origin` to push the Run's branch to",
                     repo_root.display()
                 )
             })?;
-            let push = self.git_credentials(&run_id, &url, false);
-            let push_env: Vec<_> = push.env.clone().into_iter().collect();
-            files::push_branch(worktree_dir, &url, branch, &push_env)
-                .context("push the Run's branch for its Runner")
-                .map_err(|e| {
-                    let doing = format!("pushing the Run's branch to {}", shown_remote(&url));
-                    Self::naming_refusal(&url, &push, &doing, e)
-                })?;
+            self.push_run_branch(&run_id, worktree_dir, branch, &address)?;
             // Pushed: a creation that fails from here deletes it again
             // (`unpush_run`).
             if let Some(run) = self.state().runs.get_mut(&run_id) {
-                run.url = Some(url.clone());
+                run.address = Some(address.clone());
             }
-            let clone = self.git_credentials(&run_id, &url, true);
+            // Cloned as written: this machine's settings are not the Runner's.
+            let url = &address.clone.written;
+            let clone = self.clone_credentials(&run_id, &address.clone);
             let value = self
                 .request(
                     RunnerRequest::PrepareRun(PrepareRun {
                         run_id: run_id.clone(),
-                        clone_url: url.clone(),
+                        clone_url: Some(url.clone()),
                         branch: branch.to_string(),
                         fork_sha: self.wiring.local.rev_parse(worktree_dir, "HEAD"),
                         git_env: clone.env.clone().into_iter().collect(),
                         identity: Default::default(),
                         reset_to: None,
+                        keep_folder: false,
                     }),
                     self.wiring.timeouts.long,
                 )
@@ -77,14 +73,14 @@ impl Workspaces for RemoteRunner {
                     let e = e.context(RunnerRefusedRun {
                         runner: self.name.clone(),
                     });
-                    let doing = format!("cloning {}", shown_remote(&url));
-                    Self::naming_refusal(&url, &clone, &doing, e)
+                    let doing = format!("cloning {}", shown_remote(url));
+                    Self::naming_refusal(url, &clone, &doing, e)
                 })?;
             let prepared: RunPrepared = serde_json::from_value(value)?;
-            anyhow::Ok((url, prepared))
+            anyhow::Ok((address, prepared))
         })();
         match prepared {
-            Ok((url, prepared)) => {
+            Ok((address, prepared)) => {
                 info!(
                     "run {run_id}: cloned on Runner `{}` under {}{}",
                     self.name,
@@ -95,7 +91,7 @@ impl Workspaces for RemoteRunner {
                 let run = state.runs.entry(run_id).or_default();
                 run.placement = Some(Placement::new(repo_root, &prepared.workspace_root));
                 run.prepared = Some(prepared);
-                run.url = Some(url);
+                run.address = Some(address);
                 Ok(())
             }
             Err(e) => {
@@ -218,8 +214,9 @@ impl Workspaces for RemoteRunner {
             .create_secondary_snapshot(secondary_repo, dest_dir, sha)?;
         let p = self.placement_of_path(dest_dir)?;
         let run = run_of_path(dest_dir).unwrap_or_default();
-        let url = files::secondary_url(secondary_repo, sha);
-        let clone = self.git_credentials(&run, &url, true);
+        let address = files::secondary_address(secondary_repo, sha);
+        let url = &address.written;
+        let clone = self.clone_credentials(&run, &address);
         self.request(
             RunnerRequest::CreateSecondarySnapshot {
                 git_env: clone.env.clone().into_iter().collect(),
@@ -231,8 +228,8 @@ impl Workspaces for RemoteRunner {
         )
         // Its remote refusing the credentials is named (CORE-444).
         .map_err(|e| {
-            let doing = format!("cloning the secondary repository {}", shown_remote(&url));
-            Self::naming_refusal(&url, &clone, &doing, e)
+            let doing = format!("cloning the secondary repository {}", shown_remote(url));
+            Self::naming_refusal(url, &clone, &doing, e)
         })?;
         Ok(())
     }
@@ -307,8 +304,7 @@ impl Workspaces for RemoteRunner {
         let run = run_of_path(worktree)
             .ok_or_else(|| anyhow!("{} is not a path of a Run", worktree.display()))?;
         let p = self.placement(&run)?;
-        let run_worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&p.daemon_root, &run);
+        let run_worktree = crate::domain::placement::run_tree_at(&p.daemon_root, &run);
         let value = self.request(
             RunnerRequest::ProvisionNodeWorktree {
                 repo: p.to_runner(&run_worktree),

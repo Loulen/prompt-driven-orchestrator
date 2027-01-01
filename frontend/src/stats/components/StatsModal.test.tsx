@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import { NO_SESSIONS_COST } from "../../test/statsCost";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -148,6 +149,7 @@ const COST: StatsCost = {
   by_model: [],
   by_project: [],
   resolved: [],
+  sessions: NO_SESSIONS_COST,
 };
 
 function report(overrides: Partial<SyncCostPricesReport> = {}): SyncCostPricesReport {

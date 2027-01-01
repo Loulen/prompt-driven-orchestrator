@@ -1,7 +1,7 @@
 //! What an Agent de support reads besides its prompt: the skills PDO manages,
-//! delivered into its folder at each opening, and the core's code at the
-//! instance's tag, cloned at the first demand, then reused, never for a
-//! version without a public tag.
+//! delivered into its folder at each launch, and the core's code at the
+//! instance's tag, cloned at the first demand on the machine it runs on, then
+//! reused, never for a version without a public tag.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,13 +11,14 @@ use pdo_harness::domain::agent_choice::AgentChoice;
 use pdo_kernel::{Actor, ResourceKind, Verb};
 use pdo_session::application::ports::BoxFuture;
 use pdo_session::application::support::{
-    ChoiceRefusal, CoreRepository, ResolvedAgent, Support, SupportAgents, SupportError,
-    SupportLaunch, SupportSkills, SupportSources, SOURCE,
+    ChoiceRefusal, CoreRepository, CoreSourceAt, ResolvedAgent, Support, SupportAgents,
+    SupportError, SupportSkills, SupportSources, SOURCE,
 };
 use pdo_session::domain::names::support_session_name_of;
-use pdo_session::domain::support_sources::CoreSourceRefusal;
+use pdo_session::domain::support_sources::{CoreCheckout, CoreSourceRefusal};
 
-use crate::fakes::{FakeTmux, Host};
+use crate::fake_support::Around;
+use crate::fakes::Host;
 
 /// Every choice runs claude.
 struct Claude;
@@ -35,6 +36,10 @@ impl SupportAgents for Claude {
                 label: "Custom".into(),
             })
         })
+    }
+
+    fn installed(&self, _harness: &pdo_harness::registry::HarnessDescriptor) -> bool {
+        true
     }
 }
 
@@ -75,6 +80,10 @@ struct Repository {
 }
 
 impl CoreRepository for Repository {
+    fn url(&self) -> String {
+        "https://forge.test/core.git".into()
+    }
+
     fn has_tag<'a>(&'a self, tag: &'a str) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
             self.asked.fetch_add(1, Ordering::SeqCst);
@@ -111,9 +120,8 @@ fn alice() -> Actor {
 }
 
 struct Fixture {
-    root: tempfile::TempDir,
-    tmux: Arc<FakeTmux>,
-    host: Arc<Host>,
+    around: Around,
+    folder: PathBuf,
     skills: Arc<Skills>,
     repository: Arc<Repository>,
     support: Support,
@@ -121,49 +129,51 @@ struct Fixture {
 
 impl Fixture {
     fn new(host: Arc<Host>, skills: Skills, repository: Repository) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let tmux = Arc::new(FakeTmux::default());
+        let around = Around::new(host);
         let skills = Arc::new(skills);
         let repository = Arc::new(repository);
-        let support = Support::new(
-            tmux.clone(),
-            Arc::new(Claude),
-            host.clone(),
-            SupportLaunch {
-                root: root.path().join("support"),
-                daemon_port: 6172,
-                tmux_cmd_override: None,
-            },
-        )
-        .with_sources(Arc::new(SupportSources::new(
-            skills.clone(),
-            repository.clone(),
-            root.path().join("core-source"),
-            "2.80.4",
-        )));
+        let support = around
+            .support(Arc::new(Claude))
+            .with_sources(Arc::new(SupportSources::new(
+                skills.clone(),
+                repository.clone(),
+                around.root.path().join("core-source"),
+                "2.80.4",
+            )));
         Self {
-            root,
-            tmux,
-            host,
+            folder: around.root.path().join("work"),
+            around,
             skills,
             repository,
             support,
         }
     }
 
-    fn folder(&self) -> PathBuf {
-        self.root
-            .path()
-            .join("support")
-            .join(support_session_name_of(&alice()))
+    /// What its agent reads, on this machine.
+    async fn instructions(&self) -> String {
+        self.support
+            .instructions(&self.folder, false)
+            .await
+            .unwrap()
     }
 
-    fn instructions(&self) -> String {
-        std::fs::read_to_string(self.folder().join("AGENTS.md")).unwrap()
+    /// The clone on this machine.
+    async fn checkout(&self) -> CoreCheckout {
+        match self.support.core_source(&alice()).await.unwrap() {
+            CoreSourceAt::Here(checkout) => checkout,
+            elsewhere => panic!("{elsewhere:?}"),
+        }
+    }
+
+    async fn open(&self) {
+        self.support
+            .open(&alice(), &custom(), None, false)
+            .await
+            .unwrap();
     }
 
     fn cache(&self) -> PathBuf {
-        self.root.path().join("core-source/v2.80.4")
+        self.around.root.path().join("core-source/v2.80.4")
     }
 }
 
@@ -188,17 +198,10 @@ async fn the_folder_receives_the_skills_and_the_instructions_name_them_and_the_c
         skills(&["pdo-orchestrate", "test-cli"]),
         published(),
     );
-    f.support
-        .open(&alice(), &custom(), None, false)
-        .await
-        .unwrap();
 
-    assert_eq!(*f.skills.folders.lock().unwrap(), vec![f.folder()]);
-    assert!(f
-        .folder()
-        .join(".agents/skills/test-cli/SKILL.md")
-        .is_file());
-    let instructions = f.instructions();
+    let instructions = f.instructions().await;
+    assert_eq!(*f.skills.folders.lock().unwrap(), vec![f.folder.clone()]);
+    assert!(f.folder.join(".agents/skills/test-cli/SKILL.md").is_file());
     assert!(
         instructions.contains("pdo help"),
         "the prompt: {instructions}"
@@ -215,14 +218,11 @@ async fn the_folder_receives_the_skills_and_the_instructions_name_them_and_the_c
     assert_eq!(
         f.repository.clones.load(Ordering::SeqCst),
         0,
-        "opening clones nothing"
+        "its launch clones nothing"
     );
 
-    // Reopened: the tag is not asked again.
-    f.support
-        .open(&alice(), &custom(), None, true)
-        .await
-        .unwrap();
+    // Launched again: the tag is not asked again.
+    f.instructions().await;
     assert_eq!(f.repository.asked.load(Ordering::SeqCst), 1);
     assert_eq!(f.skills.folders.lock().unwrap().len(), 2, "delivered again");
 }
@@ -230,19 +230,18 @@ async fn the_folder_receives_the_skills_and_the_instructions_name_them_and_the_c
 #[tokio::test]
 async fn the_core_code_is_cloned_at_the_first_demand_then_reused() {
     let f = Fixture::new(Host::allowing(), Skills::default(), published());
-    let checkout = f.support.core_source(&alice()).await.unwrap();
+    let checkout = f.checkout().await;
     assert_eq!(checkout.tag, "v2.80.4");
     assert_eq!(checkout.dir, f.cache());
     assert_eq!(
         std::fs::read_to_string(f.cache().join("README.md")).unwrap(),
         "v2.80.4"
     );
-    let again = f.support.core_source(&alice()).await.unwrap();
-    assert_eq!(again, checkout);
+    assert_eq!(f.checkout().await, checkout);
     assert_eq!(f.repository.clones.load(Ordering::SeqCst), 1, "reused");
 
     // The Operation `session` × `source` on the agent's session.
-    let asked = f.host.asked();
+    let asked = f.around.host.asked();
     assert_eq!(asked[0].resource, ResourceKind::Session);
     assert_eq!(asked[0].verb, Verb::Action(SOURCE.into()));
     assert_eq!(
@@ -251,11 +250,7 @@ async fn the_core_code_is_cloned_at_the_first_demand_then_reused() {
     );
 
     // An agent opened now is told where the clone is.
-    f.support
-        .open(&alice(), &custom(), None, false)
-        .await
-        .unwrap();
-    let instructions = f.instructions();
+    let instructions = f.instructions().await;
     assert!(
         instructions.contains(&format!("cloned in `{}`", f.cache().display())),
         "{instructions}"
@@ -265,11 +260,7 @@ async fn the_core_code_is_cloned_at_the_first_demand_then_reused() {
 #[tokio::test]
 async fn a_version_without_a_public_tag_is_never_cloned_and_the_instructions_say_so() {
     let f = Fixture::new(Host::allowing(), Skills::default(), Repository::default());
-    f.support
-        .open(&alice(), &custom(), None, false)
-        .await
-        .unwrap();
-    let instructions = f.instructions();
+    let instructions = f.instructions().await;
     assert!(
         instructions.contains("no public tag (`v2.80.4`)"),
         "{instructions}"
@@ -300,20 +291,13 @@ async fn a_repository_that_cannot_be_asked_is_asked_again_on_the_demand_for_the_
             ..Repository::default()
         },
     );
-    f.support
-        .open(&alice(), &custom(), None, false)
-        .await
-        .unwrap();
+    let instructions = f.instructions().await;
     assert!(
-        f.instructions().contains("could not be checked (offline)"),
-        "{}",
-        f.instructions()
+        instructions.contains("could not be checked (offline)"),
+        "{instructions}"
     );
-    // The next opening does not wait for the repository again...
-    f.support
-        .open(&alice(), &custom(), None, true)
-        .await
-        .unwrap();
+    // The next launch does not wait for the repository again...
+    f.instructions().await;
     assert_eq!(f.repository.asked.load(Ordering::SeqCst), 1);
     // ... the demand for the code asks again.
     let refused = f.support.core_source(&alice()).await;
@@ -331,7 +315,7 @@ async fn a_repository_that_cannot_be_asked_is_asked_again_on_the_demand_for_the_
 }
 
 #[tokio::test]
-async fn skills_that_cannot_be_written_refuse_the_opening() {
+async fn skills_that_cannot_be_written_refuse_the_launch() {
     let f = Fixture::new(
         Host::allowing(),
         Skills {
@@ -340,12 +324,11 @@ async fn skills_that_cannot_be_written_refuse_the_opening() {
         },
         published(),
     );
-    let refused = f.support.open(&alice(), &custom(), None, false).await;
+    let refused = f.support.instructions(&f.folder, false).await;
     assert!(
-        matches!(refused, Err(SupportError::Folder(ref why)) if why.contains("disk full")),
+        matches!(refused, Err(ref why) if why.contains("disk full")),
         "{refused:?}"
     );
-    assert!(f.tmux.created.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -356,4 +339,39 @@ async fn a_refusing_extension_gives_no_code() {
         Err(SupportError::Refused(_))
     ));
     assert_eq!(f.repository.asked.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn on_a_provided_runner_the_code_is_cloned_there_not_here() {
+    let f = Fixture::new(Host::allowing(), skills(&["test-cli"]), published());
+    *f.around.runs.runner.lock().unwrap() = Some("far-1".into());
+    f.open().await;
+    assert_eq!(
+        f.support.core_source(&alice()).await,
+        Ok(CoreSourceAt::Elsewhere {
+            tag: "v2.80.4".into(),
+            repository: "https://forge.test/core.git".into(),
+        })
+    );
+    assert_eq!(f.repository.clones.load(Ordering::SeqCst), 0);
+
+    // A clone of this machine is none of its folders.
+    std::fs::create_dir_all(f.cache().join(".git")).unwrap();
+    let away = f.support.instructions(&f.folder, true).await.unwrap();
+    assert!(!away.contains(&f.cache().display().to_string()), "{away}");
+    assert!(away.contains("`pdo support source`"), "{away}");
+    assert!(away.contains("`test-cli`"), "{away}");
+}
+
+#[tokio::test]
+async fn a_version_without_a_public_tag_gives_nothing_to_clone_elsewhere() {
+    let f = Fixture::new(Host::allowing(), Skills::default(), Repository::default());
+    *f.around.runs.runner.lock().unwrap() = Some("far-1".into());
+    f.open().await;
+    assert_eq!(
+        f.support.core_source(&alice()).await,
+        Err(SupportError::CoreSource(CoreSourceRefusal::NoPublicTag {
+            tag: "v2.80.4".into()
+        }))
+    );
 }

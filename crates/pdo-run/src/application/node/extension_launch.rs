@@ -16,6 +16,7 @@ use pdo_runner::domain::contract::private_dir;
 use pdo_session::domain::names::{manager_session_name, node_session_name};
 
 use crate::application::paths::effective_repo_root;
+use crate::domain::session_run::SessionRun;
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -114,6 +115,25 @@ pub async fn manager_contribution(
     let mut contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
     mark_private_dir(&mut contribution);
     with_public_url(contribution, runs).await
+}
+
+/// What the extensions add to the launch of `session`, which `run` executes in
+/// `cwd`, started by its last starter.
+pub(crate) fn hosted_contribution(
+    runs: &Runs,
+    run: &RunState,
+    session: &SessionRun,
+    cwd: &std::path::Path,
+) -> NodeContribution {
+    let mut launch = SessionLaunch::new(session.target(&run.run_id).session_ref())
+        .in_projects(session.open.project.clone())
+        .in_dir(cwd.to_string_lossy());
+    if let Some(actor) = &session.starter {
+        launch = launch.started_by(actor.clone());
+    }
+    let mut contribution = without_sandbox_names(runs.extensions().session_launch(&launch), run);
+    mark_private_dir(&mut contribution);
+    contribution
 }
 
 /// The launch of a Node's session as the extensions see it: the Node's

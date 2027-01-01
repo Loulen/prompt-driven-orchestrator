@@ -1,17 +1,16 @@
-//! What the Sessions hébergées need from the outside world: where their
-//! records and state folders live, where a folder resolves, which harness an
-//! agent runs on, and the Cap de sessions concurrentes.
+//! What the Sessions hébergées need from the outside world: the Runs that
+//! execute them, and the records a daemon before the Runs de session left.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use pdo_harness::registry::HarnessDescriptor;
+use pdo_extension_api::{HostedConfig, HostedRefusal, OpenSession};
 use pdo_kernel::Actor;
 
 use crate::application::ports::BoxFuture;
 use crate::domain::hosted::HostedRecord;
 
-/// The records of the Sessions hébergées, and their state folders: under the
-/// daemon's `~/.pdo/`, never in the folder a session works in.
+/// The ended sessions a daemon before the Runs de session left, and their
+/// state folders: under the daemon's `~/.pdo/`.
 pub trait HostedStore: Send + Sync {
     /// Every record, in the order the sessions were opened.
     fn load(&self) -> Vec<HostedRecord>;
@@ -22,92 +21,80 @@ pub trait HostedStore: Send + Sync {
     /// Forget the record `id` and its state folder.
     fn remove(&self, id: &str);
 
-    /// The state folder of the session `id`: its primer, its hooks, its
-    /// Artefacts live. Not created.
+    /// The state folder of the session `id`: its Artefacts live. Not created.
     fn state_dir(&self, id: &str) -> PathBuf;
+
+    /// Remove the state folders that hold no record, and answer their names.
+    fn remove_orphans(&self) -> Vec<String>;
 }
 
-/// Where the folder of a Session hébergée resolves.
-pub trait HostedPlaces: Send + Sync {
-    /// The home folder of the daemon's user, if it has one.
-    fn home(&self) -> Option<PathBuf>;
+/// The Runs de session (implemented by the `run` side): each gesture writes
+/// what happened in the Run's log, from which the session's record follows in
+/// the [`HostedRegistry`](super::HostedRegistry) before the gesture answers.
+/// No gesture asks an Operation: the caller did.
+pub trait HostedRuns: Send + Sync {
+    /// Why no session opens in a folder of the daemon's machine now; `None`
+    /// when one can.
+    fn path_refused(&self) -> Option<String>;
 
-    /// The primary repository of the Projet `project`; `None` for a Projet
-    /// the daemon does not know, or one without a repository.
-    fn project_repo<'a>(&'a self, project: &'a str) -> BoxFuture<'a, Option<PathBuf>>;
-}
-
-/// What an agent session runs on: its harness, and the model and effort
-/// that go with it.
-#[derive(Debug, Clone)]
-pub struct HostedAgent {
-    pub harness: HarnessDescriptor,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
-
-/// The harness an agent session runs on.
-pub trait HostedHarness: Send + Sync {
-    /// The harness `name`, or the instance's default one for `None`; `None`
-    /// for a name the daemon does not know.
-    fn resolve<'a>(&'a self, name: Option<&'a str>) -> BoxFuture<'a, Option<HarnessDescriptor>>;
-
-    /// CORE-381: the agent of a session whose extension names neither a
-    /// harness, a model nor an effort, resolved by the chain of the agentic
-    /// profiles: the Projet it works in, then the Défaut of `actor` (who opens
-    /// or relaunches it), then the instance — harness, model and effort from
-    /// the first explicit tier. `None` when the harness it names is unknown.
-    fn resolve_chain<'a>(
+    /// Create the Run of the session `open` asks for, and start it when there
+    /// is a place for it. The id of the session.
+    fn open<'a>(
         &'a self,
-        project: Option<&'a str>,
+        extension: &'a str,
         actor: &'a Actor,
-    ) -> BoxFuture<'a, Option<HostedAgent>>;
+        open: &'a OpenSession,
+    ) -> BoxFuture<'a, Result<String, HostedRefusal>>;
 
-    /// Whether the conversation `id` an agent of `harness` started in `cwd`
-    /// was written, as far as the core sees: `Some(false)` when the harness
-    /// keeps its conversations where the core reads them and this one is not
-    /// there (nobody ever spoke to it); `None` when the core cannot tell, and
-    /// by default. `claude_config_dir` is the Claude Code configuration folder
-    /// the launch that asks will run with (API 0.8): when given, the
-    /// conversation is looked for under it alone, where that launch would
-    /// find it.
-    fn conversation_written<'a>(
+    /// Start the ended session of the Run `run_id` again, for `actor`.
+    fn relaunch<'a>(
         &'a self,
-        _harness: &'a str,
-        _cwd: &'a Path,
-        _id: &'a str,
-        _claude_config_dir: Option<&'a Path>,
-    ) -> BoxFuture<'a, Option<bool>> {
-        Box::pin(std::future::ready(None))
-    }
-}
+        run_id: &'a str,
+        actor: &'a Actor,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
 
-/// Why a session was given no slot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NotAdmitted {
-    /// The Cap de sessions concurrentes is full.
-    CapReached { live: usize, cap: usize },
-    /// The Cap cannot be read (the daemon is starting or stopping).
-    Unavailable(String),
-}
+    /// Bring it back on a Runner once set aside, for `actor`, with the
+    /// `answer` its agent reads first.
+    fn resume<'a>(
+        &'a self,
+        run_id: &'a str,
+        actor: &'a Actor,
+        answer: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
 
-/// A slot of the Cap, taken under the admission lock: the lock is released
-/// when the slot is dropped, once the session that takes it is recorded.
-pub struct AdmissionSlot(#[allow(dead_code)] Box<dyn Send + Sync>);
+    /// End it, for `actor`.
+    fn terminate<'a>(
+        &'a self,
+        run_id: &'a str,
+        actor: &'a Actor,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
 
-impl AdmissionSlot {
-    /// The slot whose `guard` holds the admission lock until dropped.
-    pub fn holding(guard: impl Send + Sync + 'static) -> Self {
-        Self(Box::new(guard))
-    }
-}
+    /// `config` is its configuration, for its next launch.
+    fn configure<'a>(
+        &'a self,
+        run_id: &'a str,
+        actor: &'a Actor,
+        config: &'a HostedConfig,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
 
-/// The Cap de sessions concurrentes, shared with the Nodes of the Runs
-/// (implemented by the `run` side): the same lock, the same count.
-pub trait SessionAdmission: Send + Sync {
-    /// Take a slot, or say why not. Nothing waits for a slot.
-    fn admit(&self) -> BoxFuture<'_, Result<AdmissionSlot, NotAdmitted>>;
+    /// `zoom` percent is its Zoom du terminal.
+    fn zoom<'a>(
+        &'a self,
+        run_id: &'a str,
+        actor: &'a Actor,
+        zoom: u16,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>>;
 
-    /// A session gave its slot back: the Nodes waiting for one may start.
-    fn released(&self);
+    /// Erase its Run, once ended: its log, its files, its branch.
+    fn forget<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<(), HostedRefusal>>;
+
+    /// Its process is gone, seen by the watch.
+    fn exited<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, ()>;
+
+    /// Why each of the Runs `run_ids` still waits may have changed: read it
+    /// again.
+    fn refresh_waits<'a>(&'a self, run_ids: &'a [String]) -> BoxFuture<'a, ()>;
+
+    /// Whether the daemon knows the harness `name`.
+    fn knows_harness<'a>(&'a self, name: &'a str) -> BoxFuture<'a, bool>;
 }

@@ -109,6 +109,13 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
                 });
             }
         }
+        // Entry by entry, so one this binary cannot read hides no other.
+        if let Some(unread) = payload.get("unread_remotes").and_then(|v| v.as_array()) {
+            state.unread_remotes = unread
+                .iter()
+                .filter_map(|remote| serde_json::from_value(remote.clone()).ok())
+                .collect();
+        }
         // #417: the FROZEN fork point, projected the same way as `source_branch`.
         // The create chokepoint writes this key for every new Run (a resolvable
         // `source_ref`); an absent key (every pre-#417 Run) leaves `None`, and the
@@ -188,6 +195,10 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
         // ADR-0087: the Projet recorded at launch; `null` (or, before the
         // migration, absent) ⇒ in no Projet.
         state.project_id = event.started_project_id().map(str::to_string);
+        state.session = crate::domain::session_run::SessionRun::of_started(payload).map(Box::new);
+        if let Some(session) = state.session.as_mut() {
+            session.starter = state.created_by.clone();
+        }
 
         let string_list = |key: &str| -> Vec<String> {
             payload

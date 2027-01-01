@@ -91,6 +91,13 @@ pub const EXCLUDED: &[Excluded] = &[
         routes: &[("GET", "/pages/{name}/answers")],
     },
     Excluded {
+        reason: "what an open page asks to go on with a session whose id changed: which \
+                 one has its key now. A command is given the current id, which \
+                 `pdo run list --sessions=only` leads to, and reads it with \
+                 `pdo session show`",
+        routes: &[("GET", "/sessions/hosted")],
+    },
+    Excluded {
         reason: "what the UI draws its screens with: the catalogue of Ressources an \
                  extension's role editor lists. A command prints ids",
         routes: &[("GET", "/resources")],
@@ -98,7 +105,7 @@ pub const EXCLUDED: &[Excluded] = &[
     Excluded {
         reason: "the question a UI asks before showing a gesture. A command asks by \
                  making the gesture, and prints the refusal",
-        routes: &[("POST", "/authorize")],
+        routes: &[("POST", "/authorize"), ("POST", "/sessions/support/check")],
     },
     Excluded {
         reason: "the Prometheus exposition, read by a scraper",

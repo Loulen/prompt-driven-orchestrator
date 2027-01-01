@@ -14,7 +14,6 @@
 //! nothing: it never lists tmux.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,9 +47,6 @@ pub struct SessionLedger {
     tmux: Arc<dyn Tmux>,
     host: Arc<dyn ExtensionHost>,
     live: Mutex<Live>,
-    /// The live Sessions hébergées (ADR-0092), as their registry counts
-    /// them: the Cap de sessions concurrentes counts them with the Nodes.
-    hosted_live: AtomicUsize,
 }
 
 impl SessionLedger {
@@ -59,24 +55,20 @@ impl SessionLedger {
             tmux,
             host,
             live: Mutex::new(Live::default()),
-            hosted_live: AtomicUsize::new(0),
         }
-    }
-
-    /// How many Sessions hébergées are live: what they take of the Cap.
-    pub fn hosted_live(&self) -> usize {
-        self.hosted_live.load(Ordering::Relaxed)
-    }
-
-    /// The registry of the Sessions hébergées counted `live` of them.
-    pub fn set_hosted_live(&self, live: usize) {
-        self.hosted_live.store(live, Ordering::Relaxed);
     }
 
     /// Know `session`, alive since a previous daemon, as started by
     /// `started_by`, without announcing its start again: its end will be
     /// announced with who started it.
     pub fn adopt(&self, session: SessionRef, started_by: Option<Actor>) {
+        let name = session.id.clone();
+        self.adopt_in(&name, session, started_by);
+    }
+
+    /// [`Self::adopt`], for a `session` the extensions know by another name
+    /// than `name`, that of its tmux session.
+    pub fn adopt_in(&self, name: &str, session: SessionRef, started_by: Option<Actor>) {
         if !self.listened() {
             return;
         }
@@ -84,15 +76,23 @@ impl SessionLedger {
         live.next += 1;
         let entry = Entry {
             generation: live.next,
-            session: session.clone(),
+            session,
             started_by,
         };
-        live.sessions.insert(session.id, entry);
+        live.sessions.insert(name.to_string(), entry);
     }
 
     /// `session` just came up, started by `started_by`: announce it. A session
     /// of the same name the ledger still knew ended before it.
     pub fn started(&self, session: SessionRef, started_by: Option<Actor>) {
+        let name = session.id.clone();
+        self.started_in(&name, session, started_by);
+    }
+
+    /// [`Self::started`], for a `session` the extensions know by another name
+    /// than `name`, that of its tmux session: its person's Agent de support,
+    /// whichever Run executes it.
+    pub fn started_in(&self, name: &str, session: SessionRef, started_by: Option<Actor>) {
         if !self.listened() {
             return;
         }
@@ -104,7 +104,7 @@ impl SessionLedger {
                 session: session.clone(),
                 started_by: started_by.clone(),
             };
-            live.sessions.insert(session.id.clone(), entry)
+            live.sessions.insert(name.to_string(), entry)
         };
         if let Some(old) = replaced {
             self.announce(SessionChange::Ended, old.started_by, old.session);

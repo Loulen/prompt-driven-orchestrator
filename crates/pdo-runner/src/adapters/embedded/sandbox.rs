@@ -202,7 +202,10 @@ impl EmbeddedRunner {
             sandbox_root,
             uid: host_uid(),
             gid: host_gid(),
-            pdo_bin: pdo_bin_path()?,
+            pdo_bin: match &self.options.pdo_bin_override {
+                Some(pdo) => pdo.clone(),
+                None => pdo_bin_path()?,
+            },
             writable_secondary_gitdirs: request.writable_secondary_gitdirs,
             private_dir,
             env_image_source: sandbox_env::env_image_source(),

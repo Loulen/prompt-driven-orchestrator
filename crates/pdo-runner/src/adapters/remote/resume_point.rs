@@ -6,11 +6,20 @@
 use std::path::Path;
 
 use anyhow::Context;
+use pdo_kernel::extension_host::GitAddress;
+use pdo_workspace::domain::remote::shown_remote;
 use tracing::{debug, info};
 
+use super::runs::run_origin;
 use super::RemoteRunner;
-use crate::adapters::{files, resume_point, transcript_files};
-use crate::domain::contract::{ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest};
+use crate::adapters::files::{self, BranchAddress};
+use crate::adapters::{resume_point, transcript_files};
+use crate::application::registry::FormerRunner;
+use crate::domain::contract::{
+    CloneState, ConversationQuery, FileBlob, PushedResumePoint, RunnerRequest,
+};
+use crate::domain::placement::without_repository;
+use crate::domain::resume_point::AsideQuery;
 
 impl RemoteRunner {
     /// Whether the Runner keeps a Point de reprise (revision 2): asked of
@@ -28,7 +37,8 @@ impl RemoteRunner {
     /// Push the Point de reprise of `working_dir` (the daemon's path) as
     /// `git_ref`; the annex conversations of `conversation` (its paths the
     /// daemon's) written into the mirror. The commit, `None` when the Runner
-    /// keeps none.
+    /// keeps none, or for a Run without a repository, whose conversation and
+    /// artifacts alone reach the daemon.
     pub(super) fn push_resume_point_of(
         &self,
         run_id: &str,
@@ -71,7 +81,7 @@ impl RemoteRunner {
                 debug!("run {run_id}: {written} annex conversation file(s) mirrored");
             }
         }
-        Ok(Some(pushed.commit))
+        Ok(Some(pushed.commit).filter(|commit| !commit.is_empty()))
     }
 
     /// Restore into `working_dir` (the daemon's path) the newest of `refs`
@@ -86,6 +96,9 @@ impl RemoteRunner {
             return Ok(None);
         }
         let placement = self.placement(run_id)?;
+        if without_repository(&placement.daemon_root, run_id) {
+            return Ok(None);
+        }
         let value = self.request(
             RunnerRequest::RestoreResumePoint {
                 run_id: run_id.to_string(),
@@ -106,11 +119,12 @@ impl RemoteRunner {
         run_id: &str,
         working_dir: &Path,
         refs: &[String],
+        former: &FormerRunner,
     ) -> anyhow::Result<Option<String>> {
-        let Some(url) = self.run_url(run_id) else {
+        let Some(address) = self.address_of_former(run_id, former) else {
             return Ok(None);
         };
-        let env = self.git_env(run_id, &url, false);
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.fetch);
         let restored = resume_point::restore(working_dir, &url, refs, &env)?;
         if let Some(commit) = &restored {
             info!(
@@ -193,19 +207,56 @@ impl RemoteRunner {
     }
 
     /// Delete every hidden ref of the Run from its remote, from the
-    /// daemon's repository `daemon_root`, with its creator's credentials.
+    /// daemon's repository, with its creator's credentials.
     pub(super) fn delete_resume_points_of(
         &self,
         run_id: &str,
-        daemon_root: &Path,
+        former: &FormerRunner,
     ) -> anyhow::Result<usize> {
-        let Some(url) = self
-            .run_url(run_id)
-            .or_else(|| files::push_url(daemon_root))
-        else {
+        let Some(address) = self.address_of_former(run_id, former) else {
             return Ok(0);
         };
-        let env = self.git_env(run_id, &url, false);
-        resume_point::delete_run(daemon_root, &url, run_id, &env)
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.push);
+        resume_point::delete_run(&former.repo, &url, run_id, &env)
+    }
+
+    /// What the hidden refs of the Run hold that no branch does, read in the
+    /// daemon's repository, with its creator's credentials.
+    pub(super) fn work_set_aside_of(
+        &self,
+        run_id: &str,
+        query: &AsideQuery,
+        former: &FormerRunner,
+    ) -> Result<CloneState, String> {
+        let address = self
+            .address_of_former(run_id, former)
+            .ok_or("its repository has no `origin` any more")?;
+        let (url, env) = self.git_for_former(run_id, former, &address, &address.fetch);
+        resume_point::held_work(&former.repo, &url, run_id, query, &env)
+            .map_err(|e| format!("{e:#}").replace(&url, &shown_remote(&url)))
+    }
+
+    /// The remote of a Run this Runner may have forgotten with its
+    /// Affectation.
+    fn address_of_former(&self, run_id: &str, former: &FormerRunner) -> Option<BranchAddress> {
+        self.run_address(run_id)
+            .or_else(|| run_origin(&former.repo, run_id))
+    }
+
+    /// What the daemon's own git is given to reach `address` at `at`: the URL
+    /// and its variables, for the owner of the Run, known here or not.
+    fn git_for_former(
+        &self,
+        run_id: &str,
+        former: &FormerRunner,
+        address: &BranchAddress,
+        at: &GitAddress,
+    ) -> (String, Vec<(String, String)>) {
+        let mut owner = self.run_owner(run_id);
+        owner.learn(former.owner.clone());
+        let git = &self.wiring.git;
+        let credentials = git.credentials(&address.url, at, &owner, false);
+        let url = address.given_with(&credentials).to_string();
+        (url, credentials.env.into_iter().collect())
     }
 }

@@ -102,6 +102,8 @@ export interface TriggerPayloadInput {
   resolvedCron: string;
   input: string;
   guardCommand: string;
+  /** Edit: the guard the Trigger has, `""` for none. */
+  savedGuard?: string | null;
   targetRepo: string;
   /** ADR-0087: the Projet its Runs are launched in; `null` for none. */
   projectId?: string | null;
@@ -127,8 +129,8 @@ function storedAgentChoice(choice: AgentChoice): AgentChoice | null {
 }
 
 /**
- * Edit (#162): PATCH the existing Trigger's editable fields. `Some(None)`
- * semantics: an emptied guard clears it. `pipeline_id` repoints the
+ * Edit (#162): PATCH the existing Trigger's editable fields. The guard is sent
+ * only when it changes, blank to remove it. `pipeline_id` repoints the
  * trigger to a different pipeline (#230) — previously the editable
  * dropdown was a phantom control whose change was silently dropped.
  */
@@ -138,6 +140,7 @@ export function buildTriggerUpdatePayload({
   resolvedCron,
   input,
   guardCommand,
+  savedGuard,
   targetRepo,
   projectId,
   sourceBranch,
@@ -156,7 +159,9 @@ export function buildTriggerUpdatePayload({
     pipeline_id: selectedPipeline.id,
     cron: resolvedCron,
     input_template: input.trim(),
-    guard_command: guardCommand.trim() || null,
+    // Left out untouched, so it stays byte for byte and asks no right to write a
+    // guard; `""` removes it (the daemon reads `null` as « leave »).
+    guard_command: guardCommand.trim() === (savedGuard ?? "").trim() ? undefined : guardCommand.trim(),
     target_repo: targetRepo.trim() || null,
     // ADR-0087: `null` launches its Runs in no Projet.
     project_id: projectId || null,

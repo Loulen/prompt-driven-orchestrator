@@ -5,10 +5,12 @@ import { Button } from "../../shared/ui/kit";
 import { attachSession } from "../api/sessions";
 import { isWatching, READ_ONLY_HINT, readOnlyHint, readOnlyOf } from "../model/terminalRole";
 import {
+  noTerminalYet,
   paneIndicator,
   REAPED_STATUSES,
   TERMINAL_TYPOGRAPHY_RESET,
   type PaneSource,
+  type Unattached,
 } from "../model/terminalPane";
 import {
   CONNECTION_CLOSED_LABEL,
@@ -30,6 +32,8 @@ export type { PaneSource } from "../model/terminalPane";
 
 interface Props {
   session: string;
+  /** See `TerminalToolbar`. */
+  sessionLabel?: string;
   /** The terminal's identity as text (« <Run> › <subject> »), in place of the
    *  session name in the bar; see `TerminalToolbar`. */
   title?: string;
@@ -81,11 +85,16 @@ interface Props {
   /** The session is stopped whatever its status (a node set aside, ADR-0133):
    *  its last screen, read only, its bar saying why (`as`), `footer` under it. */
   held?: { as: string; footer?: ReactNode } | null;
+  /** Set while there is no session to connect to yet (a Session hébergée that
+   *  starts or is set aside, or whose state is being asked): no connection is opened, and it
+   *  connects once unset. */
+  unattached?: Unattached;
 }
 
 /** A session's inline terminal (ADR-0005): the live PTY, or its frozen pane. */
 export default function TmuxTerminal({
   session,
+  sessionLabel,
   title,
   expanded = false,
   onExpand,
@@ -104,9 +113,12 @@ export default function TmuxTerminal({
   minRows,
   toolsTarget,
   held = null,
+  unattached,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { mode, frozen, reprobe } = usePaneMode(session, status, paneSource, held !== null);
+  const pane = usePaneMode(session, status, paneSource, held !== null);
+  const { frozen, reprobe } = pane;
+  const mode = unattached ?? pane.mode;
   const xterm = useXtermSession(containerRef, session, mode, frozen, fontScale, minRows);
   const { connected, termRole, reconnect } = xterm;
 
@@ -187,6 +199,7 @@ export default function TmuxTerminal({
     }
   }, [session]);
 
+  const waitsForSession = noTerminalYet(mode);
   const { statusLabel } = paneIndicator(mode, connected, status, frozen, held?.as);
   // A spectator, or a connection that may read the session but never type in
   // it (`readOnly` says why), whatever its role.
@@ -250,6 +263,7 @@ export default function TmuxTerminal({
       )}
       <TerminalToolbar
         session={session}
+        sessionLabel={sessionLabel}
         title={title}
         statusLabel={statusLabel}
         connected={connected}
@@ -260,7 +274,7 @@ export default function TmuxTerminal({
         hasSelection={xterm.hasSelection}
         copyFeedback={xterm.copyFeedback}
         expanded={expanded}
-        onDetach={mode !== "frozen" && !readOnly && !refusal ? () => void handleDetach() : undefined}
+        onDetach={mode !== "frozen" && !waitsForSession && !readOnly && !refusal ? () => void handleDetach() : undefined}
         onExpand={onExpand}
         expandKbd={expandKbd}
         onCopy={xterm.copySelection}
@@ -289,6 +303,15 @@ export default function TmuxTerminal({
             data-font-scale={fontScale}
           />
         </Tooltip>
+        {waitsForSession && (
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center px-6 text-center text-sm text-text-2"
+            data-testid="term-starting"
+            role="status"
+          >
+            {waitsForSession}
+          </div>
+        )}
         {/* Typing into a dead socket goes nowhere: say so over the pane, which
             stays readable underneath, and offer the way back. */}
         {refusal !== null && (

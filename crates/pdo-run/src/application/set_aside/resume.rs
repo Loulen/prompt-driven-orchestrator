@@ -17,6 +17,7 @@ use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
+use crate::domain::set_aside::FolderThere;
 use crate::domain::state::{KeptAnswer, NodeStatus, RunState, SetAside, SetAsidePhase};
 use crate::Runs;
 
@@ -201,6 +202,9 @@ impl Runs {
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
+            .without_repository(state.place.no_repo)
+            .of_session(state.session.is_some())
+            .holding_no_place(state.holds_no_place())
             .resuming(previous)
             .waiting(waiting)
             .excluding_embedded(self.floor_of_started(&state).excludes_embedded());
@@ -298,6 +302,7 @@ impl Runs {
         };
         crate::application::resume_point::restore_run_worktree(self, &state, None).await;
         let to = self.runners().name_of(&runner);
+        let folder = self.folder_on(&state, aside.runner.as_deref() == Some(runner.as_str()));
         let mut resumed = Vec::new();
         let aside_nodes = state.nodes.values().filter(|n| n.set_aside);
         for lap in aside_nodes.flat_map(|n| n.laps_at_work()) {
@@ -312,8 +317,7 @@ impl Runs {
                     &state,
                     node_id,
                     lap.iter,
-                    aside.runner_name.as_deref(),
-                    &to,
+                    (aside.runner_name.as_deref(), &to, folder),
                     cut,
                 )
                 .await
@@ -326,19 +330,19 @@ impl Runs {
             return;
         }
         let took_ms = aside.resume_asked_at.as_deref().and_then(since_ms);
-        emit_run_event(
-            self,
-            run_id,
-            EventKind::RunResumeDone,
-            Some(serde_json::json!({
-                "runner": runner.as_str(),
-                "runner_name": to,
-                "from_name": aside.runner_name,
-                "took_ms": took_ms,
-                "nodes": resumed,
-            })),
-        )
-        .await;
+        let mut done = serde_json::json!({
+            "runner": runner.as_str(),
+            "runner_name": to,
+            "from_name": aside.runner_name,
+            "took_ms": took_ms,
+            "nodes": resumed,
+        });
+        if folder == FolderThere::Empty {
+            done["folder_empty"] = true.into();
+        }
+        emit_run_event(self, run_id, EventKind::RunResumeDone, Some(done)).await;
+        // All it needed is here: the Runner it left keeps nothing of it.
+        self.runners().runs_again(run_id);
         info!(
             "run {run_id}: resumed on Runner `{to}` ({} node(s))",
             resumed.len()

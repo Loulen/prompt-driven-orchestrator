@@ -27,6 +27,7 @@ use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::projection;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -37,7 +38,7 @@ pub use refusal::{
     failure_payload, failure_sentence, refusal_text, refused_sentence, GIT_CREDENTIALS_REFUSED,
     REFUSED_LEAD, RUN_REFUSED,
 };
-pub(crate) use refusal::{git_refused, refused};
+pub(crate) use refusal::{git_refused, refusal_answer, refused};
 
 /// The first preparation `events` record (CORE-441), if the Run was prepared.
 fn first_preparation(
@@ -84,7 +85,8 @@ enum Departure {
     /// It still waits: so do the Runs behind it.
     StillWaits,
     /// It still waits for a provided Runner, the only ones its Plancher
-    /// imposé leaves it: the Runs behind it may start on the embedded one.
+    /// imposé leaves it, or for a newer one than some there: the Runs behind
+    /// it may start on the embedded one, or on those too old for it.
     WaitsAside,
 }
 
@@ -92,7 +94,7 @@ impl Runs {
     /// The rank of each waiting Run in the queue, over every Run (not only
     /// those a caller may read): `1` for the next to leave it.
     pub async fn queue_ranks(&self) -> HashMap<String, u32> {
-        match self.store().summaries().await {
+        match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => queue_ranks(&summaries),
             Err(e) => {
                 warn!("the waiting Runs could not be read: {e:#}");
@@ -118,7 +120,7 @@ impl Runs {
         // Without a provider (uninstalled since), the waiting Runs leave for
         // the embedded Runner, as every Run without one.
         let _walk = self.queue_walk.lock().await;
-        let summaries = match self.store().summaries().await {
+        let summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 warn!("the waiting Runs could not be read: {e:#}");
@@ -147,27 +149,27 @@ impl Runs {
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
+            .without_repository(state.place.no_repo)
+            .of_session(state.session.is_some())
+            .holding_no_place(state.holds_no_place())
             .waiting(true);
         let request = harnesses.asked_in(request);
         let runners = self.runners().clone();
         let floor = self.floor_of_waiting(&state);
-        let placed = {
-            let (runners, floor) = (runners.clone(), floor.clone());
-            // A Run sans dépôt has nothing to clone on a Runner (CORE-383).
-            let repo = (!state.place.no_repo).then(|| repo.clone());
-            tokio::task::spawn_blocking(move || floor.place(&runners, request, repo.as_deref()))
-                .await
-        };
-        let affectation = match placed {
+        let affectation = match floor.place(&runners, request, repo.clone()).await {
             Ok(Placed::On(affectation)) => affectation,
-            Ok(Placed::Waits(_)) if floor.excludes_embedded() => return Departure::WaitsAside,
+            Ok(Placed::Waits(_))
+                if floor.excludes_embedded() || runners.too_old_for(run_id).is_some() =>
+            {
+                return Departure::WaitsAside
+            }
             Ok(Placed::Waits(_)) => return Departure::StillWaits,
             Ok(Placed::Refused(refusal)) => {
                 self.fail_waiting(run_id, refused_sentence(&refusal)).await;
                 return Departure::Left;
             }
             Err(e) => {
-                warn!("run {run_id}: its Affectation could not be asked: {e}");
+                warn!("run {run_id}: {e}");
                 return Departure::StillWaits;
             }
         };
@@ -313,7 +315,8 @@ impl Runs {
             .settings
             .defaults()
             .await
-            .is_some_and(|d| d.manager_enabled);
+            .is_some_and(|d| d.manager_enabled)
+            && state.session.is_none();
         crate::application::create_run::launch::launch(
             self,
             run_id,

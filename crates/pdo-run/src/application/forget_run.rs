@@ -30,6 +30,11 @@ impl Runs {
         {
             return denied.into_response();
         }
+        self.erase_run(run_id).await
+    }
+
+    /// [`Self::forget_run`], once allowed.
+    pub(crate) async fn erase_run(self: &Arc<Self>, run_id: &str) -> Response {
         let state = self;
         let (_, run_state) = match load_projected(state, run_id).await {
             Ok(t) => t,
@@ -57,6 +62,7 @@ impl Runs {
         state.run_names.remove(run_id);
         state.run_projects.forget(run_id);
         state.run_worktrees.remove(run_id);
+        state.session_runs.erase(run_id);
 
         // A forgotten run has nothing left to recover: reap its manager/shell sessions so
         // they can't keep POSTing commands.

@@ -1,7 +1,8 @@
 # Une Extension fait tenir des sessions hors Run par le core, qui ne touche jamais leur dossier
 
 > Statut : accepted (grilling du 2026-10-28, CORE-121). Vocabulaire : CONTEXT.md § *Session
-> hébergée*.
+> hébergée*. Remplacée par ADR draft-une-session-hors-pipeline-est-un-run (§1 à 3 : la session est un Run ; plus de
+> genre shell ; sous un Plancher imposé, une copie au lieu du dossier choisi).
 
 ## Contexte
 

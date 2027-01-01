@@ -15,7 +15,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_pipeline::adapters::skill_bank::BankOfSkills;
 use pdo_pipeline::Pipelines;
 use pdo_platform::Platform;
-use pdo_run::adapters::contexts::{ContextSkills, SessionWaits, WorkspaceProjects};
+use pdo_run::adapters::contexts::{ContextSkills, SessionSupport, SessionWaits, WorkspaceProjects};
 use pdo_run::adapters::disk_live_facts::DiskLiveFacts;
 use pdo_run::adapters::manager_sessions::RunnerManagerSessions;
 use pdo_run::adapters::sqlite_event_store::SqliteEventStore;
@@ -39,6 +39,7 @@ use pdo_workspace::application::Workspace;
 use super::{ContextResources, StoredSettings};
 use crate::ports::run_pages::PlatformPages;
 use crate::ports::runners::{ExtensionGit, LoopbackApi};
+use crate::ports::session::RecordsOfRuns;
 use crate::ports::source_pipelines::RegistryPipelines;
 use crate::ports::Late;
 
@@ -71,6 +72,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             tmux_cmd_override: r.tmux_cmd_override.clone(),
             docker_cmd_override: r.docker_cmd_override.clone(),
             sandbox_home_override: r.sandbox_home_override.clone(),
+            pdo_bin_override: r.sandbox_pdo_bin.clone(),
             private_dirs: None,
         },
     );
@@ -109,9 +111,11 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             managers: Arc::new(RunnerManagerSessions(runners.clone())),
             runners,
             sessions: w.session.ledger().clone(),
+            session_records: Arc::new(RecordsOfRuns(w.session.hosted().registry().clone())),
             waits: Arc::new(SessionWaits(w.session.clone())),
             projects: Arc::new(WorkspaceProjects(w.workspace.clone())),
             skills: Arc::new(ContextSkills(w.skills.clone())),
+            support: Arc::new(SessionSupport(w.session.clone())),
             sandbox_profiles: Arc::new(SqliteProfiles::new(r.db.clone())),
             settings: Arc::new(RunInstanceSettings {
                 config: w.stored.config.clone(),

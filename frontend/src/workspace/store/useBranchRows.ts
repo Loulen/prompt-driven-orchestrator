@@ -19,7 +19,7 @@ export function useBranchRows(
   /**
    * The held value as a branch. When the list does not carry it, that is normally
    * the upstream the sync popover just switched to: #571 drops `origin/main` while
-   * a local `main` exists, so the commonest target of the shortcut is precisely the
+   * a local `main` tracks it, so the commonest target of the shortcut is precisely the
    * ref that is never listed. Its kind comes from EVIDENCE — some listed branch
    * names it as its upstream — never from the shape of the name, because a *local*
    * branch may legitimately be called `origin/x` (#571).

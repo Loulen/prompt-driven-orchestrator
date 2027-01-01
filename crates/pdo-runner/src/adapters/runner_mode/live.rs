@@ -188,7 +188,7 @@ impl RunnerSide {
 /// iteration's folder, or the one `folder` has in it.
 fn folder_dir(workspace_root: &Path, key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
     folder.under(
-        &pdo_workspace::domain::worktree_layout::worktree_dir_for_run(workspace_root, &key.run_id)
+        &crate::domain::placement::run_tree_at(workspace_root, &key.run_id)
             .join(pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE)
             .join(&key.node_id)
             .join(format!("iter-{}", key.iter)),
@@ -320,6 +320,16 @@ mod tests {
             out.ends_with(".pdo/runs/r1/worktree/.pdo/artifacts/n/iter-2"),
             "{}",
             out.display()
+        );
+    }
+
+    #[test]
+    fn a_run_without_repository_relays_the_folders_of_its_work() {
+        let key = AttemptKey::new("r1", "n", 2, 1);
+        let run_dir = Path::new("/root/r1/.pdo/runs/r1");
+        assert_eq!(
+            folder_dir(run_dir, &key, RelayedFolder::Live),
+            run_dir.join("work/.pdo/artifacts/n/iter-2/live")
         );
     }
 

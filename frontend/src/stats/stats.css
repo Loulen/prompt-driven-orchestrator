@@ -202,6 +202,15 @@ button.sx-crumb:hover {
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
+.sx-notelink {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.sx-notelink:hover {
+  color: var(--text);
+}
 .sx-note--warn {
   color: var(--color-st-await);
 }
@@ -982,4 +991,25 @@ button.sx-crumb:hover {
 .sx-chev-gap {
   width: 16px;
   flex: none;
+}
+
+/* The sessions outside pipelines, at the foot of Cost: counted in no figure
+   above it. */
+.sx-apart {
+  scroll-margin: var(--g-5);
+}
+.sx-apart:focus {
+  outline: none;
+}
+.sx-apart__aside {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-2);
+}
+.sx-apart__aside b {
+  color: var(--text);
+  font-weight: var(--w-strong);
+}
+.sx-table--sessions th:not(:first-child) {
+  width: 18%;
 }

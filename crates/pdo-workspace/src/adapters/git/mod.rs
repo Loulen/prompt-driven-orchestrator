@@ -6,6 +6,7 @@
 //!
 //! Tested against real temporary repositories (`tests/git_*.rs`).
 
+pub mod addresses;
 pub mod branches;
 pub mod clone;
 pub mod default_source;
@@ -23,13 +24,14 @@ pub mod worktrees;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
-use crate::application::ports::{BoxFuture, Git};
+use crate::application::ports::{BoxFuture, Git, RemoteFetch};
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::clone::CloneFailure;
 use crate::domain::default_source::DefaultSource;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefused};
+use crate::domain::remote_reads::Remote;
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
 /// The [`Git`] port over the `git` executable.
@@ -48,14 +50,10 @@ impl Git for GitCli {
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
-        credentials: &'a GitCredentials,
+        remotes: &'a [RemoteFetch],
         within: Duration,
-    ) -> BoxFuture<'a, Option<FetchError>> {
-        Box::pin(fetch::fetch_all_remotes_within(
-            repo,
-            &credentials.env,
-            within,
-        ))
+    ) -> BoxFuture<'a, Vec<Option<FetchError>>> {
+        Box::pin(fetch::fetch_remotes(repo, remotes, within))
     }
 
     fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource {
@@ -72,6 +70,22 @@ impl Git for GitCli {
         branch: &str,
     ) -> Result<FastForwardDone, FastForwardRefused> {
         fast_forward::fast_forward_branch(repo, branch)
+    }
+
+    fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String> {
+        repository::remotes(repo)
+    }
+
+    fn submodules(&self, repo: &Path) -> Vec<GitAddress> {
+        addresses::submodule_addresses(repo)
+    }
+
+    fn reached(&self, repo: &Path, remote: &str, credentials: &GitCredentials) -> Option<String> {
+        addresses::reached_with(repo, remote, false, &credentials.env)
+    }
+
+    fn address_of(&self, url: &str) -> GitAddress {
+        addresses::address_of(url)
     }
 
     fn remote_url(&self, repo: &Path) -> Option<String> {

@@ -20,6 +20,11 @@ runner?: string,
  */
 runner_name?: string, phase: SetAsidePhase, 
 /**
+ * The Run has no repository: its folder stays on the Runner it left,
+ * and does not follow it to another one.
+ */
+no_repo?: boolean, 
+/**
  * When a person first asked for its Reprise (an answer, Resume, a
  * message to its Pipeline Manager): the order of the Runs that wait for
  * a Runner to resume.

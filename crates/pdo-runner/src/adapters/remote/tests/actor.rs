@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Actor, AssignmentRequest, RunnerId};
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use super::fake::*;
-use crate::application::registry::HeldRun;
+use crate::application::registry::{FormerRunner, HeldRun};
 use crate::application::relay::{NetworkGit, RunOwner};
 
 const RUN: &str = "20261217-000001-abc0001";
@@ -26,7 +26,13 @@ impl SeenOwners {
 }
 
 impl NetworkGit for SeenOwners {
-    fn credentials(&self, _url: &str, owner: &RunOwner, _clone: bool) -> GitCredentials {
+    fn credentials(
+        &self,
+        _: &str,
+        _: &GitAddress,
+        owner: &RunOwner,
+        _clone: bool,
+    ) -> GitCredentials {
         self.0.lock().unwrap().push(owner.clone());
         GitCredentials::daemon()
     }
@@ -127,4 +133,30 @@ async fn a_lost_runner_reached_again_keeps_the_owner_of_its_runs() {
         .unwrap();
     assert!(!w.registry.is_lost(&r1));
     assert_eq!(fetch_owner(&w, &seen), Some(alices()));
+}
+
+/// Set aside, a Run is forgotten by the Runner it left with its Affectation:
+/// its Point de reprise, restored on the daemon's machine or deleted, is still
+/// reached with the credentials of its creator.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_left_its_runner_has_its_resume_point_reached_for_its_creator() {
+    let seen = Arc::new(SeenOwners::default());
+    let w = world_with_git(seen.clone());
+    w.registry.assign(&alices_request(), w.repo.path());
+    w.registry.forget(RUN);
+    seen.0.lock().unwrap().clear();
+
+    let former = FormerRunner {
+        id: RunnerId::new("r1"),
+        owner: alices(),
+        repo: w.repo.path().to_path_buf(),
+    };
+    let refs = [format!("refs/pdo/runs/{RUN}/n/shared")];
+    let restored = w
+        .registry
+        .restore_resume_point(RUN, w.repo.path(), &refs, Some(&former));
+    assert!(restored.is_err(), "its remote was asked: {restored:?}");
+    let deleted = w.registry.delete_resume_points(RUN, &former);
+    assert!(deleted.is_err(), "its remote was asked: {deleted:?}");
+    assert_eq!(*seen.0.lock().unwrap(), [alices(), alices()]);
 }

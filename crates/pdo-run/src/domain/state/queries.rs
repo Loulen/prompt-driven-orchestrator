@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::domain::session_run::SessionRun;
 
 /// The `awaiting_reason_code`s of a Run its routing parked
 /// ([`RunState::is_parked_by_routing`]).
@@ -29,6 +30,19 @@ impl RunState {
                     && n.awaiting.as_ref().is_some_and(|a| a.message.is_some())
             })
     }
+
+    /// The folder of this machine the session of this Run was opened in, if it
+    /// was opened in one: its agent works there, outside the Run's own tree.
+    pub fn session_folder(&self) -> Option<&std::path::Path> {
+        self.session.as_ref()?.in_place.as_deref()
+    }
+
+    /// Whether it holds no place on any Runner nor of the session cap: the
+    /// Agent de support of a person.
+    pub fn holds_no_place(&self) -> bool {
+        self.session.as_deref().is_some_and(SessionRun::is_support)
+    }
+
     pub fn new(run_id: String, pipeline_name: String) -> Self {
         Self {
             run_id,
@@ -73,6 +87,7 @@ impl RunState {
             secrets: Default::default(),
             source_branch: None,
             source_fetch_error: None,
+            unread_remotes: Vec::new(),
             fork_sha: None,
             harness: None,
             agent_choice: None,
@@ -93,6 +108,7 @@ impl RunState {
             cost: None,
             tree_cost: None,
             loop_costs: HashMap::new(),
+            session: None,
         }
     }
 

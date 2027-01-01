@@ -37,7 +37,7 @@ function Page() {
     <>
       <button onClick={() => setOpen(true)}>Open shell in worktree</button>
       <button>Fit view</button>
-      {open && <RunShellModal session="pdo-shell-x" onClose={() => setOpen(false)} />}
+      {open && <RunShellModal place="machine" session="pdo-shell-x" onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -50,7 +50,7 @@ function Row() {
       <RowMenu label="More actions" testId="menu">
         <RowMenuItem onClick={() => void Promise.resolve().then(() => setOpen(true))}>Open shell</RowMenuItem>
       </RowMenu>
-      {open && <RunShellModal session="pdo-shell-x" onClose={() => setOpen(false)} />}
+      {open && <RunShellModal place="machine" session="pdo-shell-x" onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -71,7 +71,7 @@ describe("RunShellModal", () => {
   });
 
   it("mounts the inline terminal with the shell session name", () => {
-    render(<RunShellModal session="pdo-shell-20260704-100029-abc1234" onClose={vi.fn()} />);
+    render(<RunShellModal place="machine" session="pdo-shell-20260704-100029-abc1234" onClose={vi.fn()} />);
     expect(screen.getByTestId("run-shell-modal")).toBeInTheDocument();
     const term = screen.getByTestId("tmux-terminal");
     expect(term.getAttribute("data-session")).toBe("pdo-shell-20260704-100029-abc1234");
@@ -91,20 +91,27 @@ describe("RunShellModal", () => {
 
   // « Identité du terminal »: the shell says whose worktree it is in.
   it("names the Run in the header and the terminal title, not the session", () => {
-    render(<RunShellModal session="pdo-shell-x" runName="US 5" onClose={vi.fn()} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" runName="US 5" onClose={vi.fn()} />);
     expect(screen.getByTestId("run-shell-run-name")).toHaveTextContent("US 5");
     expect(screen.queryByText("pdo-shell-x")).not.toBeInTheDocument();
     expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-title", "US 5 › Shell");
   });
 
   it("says « Shell » alone for a Run with no name", () => {
-    render(<RunShellModal session="pdo-shell-x" runName={null} onClose={vi.fn()} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" runName={null} onClose={vi.fn()} />);
     expect(screen.queryByTestId("run-shell-run-name")).not.toBeInTheDocument();
     expect(screen.getByTestId("tmux-terminal")).toHaveAttribute("data-title", "Shell");
   });
 
+  it("says where the shell runs", () => {
+    const { rerender } = render(<RunShellModal session="pdo-shell-x" place="container" onClose={vi.fn()} />);
+    expect(screen.getByTestId("run-shell-place")).toHaveTextContent("In the Run's container");
+    rerender(<RunShellModal session="pdo-shell-x" place="machine" onClose={vi.fn()} />);
+    expect(screen.getByTestId("run-shell-place")).toHaveTextContent("On the machine");
+  });
+
   it("is exposed as a modal dialog named « Run shell », around the terminal", () => {
-    render(<RunShellModal session="pdo-shell-x" runName="US 5" onClose={vi.fn()} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" runName="US 5" onClose={vi.fn()} />);
     const dialog = screen.getByRole("dialog", { name: "Run shell" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toContainElement(screen.getByTestId("tmux-terminal"));
@@ -173,7 +180,7 @@ describe("RunShellModal", () => {
 
   it("closes on Escape when focus is outside the terminal", () => {
     const onClose = vi.fn();
-    render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" onClose={onClose} />);
     screen.getByTestId("run-shell-close").focus();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -181,7 +188,7 @@ describe("RunShellModal", () => {
 
   it("does NOT steal Escape from a focused terminal (vim/less/readline)", () => {
     const onClose = vi.fn();
-    render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" onClose={onClose} />);
     const input = screen.getByTestId("shell-input");
     input.focus();
     fireEvent.keyDown(input, { key: "Escape" });
@@ -190,14 +197,14 @@ describe("RunShellModal", () => {
 
   it("closes on the close button", () => {
     const onClose = vi.fn();
-    render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" onClose={onClose} />);
     fireEvent.click(screen.getByTestId("run-shell-close"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("closes when the backdrop is clicked, not when the card is clicked", () => {
     const onClose = vi.fn();
-    render(<RunShellModal session="pdo-shell-x" onClose={onClose} />);
+    render(<RunShellModal place="machine" session="pdo-shell-x" onClose={onClose} />);
     // Clicking the card (terminal) must NOT close.
     fireEvent.click(screen.getByTestId("tmux-terminal"));
     expect(onClose).not.toHaveBeenCalled();

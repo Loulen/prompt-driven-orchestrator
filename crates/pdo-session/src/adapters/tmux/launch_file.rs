@@ -67,6 +67,8 @@ impl LaunchFile {
     /// no server behind), then exits with the status. The close checks that
     /// the pane is still this one, dead: a server started afresh since numbers
     /// its panes from `%0` again, and a live session must never be closed.
+    ///
+    /// tmux 3.8 no longer tells the pid of a dead pane: dead is then enough.
     pub(super) fn command_telling_its_exit(
         &self,
         socket: &str,
@@ -78,8 +80,8 @@ impl LaunchFile {
             "bash {}; code=$?; tmux -L {socket} set-option -g {} \"$code\" 2>/dev/null; \
              trap '' HUP; pane=\"$TMUX_PANE\"; me=$$; \
              (sleep {}; \
-             [ \"$(tmux -L {socket} display-message -p -t \"$pane\" '#{{pane_dead}}:#{{pane_pid}}')\" = \"1:$me\" ] \
-             && tmux -L {socket} kill-pane -t \"$pane\") \
+             case \"$(tmux -L {socket} display-message -p -t \"$pane\" '#{{pane_dead}}:#{{pane_pid}}')\" \
+             in 1:|\"1:$me\") tmux -L {socket} kill-pane -t \"$pane\";; esac) \
              </dev/null >/dev/null 2>&1 & exit $code",
             sh_single_quote(&self.path.to_string_lossy()),
             sh_single_quote(option),

@@ -19,6 +19,8 @@ export interface OperationQuestion {
   target?: string | null;
   /** The Projets it is in; omitted, the daemon places it as it would its own. */
   projects?: string[];
+  /** Where the terminal it opens runs, when known: a Run's container, or the machine. */
+  place?: "container" | "machine";
 }
 
 /**

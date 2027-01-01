@@ -45,6 +45,12 @@ impl ExtensionHostOf {
             .and_then(|registry| registry.run_history.get().cloned())
     }
 
+    fn views(&self) -> Option<Arc<dyn super::RunViews>> {
+        self.registry
+            .upgrade()
+            .and_then(|registry| registry.run_views.get().cloned())
+    }
+
     fn hosted(&self) -> Option<Arc<dyn HostedSessions>> {
         self.registry
             .upgrade()
@@ -136,62 +142,39 @@ impl Host for ExtensionHostOf {
     }
 
     fn presences(&self, run_id: &str) -> Vec<Presence> {
-        self.registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned())
+        self.views()
             .map(|views| views.presences(run_id))
             .unwrap_or_default()
     }
 
     fn run_cost(&self, run_id: &str) -> RunCostRead {
-        let views = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned());
-        match views {
+        match self.views() {
             Some(views) => views.run_cost(run_id),
             None => Box::pin(std::future::ready(None)),
         }
     }
 
     fn run_merge_state(&self, run_id: &str) -> RunMergeStateRead {
-        let views = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned());
-        match views {
+        match self.views() {
             Some(views) => views.run_merge_state(run_id),
             None => Box::pin(std::future::ready(None)),
         }
     }
 
     fn run_names(&self, run_id: &str) -> Option<RunNames> {
-        self.registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned())
-            .and_then(|views| views.run_names(run_id))
+        self.views().and_then(|views| views.run_names(run_id))
     }
 
     fn run_project(&self, run_id: &str) -> Option<String> {
-        self.registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned())
-            .and_then(|views| views.run_project(run_id))
+        self.views().and_then(|views| views.run_project(run_id))
     }
 
     fn run_worktree(&self, run_id: &str) -> Option<RunWorktree> {
-        self.registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned())
-            .and_then(|views| views.run_worktree(run_id))
+        self.views().and_then(|views| views.run_worktree(run_id))
     }
 
     fn pipeline_harnesses(&self, actor: &Actor, query: HarnessesQuery) -> PipelineHarnessesRead {
-        let views = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.run_views.get().cloned());
-        match views {
+        match self.views() {
             Some(views) => views.pipeline_harnesses(actor.clone(), query),
             None => HarnessesUnread::unavailable(
                 "the daemon resolves no pipeline yet (starting or stopping)",
@@ -241,6 +224,10 @@ impl Host for ExtensionHostOf {
         }
     }
 
+    fn hosted_path_refused(&self) -> Option<String> {
+        self.hosted()?.path_refused()
+    }
+
     fn hosted_session(&self, key: &str) -> Option<HostedSession> {
         self.hosted()?.read(&self.id, key)
     }
@@ -261,6 +248,13 @@ impl Host for ExtensionHostOf {
     fn relaunch_session(&self, actor: &Actor, key: &str) -> HostedGesture {
         match self.hosted() {
             Some(hosted) => hosted.relaunch(&self.id, actor.clone(), key),
+            None => not_hosted(),
+        }
+    }
+
+    fn resume_session(&self, actor: &Actor, key: &str, answer: Option<&str>) -> HostedGesture {
+        match self.hosted() {
+            Some(hosted) => hosted.resume(&self.id, actor.clone(), key, answer),
             None => not_hosted(),
         }
     }

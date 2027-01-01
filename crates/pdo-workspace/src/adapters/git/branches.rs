@@ -43,14 +43,8 @@ pub fn git_remote_names(repo: &Path) -> Result<Vec<String>, String> {
 /// only robust discriminant of `origin/HEAD`, which otherwise appears as a bare
 /// `origin` entry.
 ///
-/// A remote-tracking ref whose bare name already exists as a local branch is dropped
-/// unconditionally — no divergence test — on the convention that the local branch is
-/// what the user manipulates. Remote-vs-remote twins (`origin/foo` + `upstream/foo`)
-/// are BOTH kept: two remotes may point at different SHAs, so merging them would lie.
-///
-/// Locals before remotes via an EXPLICIT partition — never lean on
-/// `refs/heads` < `refs/remotes` lexical luck, since the first entry may become the
-/// client's default and a local `main` must win.
+/// Which remote-tracking refs a local branch hides, and the order of the list:
+/// [`parse_branch_refs`].
 pub fn list_branches(repo: &Path) -> Result<Vec<BranchEntry>, String> {
     let remotes = git_remote_names(repo)?;
 
@@ -94,6 +88,7 @@ pub fn branch_list(repo: &Path) -> Result<BranchList, String> {
         branches: list_branches(repo)?,
         last_fetch_at: last_fetch_at(repo),
         fetch_error: None,
+        unread_remotes: Vec::new(),
         default_source: Some(super::default_source::default_source(repo, None)),
     })
 }

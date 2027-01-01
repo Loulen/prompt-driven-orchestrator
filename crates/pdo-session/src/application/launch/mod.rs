@@ -13,7 +13,9 @@ use crate::domain::launch::{
     SandboxWrap, SessionTail,
 };
 
+mod hosted;
 mod session_env;
+pub use hosted::{spawn_hosted, HostedAgent};
 use session_env::{new_attempt_session, node_env};
 
 /// The `.pdo/.gitignore` a launch leaves in a working directory whose `.pdo/`

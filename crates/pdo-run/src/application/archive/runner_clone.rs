@@ -6,12 +6,13 @@
 //! Runner is waited on [`CLONE_STATE_DEADLINE`] at most, all at once.
 //!
 //! Only a Run assigned to a provided Runner is asked: one set aside gave its
-//! Affectation back, and its former Runner tidies its clone away at its next
-//! list of entrusted Runs (ADR-0136), its work pushed as its Point de reprise.
+//! Affectation back, and its work is read in its Point de reprise
+//! ([`super::work_aside`]).
 
 use std::time::Duration;
 
 use futures_util::future::join_all;
+use pdo_runner::domain::contract::{CloneCommit, CloneState};
 
 use crate::application::paths::effective_repo_root;
 use crate::domain::merge_state::last_delivered_head;
@@ -53,21 +54,21 @@ async fn clone_loss_of(state: &Runs, run: &RunState) -> Option<(String, RepoLoss
             )),
         ),
     };
-    let answer = answer.map(|clone| CloneFacts {
+    let loss = clone_loss(&repo.to_string_lossy(), &runner, answer.map(facts_of))?;
+    Some((run.run_id.clone(), loss))
+}
+
+pub(super) fn facts_of(clone: CloneState) -> CloneFacts {
+    let commit = |c: CloneCommit| LostCommit {
+        sha: c.sha,
+        subject: c.subject,
+    };
+    CloneFacts {
         files: clone.files,
         more_files: clone.more_files,
-        commits: clone
-            .commits
-            .into_iter()
-            .map(|c| LostCommit {
-                sha: c.sha,
-                subject: c.subject,
-            })
-            .collect(),
+        commits: clone.commits.into_iter().map(commit).collect(),
         unreadable: clone.unreadable,
-    });
-    let loss = clone_loss(&repo.to_string_lossy(), &runner, answer)?;
-    Some((run.run_id.clone(), loss))
+    }
 }
 
 fn runner_of(state: &Runs, run: &RunState) -> String {
@@ -81,7 +82,11 @@ fn runner_of(state: &Runs, run: &RunState) -> String {
 /// The commits the daemon knows the Runner pushed: the head of the Run's
 /// branch in the daemon's repository (its mirror follows every push), its
 /// remote-tracking copy, and the head its last delivery recorded.
-async fn pushed_commits(state: &Runs, run: &RunState, repo: &std::path::Path) -> Vec<String> {
+pub(super) async fn pushed_commits(
+    state: &Runs,
+    run: &RunState,
+    repo: &std::path::Path,
+) -> Vec<String> {
     let branch = tip_branch(&run.run_id);
     let git = state.runner();
     let mut pushed: Vec<String> = [

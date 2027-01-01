@@ -10,9 +10,10 @@ use pdo_kernel::authorization::authorize;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tracing::info;
 
-use super::ports::{CoreRepository, SupportSkills};
+use super::ports::{CoreRepository, SupportPlace, SupportSkills};
 use super::{Support, SupportError};
 use crate::domain::names::support_session_name_of;
+use crate::domain::support::SUPPORT_AGENT_PROMPT;
 use crate::domain::support_sources::{
     core_source_dir, core_source_tag, instance_section, CoreCheckout, CoreSource, CoreSourceRefusal,
 };
@@ -146,10 +147,29 @@ impl SupportSources {
     }
 
     /// Deliver the skills into the folder `dir` of an agent, and say, for its
-    /// instructions, which were delivered and where the core's code stands.
-    async fn instance_section(&self, dir: &Path) -> Result<String, String> {
+    /// instructions, which were delivered and where the core's code stands;
+    /// `away`: on another machine, where the clone of this one is not.
+    async fn instance_section(&self, dir: &Path, away: bool) -> Result<String, String> {
         let skills = self.skills.deliver(dir).await?;
-        Ok(instance_section(&skills, &self.core_source().await))
+        let core = match self.core_source().await {
+            CoreSource::Cloned { tag, .. } if away => CoreSource::Published { tag },
+            core => core,
+        };
+        Ok(instance_section(&skills, &core))
+    }
+
+    /// The tag of the core, once the repository has it: for a clone made on
+    /// another machine.
+    async fn published_tag(&self) -> Result<String, CoreSourceRefusal> {
+        let tag = self.tag.clone();
+        if self.cloned().is_some() {
+            return Ok(tag);
+        }
+        match self.published(true).await {
+            Ok(true) => Ok(tag),
+            Ok(false) => Err(CoreSourceRefusal::NoPublicTag { tag }),
+            Err(reason) => Err(CoreSourceRefusal::Unchecked { tag, reason }),
+        }
     }
 }
 
@@ -161,17 +181,28 @@ fn unsourced() -> (String, &'static str) {
     )
 }
 
+/// Where the core's code is, for the Agent de support that asks for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreSourceAt {
+    /// Cloned on the daemon's machine, where the agent runs.
+    Here(CoreCheckout),
+    /// The agent runs on another machine: it clones `tag` of `repository`
+    /// there.
+    Elsewhere { tag: String, repository: String },
+}
+
 impl Support {
     /// The core's code at the instance's tag, for the Agent de support of
-    /// `actor` (the Operation `session` × `source` on its session): the clone
+    /// `actor` (the Operation `session` × `source` on its session): on a
+    /// provided Runner, what it clones there; else the clone
     /// in the cache, made at the first demand. Refused, with no clone tried,
     /// when the version has no public tag or that could not be checked. The
     /// clone runs on its own task: a caller that stops waiting (its request
     /// dropped) does not kill it, and the next demand finds it done.
-    pub async fn core_source(&self, actor: &Actor) -> Result<CoreCheckout, SupportError> {
+    pub async fn core_source(&self, actor: &Actor) -> Result<CoreSourceAt, SupportError> {
         let session = support_session_name_of(actor);
         let operation =
-            Operation::new(ResourceKind::Session, Verb::Action(SOURCE.into())).on(session);
+            Operation::new(ResourceKind::Session, Verb::Action(SOURCE.into())).on(session.clone());
         authorize(self.host.as_ref(), actor, &operation).map_err(SupportError::Refused)?;
         let Some(sources) = self.sources.clone() else {
             let (tag, reason) = unsourced();
@@ -180,6 +211,13 @@ impl Support {
                 reason: reason.into(),
             }));
         };
+        if self.runs_elsewhere(&session).await {
+            let tag = sources.published_tag().await;
+            return Ok(CoreSourceAt::Elsewhere {
+                tag: tag.map_err(SupportError::CoreSource)?,
+                repository: sources.repository.url(),
+            });
+        }
         let tag = sources.tag.clone();
         tokio::spawn(async move { sources.checkout().await })
             .await
@@ -189,28 +227,35 @@ impl Support {
                     reason: e.to_string(),
                 })
             })
+            .map(CoreSourceAt::Here)
             .map_err(SupportError::CoreSource)
     }
 
-    /// The part of the instructions of the agent working in `dir` that this
-    /// instance gives, its skills delivered there first. A delivery that fails
-    /// on the disk refuses the opening, as it refuses a Node's spawn.
-    pub(super) async fn instance_section(&self, dir: &Path) -> Result<String, SupportError> {
-        let Some(sources) = &self.sources else {
-            let (tag, reason) = unsourced();
-            return Ok(instance_section(
-                &[],
-                &CoreSource::Unchecked {
-                    tag,
-                    reason: reason.into(),
-                },
-            ));
+    /// Whether the live agent `session` runs on another machine.
+    async fn runs_elsewhere(&self, session: &str) -> bool {
+        match self.live(session) {
+            Some(live) => self.sessions.runs.place(&live.run_id).await != SupportPlace::Here,
+            None => false,
+        }
+    }
+
+    /// What the agent working in `dir` reads from its harness's instructions
+    /// file: the embedded prompt, then what this instance gives it, its skills
+    /// delivered there first. `away`: its Runner is another machine. A
+    /// delivery that fails on the disk refuses its launch, as it refuses a
+    /// Node's spawn.
+    pub async fn instructions(&self, dir: &Path, away: bool) -> Result<String, String> {
+        let section = match &self.sources {
+            Some(sources) => sources
+                .instance_section(dir, away)
+                .await
+                .map_err(|e| format!("failed to deliver the skills to {}: {e}", dir.display()))?,
+            None => {
+                let (tag, reason) = unsourced();
+                let reason = reason.into();
+                instance_section(&[], &CoreSource::Unchecked { tag, reason })
+            }
         };
-        sources.instance_section(dir).await.map_err(|e| {
-            SupportError::Folder(format!(
-                "failed to deliver the skills to {}: {e}",
-                dir.display()
-            ))
-        })
+        Ok(format!("{SUPPORT_AGENT_PROMPT}\n{section}"))
     }
 }

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentProfile } from "../../../shared/generated/AgentProfile";
 import type { SupportStatusResponse } from "../../../shared/generated/SupportStatusResponse";
+import { asideSupportAgent, liveSupportAgent, noSupportAgent, preparingSupportAgent } from "../../../test/fixtures/supportStatus";
 
 const api = vi.hoisted(() => ({
   fetchSupportAgent: vi.fn(),
@@ -9,6 +10,8 @@ const api = vi.hoisted(() => ({
   askSupportAgent: vi.fn(),
   closeSupportAgent: vi.fn(),
   keepSupportAgent: vi.fn(),
+  checkSupportAgent: vi.fn(),
+  resumeSupportAgent: vi.fn(),
 }));
 vi.mock("../../api/support", () => api);
 vi.mock("../../../settings/api/agentProfiles", async (importOriginal) => ({
@@ -21,13 +24,21 @@ vi.mock("../../../settings/api/settings", async (importOriginal) => ({
 }));
 // The terminal itself is the core's, tested on its own: here, its bar's gestures.
 vi.mock("../SessionTerminal", () => ({
-  default: (p: { session: string; toolbarIdentity: React.ReactNode; toolbarEnd: React.ReactNode; onExpand: () => void }) => (
-    <div data-testid="session-terminal" data-session={p.session}>
+  default: (p: { session: string; sessionLabel: string; toolbarIdentity: React.ReactNode; toolbarEnd: React.ReactNode; onExpand: () => void }) => (
+    <div data-testid="session-terminal" data-session={p.session} data-label={p.sessionLabel}>
       {p.toolbarIdentity}
       {p.toolbarEnd}
       <button type="button" onClick={p.onExpand}>
         Collapse terminal
       </button>
+    </div>
+  ),
+}));
+
+vi.mock("../TmuxTerminal", () => ({
+  default: (p: { session: string; paneSource: { runId: string }; held: { as: string; footer: React.ReactNode } }) => (
+    <div data-testid="last-screen" data-run={p.paneSource.runId} data-as={p.held.as}>
+      {p.held.footer}
     </div>
   ),
 }));
@@ -47,24 +58,17 @@ const SETTINGS = {
   harness_descriptors: { path: null, names: [], harnesses: [harness("claude", true), harness("copilot", false)], rejected: [], reason: null },
 };
 
-const closed: SupportStatusResponse = {
-  session: "pdo-support-operator",
-  alive: false,
-  agent: null,
-  last_choice: { mode: "profile", profile_id: "deep" },
-  last_input_at: null,
-  last_output_at: null,
-  still_there: null,
-};
+const closed: SupportStatusResponse = { ...noSupportAgent, last_choice: { mode: "profile", profile_id: "deep" } };
 const live: SupportStatusResponse = {
-  ...closed,
-  alive: true,
-  agent: { choice: { mode: "profile", profile_id: "deep" }, label: "Deep", harness: "claude", model: "opus", effort: "high", opened_at: "" },
+  ...liveSupportAgent,
+  last_choice: closed.last_choice,
+  agent: { ...liveSupportAgent.agent!, choice: { mode: "profile", profile_id: "deep" }, label: "Deep", effort: "high" },
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useSupportAgent.setState({ status: null, dialog: null, expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
+  api.checkSupportAgent.mockResolvedValue({ runner: null, refusal: null });
+  useSupportAgent.setState({ status: null, dialog: null, opening: null, asking: [], expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
 });
 
 describe("the support agent's window", () => {
@@ -220,6 +224,179 @@ describe("the support agent's enlarged terminal", () => {
       uninstall();
       offNode();
     }
+  });
+});
+
+describe("an agent its Runner prepares", () => {
+  const provided = { ...closed, runners_provided: true };
+
+  it("shows at the click where it is prepared and the question it answers first, without waiting", async () => {
+    api.fetchSupportAgent.mockResolvedValue(provided);
+    api.checkSupportAgent.mockResolvedValue({ runner: "aws-1", refusal: null });
+    let answer: (status: SupportStatusResponse) => void = () => {};
+    api.openSupportAgent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<SupportAgent />);
+    await waitFor(() => expect(useSupportAgent.getState().status).toEqual(provided));
+    act(() => useSupportAgent.getState().showDialog("Which Runs are in progress?"));
+    const dialog = await screen.findByTestId("support-agent-dialog");
+    await waitFor(() => expect(api.checkSupportAgent).toHaveBeenCalledWith({ mode: "profile", profile_id: "deep" }));
+    await act(async () => {});
+    fireEvent.click(within(dialog).getByTestId("support-agent-submit"));
+
+    const preparing = await screen.findByTestId("support-agent-preparing");
+    expect(screen.queryByTestId("support-agent-dialog")).toBeNull();
+    expect(within(preparing).getByRole("status")).toHaveTextContent("Preparing on aws-1It answers first:Which Runs are in progress?");
+    expect(within(preparing).getByTestId("support-agent-identity")).toHaveTextContent("claude · opus");
+
+    // The daemon answered: its Runner still prepares it, then its terminal is there.
+    api.fetchSupportAgent.mockResolvedValue(live);
+    await act(async () => answer(preparingSupportAgent));
+    expect(screen.getByTestId("support-agent-preparing")).toHaveTextContent("Preparing on aws-1");
+    await act(() => useSupportAgent.getState().refresh());
+    const terminal = await screen.findByTestId("session-terminal");
+    expect(terminal).toHaveAttribute("data-session", live.terminal);
+    expect(terminal).toHaveAttribute("data-label", "pdo-support-operator");
+    expect(screen.queryByTestId("support-agent-preparing")).toBeNull();
+  });
+
+  it("minimizes, and ends, while it is prepared", async () => {
+    api.fetchSupportAgent.mockResolvedValue(preparingSupportAgent);
+    api.closeSupportAgent.mockResolvedValue(closed);
+    render(<SupportAgent />);
+    await waitFor(() => expect(useSupportAgent.getState().status).toEqual(preparingSupportAgent));
+    act(() => useSupportAgent.getState().expand());
+    fireEvent.click(await screen.findByTestId("support-agent-minimize"));
+    expect(screen.queryByTestId("support-agent-terminal")).toBeNull();
+    act(() => useSupportAgent.getState().expand());
+    fireEvent.click(await screen.findByTestId("support-agent-end"));
+    await waitFor(() => expect(api.closeSupportAgent).toHaveBeenCalled());
+  });
+});
+
+describe("an agent set aside", () => {
+  async function shown(status = asideSupportAgent) {
+    api.fetchSupportAgent.mockResolvedValue(status);
+    render(<SupportAgent />);
+    await waitFor(() => expect(useSupportAgent.getState().status).toEqual(status));
+    act(() => useSupportAgent.getState().expand());
+    return screen.findByTestId("support-set-aside-foot");
+  }
+
+  it("keeps its last screen, says why it stopped, and a question resumes it", async () => {
+    api.askSupportAgent.mockResolvedValue(live);
+    const foot = await shown();
+    expect(screen.getByTestId("last-screen")).toHaveAttribute("data-run", asideSupportAgent.run_id);
+    expect(foot).toHaveTextContent("Set aside after 30 min without a question. It keeps its conversation.");
+    const ask = () => within(foot).getByTestId("support-aside-ask");
+    expect(ask()).toHaveAttribute("aria-disabled", "true");
+    fireEvent.change(within(foot).getByPlaceholderText("Ask a question to resume it"), { target: { value: " and now? " } });
+    expect(ask()).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(ask());
+    await waitFor(() => expect(api.askSupportAgent).toHaveBeenCalledWith("and now?"));
+    expect(await screen.findByTestId("session-terminal")).toBeInTheDocument();
+  });
+
+  it("resumes without a question", async () => {
+    const resuming = { ...asideSupportAgent, set_aside: { ...asideSupportAgent.set_aside!, resuming: true } };
+    api.resumeSupportAgent.mockResolvedValue(resuming);
+    const foot = await shown();
+    fireEvent.click(within(foot).getByTestId("support-aside-resume"));
+    await waitFor(() => expect(screen.getByTestId("support-set-aside-foot")).toHaveTextContent("Resuming on aws-1…"));
+    expect(screen.queryByTestId("support-aside-resume")).toBeNull();
+  });
+
+  it("says why its resume was refused, and keeps the question that did not go", async () => {
+    api.askSupportAgent.mockRejectedValue(new Error("no Runner is connected"));
+    const refusal = "No Runner is connected";
+    const foot = await shown({ ...asideSupportAgent, set_aside: { idle_secs: null, resuming: false, refusal } });
+    expect(foot).toHaveTextContent("Set aside. It keeps its conversation.");
+    expect(within(foot).getByTestId("support-aside-refusal")).toHaveTextContent("Resume refused: No Runner is connected");
+    const field = within(foot).getByTestId("support-aside-question");
+    fireEvent.change(field, { target: { value: "again" } });
+    fireEvent.click(within(foot).getByTestId("support-aside-ask"));
+    await waitFor(() => expect(api.askSupportAgent).toHaveBeenCalled());
+    expect(await screen.findByTestId("support-agent-asking")).toHaveTextContent("No Runner is connected");
+    expect(screen.queryByTestId("support-aside-refusal")).toBeNull();
+    expect(screen.getByTestId("support-aside-question")).toHaveValue("again");
+  });
+});
+
+describe("a question the agent does not read at once", () => {
+  async function asked(question: string) {
+    api.fetchSupportAgent.mockResolvedValue(live);
+    render(<SupportAgent />);
+    await waitFor(() => expect(useSupportAgent.getState().status).toEqual(live));
+    act(() => void useSupportAgent.getState().ask(question));
+    await screen.findByTestId("session-terminal");
+  }
+
+  it("is said to wait under the terminal once that lasts, until it is read", async () => {
+    let answer: (status: SupportStatusResponse) => void = () => {};
+    api.askSupportAgent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await asked("and now?");
+    expect(screen.queryByTestId("support-agent-asking")).toBeNull();
+    const waiting = await screen.findByTestId("support-agent-asking", {}, { timeout: 3_000 });
+    expect(waiting).toHaveTextContent("Waiting for the agent to read");
+    expect(waiting).toHaveTextContent("and now?");
+    expect(screen.getByTestId("support-agent-end")).toBeEnabled();
+    await act(async () => answer(live));
+    expect(screen.queryByTestId("support-agent-asking")).toBeNull();
+  });
+
+  it("is kept with the whole reason when it was not sent, and asked again", async () => {
+    const why = "your support agent does not read questions now, and yours was not sent. Look at its terminal, then ask again";
+    api.askSupportAgent.mockRejectedValueOnce(new Error(why)).mockResolvedValueOnce(live);
+    await asked("and now?");
+    const refused = await screen.findByRole("alert");
+    expect(refused).toHaveTextContent("Your question was not sent");
+    expect(refused).toHaveTextContent(why.slice(1));
+    expect(refused).toHaveTextContent("and now?");
+    fireEvent.click(screen.getByTestId("support-asking-again"));
+    await waitFor(() => expect(api.askSupportAgent).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("support-agent-asking")).toBeNull());
+  });
+});
+
+describe("an agent that would not open", () => {
+  const refusal = {
+    code: "harness_not_carried",
+    harness: "claude",
+    reason: "aws-1 carries pi.",
+    remedy: "Choose another agent, or ask an Administrator to install claude there.",
+  };
+
+  it("is refused before a question is written, and another choice lifts it", async () => {
+    api.fetchSupportAgent.mockResolvedValue({ ...closed, runners_provided: true });
+    api.checkSupportAgent.mockImplementation((choice: { profile_id?: string }) =>
+      Promise.resolve(choice.profile_id === "gpt" ? { runner: "aws-1", refusal: null } : { runner: null, refusal }),
+    );
+    render(<SupportAgent />);
+    act(() => useSupportAgent.getState().showDialog());
+    const dialog = await screen.findByTestId("support-agent-dialog");
+    const banner = await within(dialog).findByRole("alert");
+    expect(banner).toHaveTextContent("No Runner carries claude");
+    expect(banner).toHaveTextContent("aws-1 carries pi. Choose another agent, or ask an Administrator to install claude there.");
+    const submit = () => within(dialog).getByTestId("support-agent-submit");
+    expect(submit()).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(within(dialog).getByTestId("support-agent-question"), { key: "Enter" });
+    expect(api.openSupportAgent).not.toHaveBeenCalled();
+
+    // A harness this machine lacks is offered: a Runner may carry it.
+    fireEvent.click(within(dialog).getByTestId("support-agent-choice"));
+    fireEvent.click(screen.getByTestId("support-agent-choice-choice-gpt"));
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
+    expect(submit()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("without a Runner, says so", async () => {
+    api.fetchSupportAgent.mockResolvedValue({ ...closed, runners_provided: true });
+    const reason = "No Runner is connected: aws-1 was lost 12 minutes ago. It opens again once a Runner is back.";
+    api.checkSupportAgent.mockResolvedValue({ runner: null, refusal: { code: "no_runner", harness: "claude", reason, remedy: null } });
+    render(<SupportAgent />);
+    act(() => useSupportAgent.getState().showDialog());
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent("The support agent has no Runner to run on");
+    expect(banner).toHaveTextContent(reason);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { CircleHelp, TriangleAlert } from "lucide-react";
+import { CircleHelp, ServerOff, TriangleAlert } from "lucide-react";
 import type { AgentChoice } from "../../../shared/generated/AgentChoice";
 import { Banner, Button, TextArea } from "../../../shared/ui/kit";
 import { Modal } from "../../../shared/ui/kit/Modal";
@@ -8,30 +8,44 @@ import { useMyAgentDefault } from "../../../settings/store/useMyAgentDefault";
 import { useAgentProfiles } from "../../../settings/store/useAgentProfiles";
 import { useInstanceAgent } from "../../store/useInstanceAgent";
 import { useSupportAgent } from "../../store/supportAgentStore";
+import { useSupportCheck } from "../../store/useSupportCheck";
 import {
   choiceCombination,
   choiceLabel,
   enterNote,
   initialChoice,
   installedCatalog,
+  offeredCatalog,
+  refusalBanner,
   runnableProfiles,
 } from "../../model/supportAgent";
 
 /**
  * « Open support agent »: the agent (a profile, or a custom combination, on a
- * harness installed here; the last choice preselected) and an optional
- * question. Enter opens with the choice shown. With an agent open, the window
+ * harness installed here, or any one when Runners are provided; the last choice
+ * preselected) and an optional question. Enter opens with the choice shown. An
+ * agent no Runner would take is refused before the question is written, and why
+ * is said. With an agent open, the window
  * says that opening another ends its conversation, and offers to ask the open
  * one instead.
  */
-export default function SupportAgentDialog({ question: initialQuestion }: { question: string }) {
+export default function SupportAgentDialog({
+  question: initialQuestion,
+  choice: initialPick,
+}: {
+  question: string;
+  /** The agent of an opening that failed: picked again. */
+  choice?: AgentChoice;
+}) {
   const status = useSupportAgent((s) => s.status);
   const pending = useSupportAgent((s) => s.pending);
   const hide = useSupportAgent((s) => s.hideDialog);
   const open = useSupportAgent((s) => s.open);
   const ask = useSupportAgent((s) => s.ask);
   const { profiles: allProfiles, loaded: profilesLoaded } = useAgentProfiles(true);
-  const { catalog: fullCatalog, loaded: catalogLoaded } = useInstanceAgent();
+  const { catalog: instanceCatalog, loaded: catalogLoaded } = useInstanceAgent();
+  const runnersProvided = !!status?.runners_provided;
+  const fullCatalog = useMemo(() => offeredCatalog(instanceCatalog, runnersProvided), [instanceCatalog, runnersProvided]);
   // CORE-381: without a last choice, the window opens on the Défaut of the Actor.
   const { profileId: myDefault, loaded: myDefaultLoaded } = useMyAgentDefault();
   // Until all answer, the last choice cannot be told runnable: nothing opens.
@@ -39,8 +53,10 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
   const catalog = useMemo(() => installedCatalog(fullCatalog), [fullCatalog]);
   const profiles = useMemo(() => runnableProfiles(allProfiles, fullCatalog), [allProfiles, fullCatalog]);
 
-  const [picked, setPicked] = useState<AgentChoice | null>(null);
+  const [picked, setPicked] = useState<AgentChoice | null>(initialPick ?? null);
   const choice = picked ?? (loaded ? initialChoice(status?.last_choice, allProfiles, fullCatalog, myDefault) : null);
+  const { runner, refusal: refused } = useSupportCheck(choice);
+  const refusal = refused && refusalBanner(refused);
   const [question, setQuestion] = useState(initialQuestion);
   // A question the window opens with is typed on from its end (CORE-536: the
   // Pipeline assistant leaves the question to finish); once, so a click keeps its caret.
@@ -51,8 +67,9 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
 
   const submit = () => {
     // The store's flag, not this render's: a second Enter before the re-render opens nothing.
-    if (!choice || useSupportAgent.getState().pending) return;
-    void open(choice, question, !!status?.alive);
+    if (!choice || refusal || useSupportAgent.getState().pending) return;
+    const { harness, model } = choiceCombination(choice, allProfiles);
+    void open(choice, question, !!status?.alive, { agent: { harness, model: model ?? null }, runner });
   };
   const askOpen = () => {
     if (asking) void ask(question.trim());
@@ -83,7 +100,13 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
               {asking ? `Ask ${openName} instead` : `Back to ${openName}`}
             </Button>
           )}
-          <Button tone="primary" onClick={submit} disabled={!choice || pending} data-testid="support-agent-submit">
+          <Button
+            tone="primary"
+            onClick={submit}
+            disabled={!choice || pending}
+            disabledReason={refusal?.title}
+            data-testid="support-agent-submit"
+          >
             {status?.alive ? `Close ${openName} and open` : asking ? "Ask" : "Open"}
           </Button>
         </>
@@ -98,6 +121,7 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
             text={`Opening ${choiceLabel(choice, allProfiles)} ends its conversation.`}
           />
         )}
+        {refusal && <Banner tone="failed" wrap icon={ServerOff} title={refusal.title} text={refusal.text} />}
         <div className="sa-form__field">
           <span className="sa-form__label">Agent</span>
           {!loaded ? (

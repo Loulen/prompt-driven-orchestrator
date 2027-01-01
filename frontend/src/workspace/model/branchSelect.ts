@@ -1,5 +1,6 @@
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
+import type { UnreadRemote } from "../../shared/generated/UnreadRemote";
 import type { DefaultSource } from "../../shared/generated/DefaultSource";
 import type { FastForwardReason } from "../../shared/generated/FastForwardReason";
 import type { FastForwardRefusal } from "../../shared/generated/FastForwardRefusal";
@@ -180,8 +181,11 @@ export function gapLabel(gap: BranchGap | null): string {
  */
 export type SyncState =
   | { kind: "fetching" }
-  /** The last fetch failed: the écart is unknowable, launching is still fine. */
-  | { kind: "unknown"; error: BranchFetchError; lastFetchAt: string | null }
+  /**
+   * The last fetch failed: the écart is unknowable, launching is still fine,
+   * unless the branch comes from the remote `needed`, one of several.
+   */
+  | { kind: "unknown"; error: BranchFetchError; lastFetchAt: string | null; needed?: UnreadRemote }
   /** A remote-tracking ref is selected — it is fresh as of the last fetch. */
   | { kind: "remote"; lastFetchAt: string | null }
   /**
@@ -202,11 +206,14 @@ export function syncState({
   fetching,
   fetchError,
   lastFetchAt,
+  needed,
 }: {
   branch: BranchRef | undefined;
   fetching: boolean;
   fetchError: BranchFetchError | null;
   lastFetchAt: string | null;
+  /** The unread remote a cut from this branch needs (several remotes only). */
+  needed?: UnreadRemote;
 }): SyncState {
   if (fetching) return { kind: "fetching" };
   // A failed fetch dates every number on screen from the LAST SUCCESS, so it
@@ -214,7 +221,7 @@ export function syncState({
   // means "nothing has been refreshed since". A repository with no remote is no
   // failure (CORE-542): nothing to fetch, no gap to measure.
   if (fetchError?.kind === "no_remote") return { kind: "no-upstream", lastFetchAt, noRemote: true };
-  if (fetchError) return { kind: "unknown", error: fetchError, lastFetchAt };
+  if (fetchError) return { kind: "unknown", error: fetchError, lastFetchAt, ...(needed && { needed }) };
   if (!branch) return { kind: "no-upstream", lastFetchAt };
   if (branch.kind === "remote") return { kind: "remote", lastFetchAt };
   const gap = branchGap(branch);
@@ -229,9 +236,9 @@ export function syncState({
  * branch tracks nothing (#802).
  *
  * The target is deliberately NOT required to be a row of the quick pick. The
- * daemon drops a remote-tracking ref whose bare name already exists as a local
- * branch (#571), so `origin/main` is exactly the ref that is never listed while
- * a local `main` exists — which is the commonest case this shortcut serves.
+ * daemon drops the remote-tracking ref a local branch of the same name tracks
+ * (#571), so `origin/main` is exactly the ref that is never listed while a local
+ * `main` tracks it — which is the commonest case this shortcut serves.
  * `source_branch` is posted verbatim and the daemon resolves it against
  * `refs/remotes/` too, so switching to an unlisted upstream launches correctly.
  *

@@ -9,9 +9,7 @@ use pdo_extension_api::{Authorization, RequestParts, SessionLaunch};
 use pdo_kernel::extension_host::{ExtensionHost, NodeContribution};
 use pdo_kernel::{Actor, Operation, Verb};
 
-use pdo_session::application::hosted::{
-    AdmissionSlot, HostedHarness, HostedPlaces, HostedStore, NotAdmitted, SessionAdmission,
-};
+use pdo_session::application::hosted::HostedStore;
 use pdo_session::application::ports::*;
 use pdo_session::domain::declared_wait::WaitFacts;
 use pdo_session::domain::hosted::HostedRecord;
@@ -154,6 +152,50 @@ pub struct FakeTmux {
     /// Runs once, inside the next `list_pdo_sessions`, after the list is taken.
     #[allow(clippy::type_complexity)]
     pub on_next_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The harness every session runs, its screen in place of `sessions`'.
+    pub harness: Mutex<Option<FakeHarness>>,
+}
+
+/// Claude Code in a terminal: slow to read its input, it shows no input box
+/// for its first `starting` screens, and takes no Enter before.
+#[derive(Default)]
+pub struct FakeHarness {
+    pub starting: usize,
+    /// How many Enters it does not take once it reads.
+    pub deaf_to: usize,
+    /// Whether it is pi during a turn, and not Claude Code.
+    pub pi_at_work: bool,
+    /// What its input holds.
+    pub input: String,
+    /// The messages it received.
+    pub received: Vec<String>,
+    /// Runs as it takes a message, before its screen shows an empty input.
+    #[allow(clippy::type_complexity)]
+    pub on_received: Option<Box<dyn Fn() + Send>>,
+}
+
+impl FakeHarness {
+    fn screen(&mut self) -> String {
+        if self.starting > 0 {
+            self.starting -= 1;
+            return "Starting...".into();
+        }
+        if self.pi_at_work {
+            let (top, rule) = (format!("{:─<60}", "── ⠹ Working "), "─".repeat(60));
+            return format!("Looking.\n{top}\n{}\n{rule}\n~/work", self.input);
+        }
+        claude_screen(&self.input.lines().collect::<Vec<_>>())
+    }
+
+    fn enter(&mut self) {
+        if self.starting == 0 && self.deaf_to == 0 {
+            self.received.push(std::mem::take(&mut self.input));
+            if let Some(hook) = &self.on_received {
+                hook();
+            }
+        }
+        self.deaf_to = self.deaf_to.saturating_sub(1);
+    }
 }
 
 impl FakeTmux {
@@ -272,6 +314,9 @@ impl Tmux for FakeTmux {
     }
 
     fn capture(&self, name: &str) -> Option<String> {
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            return Some(harness.screen());
+        }
         self.sessions.lock().unwrap().get(name).cloned()
     }
 
@@ -292,6 +337,9 @@ impl Tmux for FakeTmux {
             .lock()
             .unwrap()
             .push((name.into(), text.into()));
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            harness.input.push_str(text);
+        }
         true
     }
 
@@ -300,6 +348,9 @@ impl Tmux for FakeTmux {
             return false;
         }
         self.entered.lock().unwrap().push(name.into());
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            harness.enter();
+        }
         true
     }
 
@@ -311,6 +362,11 @@ impl Tmux for FakeTmux {
             .lock()
             .unwrap()
             .push((name.into(), key.clone()));
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            if *key == pdo_harness::probes::Keystroke::Key("C-u") {
+                harness.input.clear();
+            }
+        }
         true
     }
 
@@ -349,6 +405,9 @@ pub struct Waits {
     /// The take-overs and turns of speech recorded on the nodes' terminals.
     pub gestures: Mutex<Vec<RecordedGesture>>,
     pub refuse_writes: Mutex<bool>,
+    /// Runs at each resumption recorded.
+    #[allow(clippy::type_complexity)]
+    pub on_resumed: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// What the transcript says of the agent's background work (CORE-496).
     pub background_work: Mutex<bool>,
 }
@@ -444,6 +503,9 @@ impl NodeWaits for Waits {
                 .lock()
                 .unwrap()
                 .push((run_id.into(), node_id.into(), iter, payload));
+            if let Some(hook) = self.on_resumed.lock().unwrap().as_ref() {
+                hook();
+            }
             // The node runs again, as the projection would fold it.
             let mut facts = self.facts.lock().unwrap();
             if let Some(node) = facts
@@ -637,10 +699,18 @@ impl pdo_session::application::ports::RunProjects for InP1 {
             }
         })
     }
+
+    /// [`RUN_IN_P1`] is sandboxed, every other Run unknown.
+    fn shell_place_of_run<'a>(
+        &'a self,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Option<pdo_kernel::Place>> {
+        Box::pin(async move { (run_id == RUN_IN_P1).then_some(pdo_kernel::Place::Container) })
+    }
 }
 
-/// The records of the Sessions hébergées in memory, their state folders in a
-/// temporary folder.
+/// The ended sessions a daemon before the Runs de session left, in memory,
+/// their state folders in a temporary folder.
 pub struct HostedRecords {
     pub records: Mutex<Vec<HostedRecord>>,
     pub root: tempfile::TempDir,
@@ -677,107 +747,9 @@ impl HostedStore for HostedRecords {
     fn state_dir(&self, id: &str) -> PathBuf {
         self.root.path().join(id)
     }
-}
 
-/// Where a Session hébergée's folder resolves: one home, one Projet `p1`
-/// whose primary repository is `repo`.
-pub struct Places {
-    pub home: Option<PathBuf>,
-    pub repo: Option<PathBuf>,
-}
-
-impl HostedPlaces for Places {
-    fn home(&self) -> Option<PathBuf> {
-        self.home.clone()
-    }
-
-    fn project_repo<'a>(&'a self, project: &'a str) -> BoxFuture<'a, Option<PathBuf>> {
-        let repo = (project == "p1").then(|| self.repo.clone()).flatten();
-        Box::pin(async move { repo })
-    }
-}
-
-/// The harnesses: `claude` by default or by name, nothing else. Every
-/// conversation was written, but those of `unwritten`; remembers the Claude
-/// Code configuration folder each look was given.
-#[derive(Default)]
-pub struct Harnesses {
-    pub unwritten: Mutex<Vec<String>>,
-    pub looked_in: Mutex<Vec<Option<PathBuf>>>,
-    /// CORE-381: the model and effort the chain resolves to (on `claude`),
-    /// and every `(project, actor)` it was asked for.
-    pub chain: Mutex<(Option<String>, Option<String>)>,
-    pub chain_asked: Mutex<Vec<(Option<String>, Actor)>>,
-}
-
-impl HostedHarness for Harnesses {
-    fn resolve<'a>(
-        &'a self,
-        name: Option<&'a str>,
-    ) -> BoxFuture<'a, Option<pdo_harness::registry::HarnessDescriptor>> {
-        let found = match name {
-            None | Some("claude") => Some(pdo_harness::registry::claude()),
-            Some(_) => None,
-        };
-        Box::pin(async move { found })
-    }
-
-    fn resolve_chain<'a>(
-        &'a self,
-        project: Option<&'a str>,
-        actor: &'a Actor,
-    ) -> BoxFuture<'a, Option<pdo_session::application::hosted::HostedAgent>> {
-        self.chain_asked
-            .lock()
-            .unwrap()
-            .push((project.map(String::from), actor.clone()));
-        let (model, effort) = self.chain.lock().unwrap().clone();
-        Box::pin(async move {
-            Some(pdo_session::application::hosted::HostedAgent {
-                harness: pdo_harness::registry::claude(),
-                model,
-                effort,
-            })
-        })
-    }
-
-    fn conversation_written<'a>(
-        &'a self,
-        _harness: &'a str,
-        _cwd: &'a Path,
-        id: &'a str,
-        claude_config_dir: Option<&'a Path>,
-    ) -> BoxFuture<'a, Option<bool>> {
-        self.looked_in
-            .lock()
-            .unwrap()
-            .push(claude_config_dir.map(Path::to_path_buf));
-        let written = !self.unwritten.lock().unwrap().iter().any(|u| u == id);
-        Box::pin(async move { Some(written) })
-    }
-}
-
-/// The Cap: full or not, and how many slots were given back.
-#[derive(Default)]
-pub struct Cap {
-    pub full: Mutex<bool>,
-    pub released: Mutex<usize>,
-}
-
-impl SessionAdmission for Cap {
-    fn admit(&self) -> BoxFuture<'_, Result<AdmissionSlot, NotAdmitted>> {
-        let full = *self.full.lock().unwrap();
-        Box::pin(async move {
-            if full {
-                Err(NotAdmitted::CapReached { live: 2, cap: 2 })
-            } else {
-                Ok(AdmissionSlot::holding(()))
-            }
-        })
-    }
-
-    fn released(&self) {
-        *self.released.lock().unwrap() += 1;
+    fn remove_orphans(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -789,6 +761,11 @@ impl Inputs {
     /// Claude Code's profile.
     pub fn claude() -> Arc<Self> {
         Arc::new(Self(Some(pdo_harness::registry::prompt_box())))
+    }
+
+    /// pi's.
+    pub fn pi() -> Arc<Self> {
+        Arc::new(Self(Some(pdo_harness::registry::bare_box())))
     }
 
     pub fn none() -> Arc<Self> {

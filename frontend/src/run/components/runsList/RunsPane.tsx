@@ -32,7 +32,7 @@ export default function RunsPane({
 }: Props) {
   return (
     <div className="lp-pane" role="tabpanel">
-      <RunsPaneHeader pane={pane} runs={runs} onNewRun={onNewRun} />
+      <RunsPaneHeader pane={pane} onNewRun={onNewRun} />
       {pane.searchOpen && <RunSearchField pane={pane} />}
       <RunTreeList
         pane={pane}

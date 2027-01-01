@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { WsMessage } from "../../run/model/liveStream";
-import { subscribe, useDaemonSocket } from "../../run/store/useDaemonSocket";
+import { subscribe } from "../../run/store/useDaemonSocket";
 import type { HostedSessionEvent } from "../../shared/generated/HostedSessionEvent";
 import { ApiError } from "../../shared/http/client";
 import {
@@ -12,6 +12,7 @@ import {
   terminateHostedSession,
 } from "../api/hostedSessions";
 import type { HostedConfig, HostedLiveArtifact, HostedSession, HostedSessionView } from "../model/hostedSession";
+import { noteRelaunch, noteSession, useStandingSession } from "./useStandingSession";
 
 /** Why the session could not be read: the daemon's status (`403` refused,
  *  `404` no such Session hébergée, or forgotten) and its message. */
@@ -91,14 +92,16 @@ function heard(id: string, session: HostedSession) {
 
 function readView(id: string) {
   return fetchHostedSession(id).then(
-    (view) =>
+    (view) => {
+      noteSession(view);
       update(id, (s) => ({
         ...s,
         // An older answer still says who drives it now.
         session: notOlder(view, s.session) ? view : s.session && { ...s.session, driving: view.driving },
         loading: false,
         error: null,
-      })),
+      }));
+    },
     (e: unknown) => update(id, (s) => ({ ...s, session: null, loading: false, error: errorOf(e) })),
   );
 }
@@ -178,22 +181,35 @@ async function gesture(id: string, run: () => Promise<HostedSession>): Promise<H
   return session;
 }
 
+/** Relaunch it. One of an earlier version goes on under another id; refused,
+ *  it is read again: its Run may have shown before it failed to start. */
+async function relaunch(id: string): Promise<HostedSession> {
+  const session = await relaunchHostedSession(id).catch((e: unknown) => {
+    void readView(id);
+    throw e;
+  });
+  if (session.id === id) return gesture(id, async () => session);
+  noteRelaunch(id, session);
+  return session;
+}
+
 /**
  * A Session hébergée by its id (CORE-125), live: the session and who drives
  * its terminal, its Artefacts live and its journal, read from
  * the daemon then followed on `/ws` (and read again after each resync); and
  * its gestures, each the Opération its extension's would be. Every brick of a
- * session's detail shares one subscription per session.
+ * session's detail shares one subscription per session. One an earlier version
+ * opened is followed to the Run its relaunch opens, whose id `session.id` is.
  */
-export function useHostedSession(id: string): HostedSessionHandle {
+export function useHostedSession(named: string): HostedSessionHandle {
   // Holds the tab's stream open while a brick shows the session.
-  useDaemonSocket();
+  const id = useStandingSession(named);
   const watching = useCallback((listener: () => void) => watch(id, listener), [id]);
   const snapshot = useSyncExternalStore(watching, () => entries.get(id)?.snapshot ?? EMPTY);
   const gestures = useMemo(
     () => ({
       terminate: () => gesture(id, () => terminateHostedSession(id)),
-      relaunch: () => gesture(id, () => relaunchHostedSession(id)),
+      relaunch: () => relaunch(id),
       configure: (config: HostedConfig) => gesture(id, () => configureHostedSession(id, config)),
     }),
     [id],

@@ -1,7 +1,8 @@
 # Une extension peut imposer le Sandbox
 
 > Statut : draft. Amende ADR-0030 pt 8 (précédence du mode de Sandbox). Vocabulaire : CONTEXT.md,
-> *Précédence du mode*, *Plancher imposé*.
+> *Précédence du mode*, *Plancher imposé*. ADR draft-une-session-hors-pipeline-est-un-run :
+> le plancher vaut aussi pour les sessions, devenues des Runs.
 
 Le mode de Sandbox d'un Run se résolvait par le choix explicite du Run, puis le défaut du Trigger,
 puis celui de l'instance, avec `off` pour plancher : un `off` explicite l'emportait toujours.

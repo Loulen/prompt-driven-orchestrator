@@ -14,6 +14,7 @@ mod collection_slots;
 mod commands;
 mod cut_by_end;
 mod cut_creation;
+mod dialog_watch;
 mod disk_health;
 mod end_by_node;
 mod end_of_run;

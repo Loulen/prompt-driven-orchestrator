@@ -124,25 +124,32 @@ impl Triggers {
         // credentials the extensions provide for them, else the daemon's. A Trigger
         // no one edited since editors were recorded fetches as itself.
         let editor = last_editor(trigger);
-        let source_fetch_error = self
+        let refreshed = self
             .repositories
             .refresh(
                 &targets::fetch_targets(
                     trigger.target_repo.as_deref(),
+                    trigger.source_branch.as_deref(),
                     trigger.target_repos.as_deref(),
                 ),
                 &editor,
                 trigger.project_id.as_deref(),
             )
             .await;
-        let started = self
-            .runs
-            .start(RunFromTrigger {
-                trigger: trigger.clone(),
-                input,
-                source_fetch_error,
-            })
-            .await;
+        let started = match refreshed {
+            Ok(reads) => {
+                let trigger = trigger.clone();
+                self.runs
+                    .start(RunFromTrigger {
+                        trigger,
+                        input,
+                        reads,
+                    })
+                    .await
+            }
+            // The remote its branch comes from did not answer: no Run.
+            Err(not) => Err(not),
+        };
         let (outcome, reason, run_id) = match started {
             Ok(run_id) => ("fired", None, Some(run_id)),
             Err(not) => (

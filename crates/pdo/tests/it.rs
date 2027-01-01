@@ -291,6 +291,14 @@ mod provided_runner_set_aside;
 mod provided_runner_set_aside_conversation;
 #[path = "provided_runner_set_aside_no_harness.rs"]
 mod provided_runner_set_aside_no_harness;
+// A Run that ended while it was set aside, started again by each gesture that
+// can: on the Runner its provider gives it, with its uncommitted work.
+#[path = "provided_runner_ended_set_aside.rs"]
+mod provided_runner_ended_set_aside;
+// Archiving a Run whose work is set aside: refused while only its Point de
+// reprise holds a file or a commit, named.
+#[path = "provided_runner_archive_set_aside.rs"]
+mod provided_runner_archive_set_aside;
 // The background work of an agent on a provided Runner: read at its turn end,
 // it holds the wait and the Mise de côté back (CORE-532).
 #[path = "provided_runner_background_work.rs"]
@@ -305,6 +313,16 @@ mod provided_runner_drain;
 // A push the remote refuses at a node's delivery names the push (CORE-405).
 #[path = "provided_runner_queue.rs"]
 mod provided_runner_queue;
+
+// A Run without a repository on a provided Runner: assigned, waiting, refused,
+// set aside and resumed like the others.
+#[path = "provided_runner_no_repository.rs"]
+mod provided_runner_no_repository;
+
+// The places of the embedded Runner, as the provider counts them: a Run
+// without a repository takes one and waits for one like any other.
+#[path = "embedded_runner_places.rs"]
+mod embedded_runner_places;
 
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
@@ -342,6 +360,11 @@ mod provided_runner_preparation;
 #[path = "provided_runner_git_project.rs"]
 mod provided_runner_git_project;
 
+// The address of a repository as written, beside the one the machine's git
+// settings give, for the operations of a Run on a provided Runner.
+#[path = "provided_runner_git_address.rs"]
+mod provided_runner_git_address;
+
 // A seed larger than a frame of the link goes in several `Seed`s: the link
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]
@@ -376,6 +399,8 @@ mod extension_trigger_fire;
 // The fire history filtered on its outcomes (CORE-415).
 #[path = "trigger_fires_filter.rs"]
 mod trigger_fires_filter;
+#[path = "trigger_write_guard.rs"]
+mod trigger_write_guard;
 
 // The launch of a Node (API 0.8, CORE-4): the Run's creator, the extensions'
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
@@ -412,13 +437,38 @@ mod extension_sessions;
 
 #[path = "hosted_sessions.rs"]
 mod hosted_sessions;
+// What an earlier version held outside any Run, stopped at the first start.
+#[path = "former_sessions.rs"]
+mod former_sessions;
 // The Garde de pilotage of a Session hébergée.
+// The sessions of the extensions as Runs of one agent: where they work, their
+// questions, what their Run refuses.
+#[path = "session_runs.rs"]
+mod session_runs;
+
+// What enumerates the Runs says whether it counts them: the list, the CLI, the
+// Stats, the archive.
+#[path = "session_runs_listed.rs"]
+mod session_runs_listed;
+
+// The same on a Runner an extension provides, under a floor.
+#[path = "session_runs_on_runner.rs"]
+mod session_runs_on_runner;
+
+// Their Mise de côté: their place given back, then their resume.
+#[path = "session_set_aside.rs"]
+mod session_set_aside;
+
 #[path = "hosted_pilot_guard.rs"]
 mod hosted_pilot_guard;
 
-// The Agent de support: one per Actor, outside any Run, with its Actor's rights.
+// The Agent de support: one per Actor, a Run without a place, with its Actor's rights.
 #[path = "support_agent.rs"]
 mod support_agent;
+#[path = "support_agent_on_runner.rs"]
+mod support_agent_on_runner;
+#[path = "support_agent_places.rs"]
+mod support_agent_places;
 #[path = "support_agent_sources.rs"]
 mod support_agent_sources;
 

@@ -11,6 +11,7 @@ export type LossReason =
   | "unreadable"
   | "runner_clone"
   | "runner_unreachable"
+  | "set_aside"
   | (string & {});
 
 export interface LostCommit {
@@ -161,6 +162,8 @@ export function reasonText(repo: RepoLoss): string {
       return "its Runner's clone holds work not pushed";
     case "runner_unreachable":
       return `Runner ${runnerOf(repo)} did not answer: its clone could not be checked.`;
+    case "set_aside":
+      return "set aside: only its resume point holds this work";
     default:
       return repo.detail ?? repo.reason.replace(/_/g, " ");
   }

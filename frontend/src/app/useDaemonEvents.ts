@@ -85,6 +85,8 @@ export function useDaemonEvents({
       // The support agent may have asked « Still there? », or closed, meanwhile.
       void useSupportAgent.getState().refresh();
     });
+    // A Run that starts changes its session several times in a row.
+    const support = trailingWindow(() => void useSupportAgent.getState().refresh());
     // CORE-42: the gestures shown follow the rights and the Projets.
     const gestures = trailingWindow(refreshGestureRights);
     // The Actor's Apparence, kept by the daemon: the local copy painted at boot
@@ -152,6 +154,9 @@ export function useDaemonEvents({
         }
         return;
       }
+      // The Run of the caller's support agent moved on: prepared, set aside,
+      // resumed. What else follows a session follows below.
+      if (msg.type === "hosted_session_changed" && useSupportAgent.getState().isMine(msg.session?.key)) support();
       // A harness's catalogue probed again, here or in another browser: every
       // model picker of the tab reads it anew.
       if (msg.type === "harness_catalogue_changed") {
@@ -238,6 +243,7 @@ export function useDaemonEvents({
       sessions.cancel();
       archived.cancel();
       lists.cancel();
+      support.cancel();
       gestures.cancel();
     };
   }, [

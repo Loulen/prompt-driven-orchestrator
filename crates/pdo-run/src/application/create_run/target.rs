@@ -62,14 +62,12 @@ pub(super) fn run_dir(
     assigned: &crate::application::affectation::Assigned,
     run_id: &str,
 ) -> Result<PathBuf, Refusal> {
-    // A Run on a provided Runner keeps its folder in its repository: the
-    // daemon's mirror of the Runner's workspace lives there (CORE-388). So
-    // does a Run that waits for one (API 0.46).
-    if let (Some(target), true) = (target, assigned.runner.is_some() || assigned.waits) {
-        return Ok(pdo_workspace::domain::worktree_layout::default_run_dir(
-            &target.run_repo_root,
-            run_id,
-        ));
+    // A Run on a provided Runner keeps its folder in its repository, or under
+    // the home without one: the daemon's mirror of the Runner's workspace
+    // lives there (CORE-388). So does a Run that waits for one (API 0.46).
+    if !assigned.is_embedded() {
+        let root = mirrored_root(state, target, run_id);
+        return Ok(pdo_runner::domain::placement::run_dir_at(&root, run_id));
     }
     let home = Some(state.runner().host_home()).filter(|home| !home.as_os_str().is_empty());
     let stored = defaults.runs_root.as_deref();
@@ -91,6 +89,21 @@ pub(super) fn run_dir(
             }),
         )
     })
+}
+
+/// The root of a new Run on the daemon if a provided Runner takes it: its
+/// repository, or, for a Run sans dépôt, its run dir under the home's
+/// `.pdo/runs/` (the daemon's storage root when it has no home).
+pub(super) fn mirrored_root(state: &Runs, target: Option<&Target>, run_id: &str) -> PathBuf {
+    if let Some(target) = target {
+        return target.run_repo_root.clone();
+    }
+    let home = state.runner().host_home();
+    let storage = match home.as_os_str().is_empty() {
+        true => &state.repo_root,
+        false => &home,
+    };
+    pdo_workspace::domain::worktree_layout::default_run_dir(storage, run_id)
 }
 
 /// The repositories of a new Run, resolved.
@@ -183,6 +196,23 @@ pub(super) fn resolve(
     })
 }
 
+/// The fork point of the Run `run_id`, frozen NOW from the same local
+/// `source_ref` `create_worktree` will cut the run branch from, or a later HEAD
+/// move in the shared checkout displaces the LOC/diff base and sweeps in phantom
+/// line counts. A resolve failure is non-fatal: it degrades to the
+/// `source_branch`/`HEAD` fallback ladder at read time and must never block run
+/// creation.
+pub(super) fn fork_sha(state: &Runs, target: &Target, run_id: &str) -> Option<String> {
+    state
+        .runner()
+        .rev_parse_verified(&target.run_repo_root, &target.source_ref)
+        .inspect_err(|e| {
+            let from = &target.source_ref;
+            warn!("could not resolve fork_sha for run {run_id} from {from}: {e}");
+        })
+        .ok()
+}
+
 /// `target_repos[0]` is the primary: beside a `target_repo`, it must name the
 /// same repository. A list of secondaries alone would lose its first entry
 /// without a word, the Run going on with one secondary fewer.
@@ -216,6 +246,8 @@ pub(crate) struct Launchable {
     pub pipeline_path: PathBuf,
     /// The version that file is (ADR-0088); `None` outside the registry.
     pub version: Option<PipelineVersionRef>,
+    /// The YAML itself, for a pipeline no file holds (a Run de session's).
+    pub written: Option<String>,
 }
 
 /// The version of the registry pipeline the request names: the last one,
@@ -237,6 +269,9 @@ pub(super) async fn version_of(state: &Runs, req: &CreateRunRequest) -> Option<P
 /// dangling edge, an empty script, a cost cap whose `$var` does not resolve to
 /// a positive amount, a required prompt missing.
 pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Launchable, Refusal> {
+    if let Some(session) = &req.session {
+        return super::session::launchable(session);
+    }
     let (yaml, pipeline_path) = if let Some(ref pipeline_id) = req.pipeline_id {
         let path = resolve_pipeline_path(&state.repo_root, pipeline_id);
         match std::fs::read_to_string(&path) {
@@ -323,5 +358,6 @@ pub(crate) fn load_pipeline(state: &Runs, req: &CreateRunRequest) -> Result<Laun
         pipeline,
         pipeline_path,
         version: None,
+        written: None,
     })
 }

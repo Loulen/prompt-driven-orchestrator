@@ -42,12 +42,11 @@
 //! elsewhere; the provider hears it ([`RunnerProvider::runner_draining`],
 //! [`RunnerProvider::runner_drained`]).
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, AssignmentRefusal, NodeModel, PipelineNode};
+use crate::{Actor, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink};
 
 /// How a provider names one of its Runners. Opaque to the core, which only
 /// hands it back ([`RunnerProvider::open_link`]) and records it on the Run.
@@ -67,166 +66,6 @@ impl RunnerId {
 impl std::fmt::Display for RunnerId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
-    }
-}
-
-/// One message of the runner contract, as an extension carries it: the
-/// version of the contract it is written in and its body. The extension
-/// transports it as is (serialize the whole struct as JSON, for instance) and
-/// never reads the body.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RunnerFrame {
-    /// The version of the runner contract the body is written in.
-    pub protocol: u32,
-    /// The core's message.
-    pub body: serde_json::Value,
-}
-
-/// What the core asks a provider when a Run is created, or when a node of a
-/// Run whose Runner was lost is relaunched.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct AssignmentRequest {
-    /// The Run to assign.
-    pub run_id: String,
-    /// The Projet the Run is in, if any.
-    pub project_id: Option<String>,
-    /// Who starts the Run, `None` when nobody is known (a Run older than its
-    /// creator's record). A relaunch ([`relaunch_of`](Self::relaunch_of)) and
-    /// a Reprise ([`previous_runner`](Self::previous_runner)) are asked as the
-    /// Run's creator, whoever relaunches it.
-    pub actor: Option<Actor>,
-    /// Whether the Run is sandboxed. A sandboxed Run always stays on the
-    /// embedded Runner: the core ignores any other answer, but a refusal that
-    /// says it holds for it ([`AssignmentRefusal::sandboxed_too`]).
-    pub sandboxed: bool,
-    /// Whether the embedded Runner does not take this Run: an extension
-    /// imposes the Sandbox there
-    /// ([`Host::impose_sandbox`](crate::Host::impose_sandbox)) and this Run
-    /// stays out of one (its creation chose `off`, or it already ran without
-    /// one on a provided Runner). Name a Runner, or answer
-    /// [`Assignment::Wait`]; [`Assignment::Embedded`] makes it wait too.
-    pub embedded_excluded: bool,
-    /// The Runner the Run was on, when the request is a relaunch after that
-    /// Runner was lost: a provider may give it back when it is there again,
-    /// before any other. Whichever Runner it names, the embedded one
-    /// included, the node resumes its conversation from the daemon's mirror.
-    pub relaunch_of: Option<RunnerId>,
-    /// The Runner the Run was on before it was set aside, when the request
-    /// is its **Reprise** (ADR-0133): a provider may prefer it when it has a
-    /// place. A Reprise that waits ([`Assignment::Wait`]) is asked again
-    /// ahead of the new Runs.
-    pub previous_runner: Option<RunnerId>,
-    /// Whether the Run already waits for a place (API 0.46): the core asks
-    /// again after [`Host::runner_place_freed`](crate::Host::runner_place_freed)
-    /// or a restart of the daemon.
-    pub waiting: bool,
-    /// The harness the Run runs on (API 0.46): the one its Agent names, an
-    /// inherited choice resolved as its nodes resolve it (the Projet, the
-    /// default of whoever starts it, the instance). A node pinned to another
-    /// harness runs on that one: [`Self::harnesses`] names them all. Set by
-    /// the core on every request; `None` only from a request built without
-    /// it.
-    pub harness: Option<String>,
-    /// Every harness the Run's nodes can launch (API 0.47): [`Self::harness`]
-    /// first, then each other one a node of its pipeline resolves to (its
-    /// own Agent, the harness it pins), once each, in name order. A Runner
-    /// that lacks one of them would interrupt that node at its launch. The
-    /// Pipeline Manager, started on demand, resolves its own. Set by the
-    /// core on every request; empty only from a request built without it.
-    pub harnesses: Vec<String>,
-    /// For each harness of [`Self::harnesses`] but [`Self::harness`], the
-    /// agent nodes of its pipeline that run on it (API 0.51), in the order
-    /// the pipeline lists them: the nodes to name when a Runner lacks that
-    /// harness. Set by the core on every request; empty only from a request
-    /// built without it, or for a Run whose nodes all run on its harness.
-    pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
-    /// The harness and the model of every agent node of its pipeline (API
-    /// 0.53), in the order the pipeline lists them, the nodes on the Run's
-    /// own harness included. Set by the core on every request; empty only
-    /// from a request built without it, or for a pipeline without agent
-    /// node.
-    pub node_models: Vec<NodeModel>,
-}
-
-impl AssignmentRequest {
-    pub fn new(run_id: impl Into<String>) -> Self {
-        Self {
-            run_id: run_id.into(),
-            project_id: None,
-            actor: None,
-            sandboxed: false,
-            embedded_excluded: false,
-            relaunch_of: None,
-            previous_runner: None,
-            waiting: false,
-            harness: None,
-            harnesses: Vec::new(),
-            harness_nodes: BTreeMap::new(),
-            node_models: Vec::new(),
-        }
-    }
-
-    pub fn in_project(mut self, project_id: Option<String>) -> Self {
-        self.project_id = project_id;
-        self
-    }
-
-    pub fn by(mut self, actor: Option<Actor>) -> Self {
-        self.actor = actor;
-        self
-    }
-
-    pub fn sandboxed(mut self, sandboxed: bool) -> Self {
-        self.sandboxed = sandboxed;
-        self
-    }
-
-    /// Whether the embedded Runner does not take the Run
-    /// ([`Self::embedded_excluded`]).
-    pub fn excluding_embedded(mut self, excluded: bool) -> Self {
-        self.embedded_excluded = excluded;
-        self
-    }
-
-    pub fn relaunching(mut self, lost: Option<RunnerId>) -> Self {
-        self.relaunch_of = lost;
-        self
-    }
-
-    /// The Reprise of a Run set aside from `previous` ([`Self::previous_runner`]).
-    pub fn resuming(mut self, previous: Option<RunnerId>) -> Self {
-        self.previous_runner = previous;
-        self
-    }
-
-    pub fn waiting(mut self, waiting: bool) -> Self {
-        self.waiting = waiting;
-        self
-    }
-
-    pub fn on_harness(mut self, harness: impl Into<String>) -> Self {
-        self.harness = Some(harness.into());
-        self
-    }
-
-    /// Every harness the Run's nodes can launch ([`Self::harnesses`]).
-    pub fn launching(mut self, harnesses: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.harnesses = harnesses.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// The nodes that run on each harness but the Run's
-    /// ([`Self::harness_nodes`]).
-    pub fn with_harness_nodes(mut self, nodes: BTreeMap<String, Vec<PipelineNode>>) -> Self {
-        self.harness_nodes = nodes;
-        self
-    }
-
-    /// The harness and model of each agent node ([`Self::node_models`]).
-    pub fn with_node_models(mut self, node_models: Vec<NodeModel>) -> Self {
-        self.node_models = node_models;
-        self
     }
 }
 
@@ -255,54 +94,6 @@ pub enum Assignment {
     Refused(AssignmentRefusal),
 }
 
-/// Why a frame could not be sent: the link is down.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkDown(pub String);
-
-impl std::fmt::Display for LinkDown {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "runner link down: {}", self.0)
-    }
-}
-
-impl std::error::Error for LinkDown {}
-
-/// One end of a link, as the core sends through it.
-pub trait FrameLink: Send + Sync {
-    /// Send one frame to the other end. Must not block for long: queue it.
-    /// `Err` when the link is down; the core resends what must arrive once it
-    /// is back.
-    ///
-    /// The core may call it from any thread, and then wait for the reply on
-    /// that same thread: never from a worker of the daemon's tokio runtime,
-    /// so a link whose `send` wakes a task of that runtime (a writer task fed
-    /// by a channel) gets its frame written while the core waits. A caller of
-    /// the core that waits for a Runner's reply from async code moves off the
-    /// runtime's workers first (`spawn_blocking`).
-    ///
-    /// The core never sends a frame larger than 16 MiB once serialized as
-    /// JSON (a WebSocket transport's default frame limit): a transport
-    /// carries at least that much.
-    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown>;
-
-    /// Close the link. Nothing by default.
-    fn close(&self) {}
-}
-
-/// Where an end of a link hands what it receives: the core's.
-pub trait FrameSink: Send + Sync {
-    /// A frame from the other end, in the order it was sent. Hand it from a
-    /// thread of the extension's own (a reader thread), never from the
-    /// daemon's runtime: the core waits for some replies on that runtime's
-    /// threads. The core never blocks in it.
-    fn frame(&self, frame: RunnerFrame);
-
-    /// The link closed (the other end went away). The core stops sending
-    /// through it; in the daemon, it asks the provider for a new link at its
-    /// next command.
-    fn closed(&self, _detail: &str) {}
-}
-
 /// The Runners an extension provides, in the daemon.
 pub trait RunnerProvider: Send + Sync {
     /// Where the Run of `request` runs. Called once when a Run is created
@@ -315,6 +106,21 @@ pub trait RunnerProvider: Send + Sync {
     /// started. Keep it quick: it is on the creation's path.
     /// A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
+
+    /// Where the Run of `request` would run if it were asked now (contract
+    /// 1.18), for a Run that does not exist and may never: reserve nothing,
+    /// record nothing. Asked when the support agent's window opens and when
+    /// its person changes the harness, so that a refusal is read before a
+    /// question is written. Keep it quick. By default, what
+    /// [`assign`](Self::assign) answers, [forgotten](Self::forget) at once. A
+    /// panic is [`Assignment::Embedded`].
+    fn would_assign(&self, request: &AssignmentRequest) -> Assignment {
+        let answer = self.assign(request);
+        if !matches!(answer, Assignment::Embedded) {
+            self.forget(&request.run_id);
+        }
+        answer
+    }
 
     /// How people read `runner`: the name the core shows wherever it names
     /// it (the Run's Info, a refused creation, a node's cause). Asked with
@@ -339,7 +145,9 @@ pub trait RunnerProvider: Send + Sync {
     /// named (a sandboxed Run, a repository it cannot host, a Runner it
     /// cannot reach), and nothing of the Run runs on that Runner; or the Run
     /// was set aside (ADR-0133): its sessions stopped, it gives its place
-    /// back until its Reprise asks [`assign`](Self::assign) again. Free what
+    /// back until its Reprise asks [`assign`](Self::assign) again; or the Run
+    /// holds no place ([`AssignmentRequest::holds_no_place`]) and was told to
+    /// wait. Free what
     /// the provider reserved for it (a place on the Runner). Called at most
     /// once per Affectation, never for an [`Assignment::Embedded`] answer.
     /// Nothing by default.
@@ -348,11 +156,36 @@ pub trait RunnerProvider: Send + Sync {
     /// Why `run_id`, which waits for a place ([`Assignment::Wait`]), waits,
     /// as `reader` reads it (`None`: nobody known): the core shows it where
     /// the Run was created (`POST /runs`, `pdo run create`), under its place
-    /// in line. Asked once the Run is created and waits. Keep it quick: it is
-    /// on the creation's path. `None` by default: the Run waits for a place,
-    /// nothing more to say.
+    /// in line, and on the Run itself while it waits (`GET /runs/{id}`,
+    /// contract 1.10). Asked once the Run is created and waits, then at each
+    /// read of the Run. Keep it quick: it is on the creation's path. `None` by
+    /// default: the Run waits for a place, nothing more to say.
     fn wait_reason(&self, _run_id: &str, _reader: Option<&Actor>) -> Option<crate::WaitReason> {
         None
+    }
+
+    /// Why no Runner gives a Sandbox now, the embedded one included (contract
+    /// 1.10): the core then refuses a Run whose creation asks for one, before
+    /// [`assign`](Self::assign), and says where the choice comes from (the
+    /// Run, its Trigger, the default of the instance); New Run says it under
+    /// its Sandbox. A clause that ends « This Run asks for a Sandbox (full),
+    /// and … », without its full stop (« no Runner here gives one »). A Run
+    /// already there is untouched. Asked at each creation and with every
+    /// `GET /settings`: keep it quick, from memory. `None` by default (and on
+    /// a panic): the embedded Runner gives one.
+    fn no_sandbox(&self) -> Option<String> {
+        None
+    }
+
+    /// Whether the embedded Runner takes Runs (contract 1.10). `false`: the
+    /// core no longer keeps a Run there by itself, for want of a provided
+    /// Runner: a Run the Runner named cannot host (its repository, or its pdo
+    /// too old for a Run without one) is refused with its reason. Only an explicit
+    /// [`Assignment::Embedded`] sends a Run there. A Run already there is
+    /// untouched. Keep it quick, from memory. `true` by default; a panic
+    /// counts as `false`.
+    fn embedded_takes_runs(&self) -> bool {
+        true
     }
 
     /// `runner` drains (ADR-0133): on its own stop signal, or because the
@@ -389,17 +222,10 @@ pub trait RunnerProvider: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeMap;
 
-    #[test]
-    fn a_frame_round_trips_as_json_untouched() {
-        let frame = RunnerFrame {
-            protocol: 2,
-            body: serde_json::json!({ "anything": [1, 2] }),
-        };
-        let json = serde_json::to_string(&frame).unwrap();
-        assert_eq!(serde_json::from_str::<RunnerFrame>(&json).unwrap(), frame);
-    }
+    use super::*;
+    use crate::PipelineNode;
 
     #[test]
     fn a_provider_naming_nothing_shows_the_runners_id() {
@@ -419,6 +245,44 @@ mod tests {
         assert_eq!(
             Unnamed.runner_name(&RunnerId::new("8f1c-uuid")),
             "8f1c-uuid"
+        );
+    }
+
+    #[test]
+    fn a_provider_asked_where_a_run_would_go_reserves_nothing() {
+        #[derive(Default)]
+        struct Counting(std::sync::Mutex<Vec<String>>);
+        impl RunnerProvider for Counting {
+            fn assign(&self, request: &AssignmentRequest) -> Assignment {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(format!("assign {}", request.run_id));
+                match request.run_id.as_str() {
+                    "stays" => Assignment::Embedded,
+                    _ => Assignment::Runner(RunnerId::new("a")),
+                }
+            }
+            fn open_link(
+                &self,
+                _runner: &RunnerId,
+                _inbound: Arc<dyn FrameSink>,
+            ) -> Result<Box<dyn FrameLink>, String> {
+                Err("none".into())
+            }
+            fn forget(&self, run_id: &str) {
+                self.0.lock().unwrap().push(format!("forget {run_id}"));
+            }
+        }
+        let provider = Counting::default();
+        assert_eq!(
+            provider.would_assign(&AssignmentRequest::new("goes")),
+            Assignment::Runner(RunnerId::new("a"))
+        );
+        provider.would_assign(&AssignmentRequest::new("stays"));
+        assert_eq!(
+            *provider.0.lock().unwrap(),
+            ["assign goes", "forget goes", "assign stays"]
         );
     }
 

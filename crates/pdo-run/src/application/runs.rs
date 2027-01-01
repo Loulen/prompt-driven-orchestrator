@@ -6,10 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64};
 use std::sync::Arc;
 
-use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation};
 use pdo_runner::application::{Runner, RunnerLink, RunnerRegistry};
 use pdo_sandbox::application::ports::SandboxProfileRepository;
 use pdo_session::application::session_ledger::SessionLedger;
@@ -20,13 +18,17 @@ use pdo_pipeline::application::ports::SkillBank;
 
 use super::ports::{
     BuildCaches, DeclaredWaits, EventStore, InstanceSettings, LiveFacts, ManagerSessions,
-    NodeSkills, PipelineTriggers, Projects, RunDirWatch, RunPages, SourcePipelines,
+    NodeSkills, PipelineTriggers, Projects, RunDirWatch, RunPages, SessionRecords, SourcePipelines,
+    SupportInstructions,
 };
 use super::read_run::ReadRun;
+pub use super::runs_options::RunsOptions;
+use super::session_run::book::SessionBook;
 use crate::domain::presence::ConnectionId;
 use crate::domain::run_names::RunNameBook;
 use crate::domain::run_projects::RunProjects;
 use crate::domain::run_worktrees::RunWorktreeBook;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::stream_liveness::StreamLiveness;
 
 /// Every port the context needs, as the composition root plugs them in.
@@ -45,12 +47,16 @@ pub struct RunsPorts {
     /// The live sessions as the extensions are told about them (the session
     /// context's ledger, CORE-61): a Run announces each session it starts.
     pub sessions: Arc<SessionLedger>,
+    /// The sessions of the extensions a Run executes (the session context).
+    pub session_records: Arc<dyn SessionRecords>,
     /// The declared wait (the session context).
     pub waits: Arc<dyn DeclaredWaits>,
     /// The Projets a Run's repositories belong to (the workspace context).
     pub projects: Arc<dyn Projects>,
     /// The bank and the delivery of a node's skills (the skill context).
     pub skills: Arc<dyn NodeSkills>,
+    /// What an Agent de support reads in its folder (the session context).
+    pub support: Arc<dyn SupportInstructions>,
     /// The staging profiles a sandboxed Run freezes.
     pub sandbox_profiles: Arc<dyn SandboxProfileRepository>,
     /// The instance settings a spawn reads (implemented by the legacy side).
@@ -77,27 +83,6 @@ pub struct RunsPorts {
     pub build_caches: Arc<dyn BuildCaches>,
 }
 
-/// The daemon's knobs the context reads.
-#[derive(Debug, Clone, Default)]
-pub struct RunsOptions {
-    pub daemon_port: u16,
-    /// The default tier of the Public URL: the machine's address, computed at
-    /// boot from where the daemon listens. `None`: `http://localhost:<daemon_port>`.
-    pub public_url_default: Option<String>,
-    /// Extra WebSocket origins (`PDO_ALLOWED_WS_ORIGINS`), parsed at boot.
-    pub allowed_ws_origins: Vec<String>,
-    /// The daemon's repo root (its cwd): the default repository of a Run
-    /// that names none.
-    pub repo_root: PathBuf,
-    /// The daemon's home root, which holds the durable store of the Runs
-    /// archived (ADR-0020). `None`: `$HOME`.
-    pub home_root: Option<PathBuf>,
-    /// Debug-only: the first stale sweep panics (see [`Runs::arm_stale_panic`]).
-    pub panic_on_stale_sweep: bool,
-    /// Debug-only: the first spawn panics in its post-worktree span.
-    pub panic_on_spawn: bool,
-}
-
 /// The context, assembled: its use cases over its ports.
 pub struct Runs {
     pub(crate) store: Arc<dyn EventStore>,
@@ -116,9 +101,14 @@ pub struct Runs {
         std::sync::Mutex<std::collections::HashSet<pdo_runner::AttemptKey>>,
     pub(crate) rebinding: crate::application::affectation::Rebinding,
     sessions: Arc<SessionLedger>,
+    /// The sessions of the extensions, which follow the log of their Run.
+    pub(crate) session_runs: Arc<SessionBook>,
+    /// The Ménages de fin de Run under way, by Run.
+    pub(crate) tidying: crate::application::run_reset::RunLocks,
     pub(crate) waits: Arc<dyn DeclaredWaits>,
     pub(crate) projects: Arc<dyn Projects>,
     pub(crate) skills: Arc<dyn NodeSkills>,
+    pub(crate) support: Arc<dyn SupportInstructions>,
     pub(crate) sandbox_profiles: Arc<dyn SandboxProfileRepository>,
     pub(crate) settings: Arc<dyn InstanceSettings>,
     pub(crate) bank: Arc<dyn SkillBank>,
@@ -212,9 +202,11 @@ impl Runs {
             managers,
             runners,
             sessions,
+            session_records,
             waits,
             projects,
             skills,
+            support,
             sandbox_profiles,
             settings,
             bank,
@@ -226,6 +218,13 @@ impl Runs {
             extensions,
             build_caches,
         } = ports;
+        let session_runs = Arc::new(SessionBook::new(
+            store.clone(),
+            session_records,
+            runners.clone(),
+            settings.clone(),
+            options.clone(),
+        ));
         let run_names = Arc::new(RunNameBook::default());
         let run_projects = Arc::new(RunProjects::default());
         let run_worktrees = Arc::new(RunWorktreeBook::default());
@@ -236,7 +235,10 @@ impl Runs {
                 run_names.clone(),
                 run_projects.clone(),
                 run_worktrees.clone(),
+                session_runs.clone(),
             ),
+            session_runs,
+            tidying: Default::default(),
             run_names,
             run_worktrees,
             run_projects,
@@ -255,6 +257,7 @@ impl Runs {
             waits,
             projects,
             skills,
+            support,
             sandbox_profiles,
             settings,
             bank,
@@ -318,13 +321,13 @@ impl Runs {
         self.run_names.get(run_id)
     }
 
-    /// Fill the names (API 0.37) and the worktrees (API 0.38) of the Runs
-    /// from their Résumés, read once: at boot, once the Résumés are current
-    /// and before any append.
+    /// Fill the names (API 0.37), the worktrees (API 0.38) and the sessions of the Runs from
+    /// their Résumés, read once: at boot, once the Résumés are current and before any append.
     pub async fn load_run_books(&self) -> anyhow::Result<()> {
-        let summaries = self.store.summaries().await?;
+        let summaries = self.store.summaries(Sessions::Shown).await?;
         self.run_names.replace(&summaries);
         self.run_worktrees.replace(&summaries);
+        self.session_runs.load(&summaries).await;
         Ok(())
     }
 
@@ -381,14 +384,5 @@ impl Runs {
     /// The extension host: the attributes of the Runs.
     pub fn extensions(&self) -> &dyn ExtensionHost {
         self.extensions.as_ref()
-    }
-
-    /// Ask the extensions whether `actor` may run `operation`: every gesture
-    /// of an actor does, never a transition of the scheduler (D10). An
-    /// Operation on a Run or a node is asked in the Projets of its Run
-    /// ([`Runs::scoped`]).
-    pub async fn authorize(&self, actor: &Actor, operation: &Operation) -> Result<(), Denied> {
-        let operation = self.scoped(operation.clone()).await;
-        authorize(self.extensions.as_ref(), actor, &operation)
     }
 }

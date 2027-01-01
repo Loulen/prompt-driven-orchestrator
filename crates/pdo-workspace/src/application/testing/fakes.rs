@@ -1,17 +1,18 @@
 //! A fake git, source tree and filesystem for the use-case tests (stage 2).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use crate::application::ports::*;
 use crate::domain::branches::{BranchEntry, BranchKind, BranchList, FetchError};
 use crate::domain::browse::BrowseRootError;
 use crate::domain::clone::CloneFailure;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefusal, FastForwardRefused};
-use crate::domain::project::StoredSetting;
 use crate::domain::provisioning::{ProvisioningPlan, ScopedRules};
+use crate::domain::remote_reads::Remote;
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
 use super::ready;
@@ -21,6 +22,8 @@ use super::ready;
 #[derive(Default)]
 pub struct FakeGit {
     fetch_error: Mutex<Option<FetchError>>,
+    /// The remotes that fail, by name, whatever `fetch_error` says.
+    failing: Mutex<HashMap<String, FetchError>>,
     fetched: Mutex<Vec<String>>,
     moved: Mutex<Vec<String>>,
     created: Mutex<Vec<PathBuf>>,
@@ -31,6 +34,12 @@ pub struct FakeGit {
     reached: Mutex<Vec<String>>,
     /// The credentials of each network operation, in order.
     credentials: Mutex<Vec<GitCredentials>>,
+    /// `url.<to>.insteadOf <from>` of the machine, as `(from, to)`.
+    rewriting: Mutex<Vec<(String, String)>>,
+    /// The remotes given to repositories, over [`Git::remote_url`]'s own.
+    held: Mutex<Vec<(PathBuf, String)>>,
+    /// The URLs of the submodules of every repository.
+    submodules: Mutex<Vec<String>>,
     /// How long each fetch was given, in order.
     bounds: Mutex<Vec<std::time::Duration>>,
     /// The clones wait for their cancel instead of ending.
@@ -40,6 +49,23 @@ pub struct FakeGit {
 impl FakeGit {
     pub fn fail_fetch(&self, error: FetchError) {
         *self.fetch_error.lock().unwrap() = Some(error);
+    }
+    pub fn fail_remote(&self, name: &str, error: FetchError) {
+        self.failing.lock().unwrap().insert(name.into(), error);
+    }
+    /// The machine's git sends the addresses starting with `from` to `to`.
+    pub fn rewrite(&self, from: &str, to: &str) {
+        self.rewriting
+            .lock()
+            .unwrap()
+            .push((from.into(), to.into()));
+    }
+    /// The repository `repo` is a clone of `url`.
+    pub fn hold_remote(&self, repo: &str, url: &str) {
+        self.held.lock().unwrap().push((repo.into(), url.into()));
+    }
+    pub fn with_submodule(&self, url: &str) {
+        self.submodules.lock().unwrap().push(url.into());
     }
     pub fn fetched(&self) -> Vec<String> {
         self.fetched.lock().unwrap().clone()
@@ -95,6 +121,7 @@ impl Git for FakeGit {
             }],
             last_fetch_at: None,
             fetch_error: None,
+            unread_remotes: Vec::new(),
             default_source: None,
         })
     }
@@ -120,19 +147,73 @@ impl Git for FakeGit {
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
-        credentials: &'a GitCredentials,
+        remotes: &'a [RemoteFetch],
         within: std::time::Duration,
-    ) -> BoxFuture<'a, Option<FetchError>> {
-        self.credentials.lock().unwrap().push(credentials.clone());
+    ) -> BoxFuture<'a, Vec<Option<FetchError>>> {
         self.bounds.lock().unwrap().push(within);
         self.fetched
             .lock()
             .unwrap()
             .push(repo.display().to_string());
-        ready(self.fetch_error.lock().unwrap().clone())
+        let every = self.fetch_error.lock().unwrap().clone();
+        let failing = self.failing.lock().unwrap();
+        let outcomes = remotes
+            .iter()
+            .map(|remote| {
+                let given = remote.credentials.clone();
+                self.credentials.lock().unwrap().push(given);
+                failing.get(&remote.name).cloned().or(every.clone())
+            })
+            .collect();
+        ready(outcomes)
+    }
+    /// `origin` of [`Self::remote_url`]; `/two` also has `second`, on another
+    /// host.
+    fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String> {
+        let remote = |name: &str, url: String| Remote {
+            name: name.into(),
+            address: Some(self.address_of(&url)),
+            skipped: false,
+        };
+        if repo == Path::new("/two") {
+            return Ok(vec![
+                remote("origin", "https://example.com/acme/two.git".into()),
+                remote("second", "https://forge-b/acme/two.git".into()),
+            ]);
+        }
+        let origin = self.remote_url(repo).map(|url| remote("origin", url));
+        Ok(origin.into_iter().collect())
+    }
+    fn submodules(&self, _repo: &Path) -> Vec<GitAddress> {
+        self.submodules
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|url| self.address_of(url))
+            .collect()
+    }
+    /// As written once the credentials hold a variable: they undo every
+    /// rewriting.
+    fn reached(&self, repo: &Path, remote: &str, credentials: &GitCredentials) -> Option<String> {
+        let remotes = self.remotes(repo).ok()?;
+        let address = remotes.into_iter().find(|r| r.name == remote)?.address?;
+        Some(if credentials.env.is_empty() {
+            address.reached().to_string()
+        } else {
+            address.written
+        })
+    }
+    fn address_of(&self, url: &str) -> GitAddress {
+        let address = GitAddress::new(url);
+        // The last one given wins.
+        let rules = self.rewriting.lock().unwrap();
+        match rules.iter().rev().find(|(from, _)| url.starts_with(from)) {
+            Some((from, to)) => address.rewritten_to(url.replacen(from, to, 1)),
+            None => address,
+        }
     }
     fn is_local_branch(&self, _repo: &Path, branch: &str) -> bool {
-        !branch.starts_with("origin/")
+        !branch.contains('/')
     }
     fn fast_forward(
         &self,
@@ -159,6 +240,10 @@ impl Git for FakeGit {
     /// `/repo` is a clone of example.com/acme/repo, `/denied` of
     /// example.com/acme/denied (whose remote refuses every credential).
     fn remote_url(&self, repo: &Path) -> Option<String> {
+        let held = self.held.lock().unwrap();
+        if let Some((_, url)) = held.iter().rev().find(|(path, _)| path == repo) {
+            return Some(url.clone());
+        }
         if repo == Path::new("/denied") {
             return Some("https://example.com/acme/denied.git".into());
         }
@@ -292,27 +377,5 @@ impl FileBrowser for FakeFiles {
     }
     fn is_folder(&self, path: &str) -> bool {
         !self.missing.lock().unwrap().iter().any(|p| p == path)
-    }
-}
-
-/// The skill context's word, scripted: refuses with `refusal` when set, and
-/// records each `(current, next)` it was asked about.
-#[derive(Default)]
-pub struct ScriptedSkills {
-    pub refusal: Mutex<Option<String>>,
-    pub asked: Mutex<Vec<(Option<String>, String)>>,
-}
-
-impl SkillSelections for ScriptedSkills {
-    fn refusal<'a>(
-        &'a self,
-        current: Option<&'a StoredSetting>,
-        next: &'a StoredSetting,
-    ) -> BoxFuture<'a, StoreResult<Option<String>>> {
-        self.asked.lock().unwrap().push((
-            current.map(|s| s.as_str().to_string()),
-            next.as_str().to_string(),
-        ));
-        ready(Ok(self.refusal.lock().unwrap().clone()))
     }
 }

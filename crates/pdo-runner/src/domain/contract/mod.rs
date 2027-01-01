@@ -22,7 +22,7 @@ mod workspace;
 
 pub use attempt::{AttemptKey, Iterations};
 pub use clone_state::{CloneCommit, CloneState};
-pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
+pub use command::{HostedLaunch, NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
 pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
     SessionGauge,
@@ -103,7 +103,20 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   ([`private_dir::RUN_PRIVATE_DIR`]), and removes it with the Run. The
 ///   Secrets confiés it holds ([`RunnerRequest::Secrets`]), erased once the
 ///   Run ended.
-pub const PROTOCOL_REVISION: u32 = 11;
+/// - 12: a Run without a repository: a [`PrepareRun`] without `clone_url`,
+///   answered with the Run's own folder.
+/// - 13: the Run of a session an extension opened: a [`NodeCommand`] with
+///   [`NodeCommand::hosted`], a [`ResumeCommand`] with
+///   [`ResumeCommand::hosted`].
+pub const PROTOCOL_REVISION: u32 = 13;
+
+/// The revision from which a Runner launches the agent of a session
+/// ([`NodeCommand::hosted`], [`ResumeCommand::hosted`]): an older one would launch it as a node's.
+pub const SESSION_RUN_REVISION: u32 = 13;
+
+/// The revision from which a Runner prepares a Run without a repository
+/// ([`PrepareRun::clone_url`]): an older one is never given such a Run.
+pub const NO_REPOSITORY_REVISION: u32 = 12;
 
 /// The revision from which a Runner opens port streams ([`PortOpen`]): a
 /// mount de port of a Run on an older Runner is a 502 that says so.

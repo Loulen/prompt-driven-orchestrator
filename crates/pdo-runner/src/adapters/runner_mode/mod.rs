@@ -29,11 +29,12 @@ mod link;
 mod live;
 mod liveness;
 mod no_profiles;
+mod no_repository;
 mod options;
 mod ports;
 mod prepare;
 mod probed;
-mod reference;
+pub(crate) mod reference;
 mod relay;
 mod resume_point;
 mod seed;
@@ -67,10 +68,10 @@ pub use options::RunnerModeOptions;
 #[derive(Debug, Clone)]
 pub(crate) struct ClonedRun {
     /// Where it is cloned: the Runner's counterpart of the daemon's
-    /// repository.
+    /// repository; the Run's own run dir without a repository.
     pub workspace_root: PathBuf,
-    /// Where its branch is pushed.
-    pub url: String,
+    /// Where its branch is pushed; `None` without a repository.
+    pub url: Option<String>,
     pub git_env: Vec<(String, String)>,
 }
 
@@ -265,6 +266,7 @@ pub async fn serve_until(
             tmux_cmd_override: options.tmux_cmd_override.clone(),
             docker_cmd_override: None,
             sandbox_home_override: None,
+            pdo_bin_override: None,
             private_dirs: Some(options.private_dirs()),
         },
     );

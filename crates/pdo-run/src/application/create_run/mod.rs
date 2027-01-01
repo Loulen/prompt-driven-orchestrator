@@ -22,12 +22,15 @@ pub mod freeze;
 pub(crate) mod launch;
 mod materialize;
 pub mod naming;
+mod no_sandbox;
 mod payload;
 mod pipeline_copy;
 pub(crate) mod project;
 pub mod repos;
 pub mod request;
 mod response;
+mod session;
+mod support;
 pub mod target;
 
 use std::sync::Arc;
@@ -38,8 +41,9 @@ use axum::response::{IntoResponse, Response};
 use pdo_kernel::attributes::{self, Attributes, EntityRef, ExtensionData};
 use pdo_kernel::extension_host::CreationRefusal;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use tracing::{info, warn};
+use tracing::info;
 
+pub use default_branch::needed_remote_refusal;
 pub use materialize::reap_orphan_run_worktree;
 pub use request::{
     reject_unknown_create_run_fields, CreateRunRequest, CreateRunResponse, InputFile,
@@ -122,9 +126,13 @@ impl Runs {
                 return denied.into_response();
             }
         }
-        // A repository that names no branch: its default, fetched first.
-        self.apply_default_branches(actor, &mut req, session.is_some())
-            .await;
+        // The branch each repository is cut from, its remotes read first.
+        if let Err((status, body)) = self
+            .prepare_source_branches(actor, &mut req, session.is_some())
+            .await
+        {
+            return (status, Json(body)).into_response();
+        }
         // Then each extension checks its value, before any effect.
         if let Err(refusal) =
             self.extensions()
@@ -184,7 +192,7 @@ impl Runs {
         };
         let project = project::resolve(self, &req, parent.as_ref()).await?;
         // Its Projet carries its Droits (ADR-0119).
-        if req.no_repo && project.is_none() {
+        if req.no_repo && project.is_none() && req.session.is_none() {
             return Err(target::bad_request(target::NO_REPO_WITHOUT_PROJECT));
         }
         let provisioning = match &target {
@@ -195,27 +203,9 @@ impl Runs {
         let run_id = generate_run_id();
         // Until its first nodes are launched, nothing else starts or parks it.
         let starting = self.starts.hold(&run_id);
-        // Freeze the fork point NOW, from the same local `source_ref`
-        // `create_worktree` will cut the run branch from, or a later HEAD move in
-        // the shared checkout displaces the LOC/diff base and sweeps in phantom
-        // line counts. A resolve failure is non-fatal — it degrades to the
-        // `source_branch`/`HEAD` fallback ladder at read time and must never
-        // block run creation.
-        let fork_sha = target.as_ref().and_then(|target| {
-            match self
-                .runner()
-                .rev_parse_verified(&target.run_repo_root, &target.source_ref)
-            {
-                Ok(sha) => Some(sha),
-                Err(e) => {
-                    warn!(
-                        "could not resolve fork_sha for run {run_id} from {}: {e}",
-                        target.source_ref
-                    );
-                    None
-                }
-            }
-        });
+        let fork_sha = target
+            .as_ref()
+            .and_then(|target| target::fork_sha(self, target, &run_id));
 
         // The instance settings, read FRESH at the create chokepoint so a
         // `PUT /settings` bites on the next create with no restart (ADR-0015).
@@ -223,23 +213,30 @@ impl Runs {
         // CORE-383: where the Run's folders go, decided once here by the
         // Racine des Runs and frozen with it.
         let sandbox = freeze::sandbox(self, &req, defaults.default_sandbox.clone()).await?;
+        no_sandbox::check(self.runners(), &run_id, &req, &sandbox.mode)?;
         // CORE-388: where the Run runs, asked once its target and sandbox are
         // resolved and before any of it exists: the Runner it is assigned to
         // makes its workspace.
         // API 0.46: a refused Run is not created (nothing of it exists yet);
         // a Run no Runner has a place for is created, and waits.
         let floor = self.floor_of_new(&sandbox.mode, sandbox.chosen);
+        let root = target::mirrored_root(self, target.as_ref(), &run_id);
         let new = NewRun {
             run_id: &run_id,
-            repo: target.as_ref().map(|t| t.run_repo_root.as_path()),
+            root: root.clone(),
             project: project.as_deref(),
             req: &req,
             pipeline: &launchable.pipeline,
             sandboxed: !sandbox.mode.is_off(),
         };
-        let assigned = assign_new_run(self, new, &floor)
-            .await
-            .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?;
+        // A session in a folder of this machine runs here, asked to nobody.
+        let in_place = req.session.as_ref().is_some_and(|s| s.in_place.is_some());
+        let assigned = match in_place {
+            true => Default::default(),
+            false => assign_new_run(self, new, &floor)
+                .await
+                .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
+        };
         // On the embedded Runner, an extension may impose the Sandbox.
         let sandbox = match floor.raises().filter(|_| assigned.is_embedded()) {
             Some(imposed) => freeze::raised(self, imposed).await?,
@@ -290,18 +287,7 @@ impl Runs {
         {
             Ok(dir) => dir,
             Err(refusal) => {
-                // The provider is told, and frees the place it reserved.
-                if prepared_on.is_some() {
-                    self.runners().record(&run_id, prepared_on.clone());
-                }
-                if let Some(target) = &target {
-                    crate::application::affectation::forget_assignment(
-                        self,
-                        &run_id,
-                        &target.run_repo_root,
-                    )
-                    .await;
-                }
+                self.never_prepared(&run_id, prepared_on, &root).await;
                 return Err(refusal);
             }
         };
@@ -324,7 +310,8 @@ impl Runs {
             .settings
             .defaults()
             .await
-            .is_some_and(|d| d.manager_enabled);
+            .is_some_and(|d| d.manager_enabled)
+            && req.session.is_none();
         // CORE-241: a pipeline nothing starts (Start wired to no node, no root,
         // no on-demand node) would leave the Run `running` for good with no
         // node live. It fails at once instead, saying why, and nothing is
@@ -332,16 +319,7 @@ impl Runs {
         if let Some(reason) =
             pdo_pipeline::domain::pipeline::start_leads_nowhere(&launchable.pipeline)
         {
-            // Nothing is prepared for it: its Runner frees the place.
-            if let (Some(runner), Some(target)) = (&prepared_on, &target) {
-                self.runners().record(&run_id, Some(runner.clone()));
-                crate::application::affectation::forget_assignment(
-                    self,
-                    &run_id,
-                    &target.run_repo_root,
-                )
-                .await;
-            }
+            self.never_prepared(&run_id, prepared_on, &root).await;
             emit_run_event(
                 self,
                 &run_id,
@@ -361,7 +339,8 @@ impl Runs {
             // CORE-441: the creation answers now; the Runner clones it, then
             // its first node starts, or it fails with the cause of the clone.
             let name = assigned.name.clone().unwrap_or_else(|| runner.to_string());
-            self.begin_preparation(&run_id, runner, name).await;
+            self.begin_preparation(&run_id, runner, name, req.no_repo)
+                .await;
             return Ok(run_id);
         } else {
             launch::launch(

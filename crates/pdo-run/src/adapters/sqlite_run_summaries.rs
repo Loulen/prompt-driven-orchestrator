@@ -13,9 +13,10 @@ use sqlx::{Sqlite, SqliteConnection};
 use tracing::{info, warn};
 
 use crate::domain::run_summary::{summarize, RunSummary, SUMMARY_VERSION};
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::RunStatus;
 
-use super::sqlite_event_store::load_in;
+use super::sqlite_event_store::{load_in, sessions_sql};
 
 /// The status of a Résumé, as its index holds it; `NULL` on a damaged row,
 /// which would otherwise fail the creation of the index, and the start with it.
@@ -178,11 +179,12 @@ const FIELD: char = '\u{1f}';
 /// so its text sorts by time), then by the Run's `RunStarted` append
 /// (creation order within one millisecond, one index seek), then by `run_id` for a total order. The
 /// `run_id` alone would order the Runs of one second by their random suffix.
-/// An unreadable row is left out (logged).
+/// An unreadable row is left out (logged), and so are the Runs `sessions` does
+/// not count.
 ///
 /// Read as one text, sorted here: the driver hands rows over one by one from
 /// its own thread, which costs more than reading and parsing them.
-pub(crate) async fn list(db: &sqlx::SqlitePool) -> Result<Vec<RunSummary>> {
+pub(crate) async fn list(db: &sqlx::SqlitePool, sessions: Sessions) -> Result<Vec<RunSummary>> {
     catch_up_or_serve(db).await;
     let all: Option<String> = sqlx::query_scalar(
         "SELECT group_concat( \
@@ -203,6 +205,7 @@ pub(crate) async fn list(db: &sqlx::SqlitePool) -> Result<Vec<RunSummary>> {
             let created = fields.next()?.parse().ok()?;
             Some((created, parse(fields.next()?, fields.next()?)?))
         })
+        .filter(|(_, summary)| sessions.keeps(summary.session.is_some()))
         .collect();
     rows.sort_unstable_by(|(a_created, a), (b_created, b)| {
         (&b.started_at, b_created, &b.run_id).cmp(&(&a.started_at, a_created, &a.run_id))
@@ -211,11 +214,14 @@ pub(crate) async fn list(db: &sqlx::SqlitePool) -> Result<Vec<RunSummary>> {
 }
 
 /// The id of every live Run, newest first (the order of the log's `run_ids`),
-/// read off the index of the statuses: no Résumé parsed.
-pub(crate) async fn live_run_ids(db: &sqlx::SqlitePool) -> Result<Vec<String>> {
+/// read off the index of the statuses: no Résumé parsed. The Runs de session
+/// as `sessions` says.
+pub(crate) async fn live_run_ids(db: &sqlx::SqlitePool, sessions: Sessions) -> Result<Vec<String>> {
     catch_up_or_serve(db).await;
     let live = format!(
-        "SELECT run_id FROM run_summaries WHERE {STATUS} IN (?, ?, ?, ?, ?) ORDER BY run_id DESC"
+        "SELECT run_id FROM run_summaries WHERE {STATUS} IN (?, ?, ?, ?, ?){} \
+         ORDER BY run_id DESC",
+        sessions_sql(sessions, "run_summaries")
     );
     let mut query = sqlx::query_scalar(&live);
     for status in &RunStatus::LIVE {

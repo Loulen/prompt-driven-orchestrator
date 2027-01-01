@@ -40,7 +40,9 @@
 //!   its `Welcome` declares (revision 5) are dropped on the way; with
 //!   [`RunnerSetup::says_revision`], its `Welcome` says that revision, and
 //!   below 10 the versions of its harnesses are dropped too (its `Welcome`'s
-//!   and its `harness_versions` events).
+//!   and its `harness_versions` events). Below 12 it carries no Run without a
+//!   repository: such a Run goes to [`RunnerSetup::fit`], or waits, unless
+//!   the provider [`RunnerSetup::ignores_unfit`].
 //! - **The harnesses of the Runner**: its `pdo runner` probes those on its
 //!   own harness `PATH` (`PDO_HARNESS_PROBE_PATH` in [`RunnerSetup::env`],
 //!   never inherited from the test's environment), every
@@ -50,8 +52,11 @@
 //! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
 //!   /ext/test/runners/set-aside {"run_id", "turn_delay_ms"?}`) asks it
 //!   through `Host::set_aside_run`; its Reprise goes to the Runner it left,
-//!   or to [`RunnerSetup::resume_to`]. `{"answer": "embedded"}` places the
-//!   next Runs on the embedded Runner.
+//!   or to [`RunnerSetup::resume_to`] (`PUT /ext/test/runners/resume {"to":
+//!   "test-runner-b"}`, `null` for the one it left). `{"answer":
+//!   "embedded"}` places the next Runs on the embedded Runner. With
+//!   [`Answer::EmbeddedPlaces`], it has so many places, which the provider
+//!   counts itself, from what it is asked and the events it hears.
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
 //!   only wakes that task.
@@ -87,8 +92,13 @@
 //!   says it ([`Runners::say_why_it_waits`], or `PUT
 //!   /ext/test/runners/wait-reason` with the [`WaitReason`] as JSON, `null`
 //!   for none, `{"panic": true}` for a provider that panics).
+//! - **No Sandbox** (`RunnerProvider::no_sandbox`): the Runners give one until
+//!   a test says why not ([`Runners::give_no_sandbox`], or `PUT
+//!   /ext/test/runners/no-sandbox {"why": "no Runner here gives one"|null}`).
+//!   The embedded Runner then takes no Run either, unless the test provider
+//!   sends one there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -170,6 +180,13 @@ pub struct RunnerSetup {
     /// The revision the Runner's `Welcome` says, in place of its own: a
     /// Runner of an older `pdo`, as the daemon sees it.
     pub says_revision: Option<u32>,
+    /// The Runner a Run goes to when the core says [`RUNNER`] cannot carry it
+    /// (`AssignmentRequest::unfit`): it says its own revision, whatever
+    /// [`Self::says_revision`]. `None`: the Run waits.
+    pub fit: Option<String>,
+    /// The provider was built before `AssignmentRequest::unfit`: it names
+    /// [`RUNNER`] again.
+    pub ignores_unfit: bool,
     /// A Runner whose process exits takes its machine with it: the provider
     /// stops the tmux sessions it left (those under `<root>/<runner>`), but
     /// for a drained exit that is no loss. Off, they run on until a `pdo
@@ -251,6 +268,8 @@ impl RunnerSetup {
             relink_signals: false,
             declares_nothing: false,
             says_revision: None,
+            fit: None,
+            ignores_unfit: false,
             exit_stops_its_sessions: false,
             heartbeat_ms: 200,
             gate: Arc::default(),
@@ -264,12 +283,16 @@ pub enum Answer {
     /// As before: [`RUNNER`] once enabled, else the embedded Runner.
     #[default]
     Runner,
-    /// Every Runner is full: the Run waits.
+    /// Every Runner is full: the Run waits, unless it holds no place.
     Wait,
     /// Nobody can carry the Run: it is refused with this refusal.
     Refuse(AssignmentRefusal),
     /// The embedded Runner carries it, enabled or not.
     Embedded,
+    /// The embedded Runner carries that many Runs, the next ones wait: the
+    /// provider counts those it sent there, and frees the place of each one
+    /// that ends, as its events say, then signals it.
+    EmbeddedPlaces(usize),
 }
 
 impl Answer {
@@ -351,11 +374,16 @@ pub struct Runners {
     started: Arc<Mutex<Started>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
+    /// The Runs that hold a place of the embedded Runner
+    /// ([`Answer::EmbeddedPlaces`]).
+    embedded: Arc<Mutex<HashSet<String>>>,
     /// Why a waiting Run waits, and to whom it was said.
     wait_reason: Arc<Mutex<Option<WaitReason>>>,
     wait_readers: Arc<Mutex<Vec<WaitReader>>>,
     /// `wait_reason` panics instead of answering.
     wait_panics: Arc<AtomicBool>,
+    /// Why the Runners give no Sandbox, if they do not.
+    no_sandbox: Arc<Mutex<Option<String>>>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
     lifted: Arc<Mutex<Vec<RunnerId>>>,
@@ -389,6 +417,11 @@ impl Runners {
         *self.wait_reason.lock().unwrap() = reason;
     }
 
+    /// Why the Runners give no Sandbox from now on, `None` when they do.
+    pub fn give_no_sandbox(&self, why: Option<&str>) {
+        *self.no_sandbox.lock().unwrap() = why.map(String::from);
+    }
+
     /// The Runs `wait_reason` was asked about, and for whom.
     pub fn wait_readers(&self) -> Vec<WaitReader> {
         self.wait_readers.lock().unwrap().clone()
@@ -397,6 +430,27 @@ impl Runners {
     /// `wait_reason` panics from now on (`true`) instead of answering.
     pub fn panic_saying_why_it_waits(&self, panics: bool) {
         self.wait_panics.store(panics, Ordering::SeqCst);
+    }
+
+    /// What `on_event` heard: a Run that ended frees the place it held on the
+    /// embedded Runner ([`Answer::EmbeddedPlaces`]).
+    pub fn learns(&self, event: &serde_json::Value) {
+        const ENDS: [&str; 5] = [
+            "run_completed",
+            "run_failed",
+            "run_halted",
+            "run_skipped",
+            "run_archived",
+        ];
+        let (kind, run_id) = (&event["event"]["kind"], &event["event"]["run_id"]);
+        let ended = kind.as_str().is_some_and(|kind| ENDS.contains(&kind));
+        let frees = ended
+            && run_id
+                .as_str()
+                .is_some_and(|id| self.embedded.lock().unwrap().remove(id));
+        if frees {
+            self.place_freed();
+        }
     }
 
     /// Signal that a place may have freed (`Host::runner_place_freed`).
@@ -1099,9 +1153,20 @@ impl RunnerProvider for Provider {
         self.0.requests.lock().unwrap().push(request.clone());
         match self.0.answer.lock().unwrap().clone() {
             Answer::Runner => {}
+            // Holding no place, a full Runner takes it.
+            Answer::Wait if request.holds_no_place => {}
+            Answer::EmbeddedPlaces(_) if request.holds_no_place => return Assignment::Embedded,
             Answer::Wait => return Assignment::Wait,
             Answer::Refuse(refusal) => return Assignment::Refused(refusal),
             Answer::Embedded => return Assignment::Embedded,
+            Answer::EmbeddedPlaces(places) => {
+                let mut held = self.0.embedded.lock().unwrap();
+                if !held.contains(&request.run_id) && held.len() >= places {
+                    return Assignment::Wait;
+                }
+                held.insert(request.run_id.clone());
+                return Assignment::Embedded;
+            }
         }
         let setup = self.0.setup.lock().unwrap().clone();
         match setup {
@@ -1117,6 +1182,16 @@ impl RunnerProvider for Provider {
                 Some(runner) => Assignment::Runner(RunnerId::new(runner)),
                 None => Assignment::Embedded,
             },
+            // [`RUNNER`] cannot carry it: another one, or it waits.
+            Some(setup)
+                if !setup.ignores_unfit
+                    && request.unfit.iter().any(|u| u.runner.as_str() == RUNNER) =>
+            {
+                match setup.fit {
+                    Some(fit) => Assignment::Runner(RunnerId::new(fit)),
+                    None => Assignment::Wait,
+                }
+            }
             Some(_) => Assignment::Runner(RunnerId::new(RUNNER)),
         }
     }
@@ -1126,13 +1201,16 @@ impl RunnerProvider for Provider {
         runner: &RunnerId,
         inbound: Arc<dyn FrameSink>,
     ) -> Result<Box<dyn FrameLink>, String> {
-        let setup = self
+        let mut setup = self
             .0
             .setup
             .lock()
             .unwrap()
             .clone()
             .ok_or("the test extension provides no Runner")?;
+        if setup.fit.as_deref() == Some(runner.as_str()) {
+            setup.says_revision = None;
+        }
         self.0.opened.lock().unwrap().push(runner.clone());
         if self.0.held.lock().unwrap().contains(runner) {
             return Err(format!("Runner {runner} is not connected"));
@@ -1313,6 +1391,14 @@ impl RunnerProvider for Provider {
         self.0.wait_reason.lock().unwrap().clone()
     }
 
+    fn no_sandbox(&self) -> Option<String> {
+        self.0.no_sandbox.lock().unwrap().clone()
+    }
+
+    fn embedded_takes_runs(&self) -> bool {
+        self.0.no_sandbox.lock().unwrap().is_none()
+    }
+
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
         let frees = self
@@ -1461,12 +1547,14 @@ fn which(binary: &str) -> Option<PathBuf> {
 pub(super) fn routes(runners: Runners) -> Router {
     let capacity = runners.clone();
     let waits = runners.clone();
+    let sandboxes = runners.clone();
     let launches = runners.clone();
     let signal = runners.clone();
     let journal = runners.clone();
     let clones = runners.clone();
     let aside = runners.clone();
     let relaunch = runners.clone();
+    let resume = runners.clone();
     let provider = runners.clone();
     Router::new()
         .route(
@@ -1520,6 +1608,10 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "embedded_excluded": r.embedded_excluded,
+                            "without_repository": r.without_repository,
+                            "unfit": r.unfit.iter()
+                                .map(|u| serde_json::json!({ "runner": u.runner.0, "why": u.why }))
+                                .collect::<Vec<_>>(),
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
                             "previous_runner": r.previous_runner.map(|id| id.0),
                             "actor": r.actor,
@@ -1551,6 +1643,13 @@ pub(super) fn routes(runners: Runners) -> Router {
                 if resume_to.is_none() || body.get("to").is_some() {
                     relaunch.relaunch_to(body["to"].as_str());
                 }
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/resume",
+            put(move |Json(body): Json<serde_json::Value>| {
+                resume.resume_to(body["to"].as_str());
                 async move { Json(body) }
             }),
         )
@@ -1620,6 +1719,13 @@ pub(super) fn routes(runners: Runners) -> Router {
                     ),
                 };
                 async move { answer }
+            }),
+        )
+        .route(
+            "/runners/no-sandbox",
+            put(move |Json(body): Json<serde_json::Value>| {
+                sandboxes.give_no_sandbox(body["why"].as_str());
+                async move { Json(body) }
             }),
         )
         .route(

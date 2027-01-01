@@ -73,6 +73,45 @@ pub fn init_repo_with_remote() -> (tempfile::TempDir, tempfile::TempDir) {
 // "origin"), because the whole point of the feature is what git reports about
 // an actual divergence. The prior art is `validate_source_branch`'s suite.
 
+/// Fetch every remote of `repo` with the same `env`: the first failure, `None`
+/// when they were all read.
+pub async fn fetch_all_remotes(
+    repo: &Path,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Option<pdo_workspace::domain::branches::FetchError> {
+    fetch_all_remotes_within(repo, env, pdo_workspace::application::FETCH_TIMEOUT).await
+}
+
+/// [`fetch_all_remotes`], given up after `within`.
+pub async fn fetch_all_remotes_within(
+    repo: &Path,
+    env: &std::collections::BTreeMap<String, String>,
+    within: std::time::Duration,
+) -> Option<pdo_workspace::domain::branches::FetchError> {
+    let all = pdo_workspace::adapters::git::repository::remotes(repo).unwrap();
+    let all: Vec<_> = all
+        .iter()
+        .map(|remote| remote_fetch(&remote.name, env))
+        .collect();
+    let outcomes = pdo_workspace::adapters::git::fetch::fetch_remotes(repo, &all, within).await;
+    outcomes.into_iter().flatten().next()
+}
+
+/// The fetch of the remote `name` with `env`.
+pub fn remote_fetch(
+    name: &str,
+    env: &std::collections::BTreeMap<String, String>,
+) -> pdo_workspace::application::ports::RemoteFetch {
+    pdo_workspace::application::ports::RemoteFetch {
+        name: name.into(),
+        credentials: pdo_kernel::extension_host::GitCredentials::provided(
+            env.clone(),
+            "Test",
+            None,
+        ),
+    }
+}
+
 /// Add `count` commits on `dir`'s current branch. Used to move an origin ahead
 /// of its clone without a push (the origin here has a worktree, so a push to
 /// its checked-out branch would be refused).

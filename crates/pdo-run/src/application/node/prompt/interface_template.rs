@@ -148,6 +148,7 @@ mod tests {
             foreach_context: None,
             source_worktree_dir: None,
             shared_worktree_dir: None,
+            no_repo: false,
             input_images: Vec::new(),
             input_files: Vec::new(),
             start_prompt_present: false,

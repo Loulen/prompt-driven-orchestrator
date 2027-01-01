@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::browse::{BrowseEntry, BrowseRootError};
@@ -18,6 +18,7 @@ use crate::domain::project::{DeletedProject, Project, StoredSetting};
 use crate::domain::provisioning::{
     ProvisioningPlan, ProvisioningRules, ProvisioningScope, ScopedRules,
 };
+use crate::domain::remote_reads::Remote;
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
 /// The future an async port method returns (the ports are `dyn`, D23).
@@ -186,20 +187,28 @@ pub trait ProjectDeletions: Send + Sync {
     fn project_deleted<'a>(&'a self, project_id: &'a str) -> BoxFuture<'a, ()>;
 }
 
+/// One remote to fetch, and what its host is given.
+#[derive(Debug, Clone)]
+pub struct RemoteFetch {
+    pub name: String,
+    pub credentials: GitCredentials,
+}
+
 /// Git. One adapter implements it, tested against real temporary repositories.
 pub trait Git: Send + Sync {
     /// `path` as a repository a Run can work in: absolute, a directory, a repo.
     fn validate_repository(&self, path: &str) -> Result<PathBuf, String>;
     /// The branches a Run can be cut from, read locally.
     fn branches(&self, repo: &Path) -> Result<BranchList, String>;
-    /// Fetch every remote with `credentials`, the whole call ending `within`
-    /// that long; `None` on success, else why it did not happen.
+    /// Fetch each of `remotes` on its own, with its credentials, the whole call
+    /// ending `within` that long. In their order: `None` for a remote that was
+    /// read, else why it was not.
     fn fetch<'a>(
         &'a self,
         repo: &'a Path,
-        credentials: &'a GitCredentials,
+        remotes: &'a [RemoteFetch],
         within: Duration,
-    ) -> BoxFuture<'a, Option<FetchError>>;
+    ) -> BoxFuture<'a, Vec<Option<FetchError>>>;
     /// The default branche source of `repo`, `fixed` being the branch it
     /// fixes in a Projet, read from its local refs.
     fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource;
@@ -210,6 +219,17 @@ pub trait Git: Send + Sync {
         repo: &Path,
         branch: &str,
     ) -> Result<FastForwardDone, FastForwardRefused>;
+    /// The remotes of `repo`, `origin` first; empty without one, `Err` when
+    /// git cannot list them.
+    fn remotes(&self, repo: &Path) -> Result<Vec<Remote>, String>;
+    /// The addresses of the submodules checked out in `repo`, which a fetch of
+    /// its remotes may reach too.
+    fn submodules(&self, repo: &Path) -> Vec<GitAddress>;
+    /// Where git goes for the remote named `remote` of `repo` when it runs
+    /// with `credentials`, whose settings may undo the machine's rewritings.
+    fn reached(&self, repo: &Path, remote: &str, credentials: &GitCredentials) -> Option<String>;
+    /// `url` as written, and as this machine's git settings rewrite it.
+    fn address_of(&self, url: &str) -> GitAddress;
     /// The URL of `origin`, else of the first remote; `None` without one.
     fn remote_url(&self, repo: &Path) -> Option<String>;
     /// Create (or reuse) `<parent>/<name>` as a repository holding `files`.

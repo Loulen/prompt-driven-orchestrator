@@ -56,6 +56,7 @@ const COST = {
   by_model: [],
   by_project: [],
   resolved: [],
+  sessions: { total: EMPTY, by_opener: [] },
 };
 
 async function openCost(page: Page) {

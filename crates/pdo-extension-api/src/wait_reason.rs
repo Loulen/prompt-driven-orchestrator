@@ -1,6 +1,7 @@
 //! Why a Run waits for a place, as a provider of Runners says it
 //! ([`RunnerProvider::wait_reason`](crate::RunnerProvider::wait_reason)): the
-//! core shows it where the Run was created (`POST /runs`, `pdo run create`).
+//! core shows it where the Run was created (`POST /runs`, `pdo run create`) and on
+//! the Run while it waits (`GET /runs/{id}`).
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,11 @@ pub struct WaitReason {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<String>,
+    /// What the button toward `link` says on the Run's page (contract 1.10),
+    /// « Open Runners »; « Open » without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub link_label: Option<String>,
 }
 
 impl WaitReason {
@@ -30,6 +36,7 @@ impl WaitReason {
             reason: reason.into(),
             remedy: None,
             link: None,
+            link_label: None,
         }
     }
 
@@ -40,6 +47,12 @@ impl WaitReason {
 
     pub fn with_link(mut self, link: impl Into<String>) -> Self {
         self.link = Some(link.into());
+        self
+    }
+
+    /// What the button toward the link says ([`Self::link_label`]).
+    pub fn with_link_label(mut self, label: impl Into<String>) -> Self {
+        self.link_label = Some(label.into());
         self
     }
 }
@@ -59,12 +72,14 @@ mod tests {
                 WaitReason::new("full")
                     .with_remedy("add a Runner")
                     .with_link("https://pdo/#/profile")
+                    .with_link_label("Open Profile")
             )
             .unwrap(),
             serde_json::json!({
                 "reason": "full",
                 "remedy": "add a Runner",
-                "link": "https://pdo/#/profile"
+                "link": "https://pdo/#/profile",
+                "link_label": "Open Profile"
             })
         );
     }

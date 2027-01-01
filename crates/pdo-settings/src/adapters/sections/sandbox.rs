@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use pdo_kernel::extension_host::ExtensionHost;
+use pdo_kernel::extension_host::{no_sandbox, ExtensionHost};
 use pdo_sandbox::adapters::instance_defaults::{
     default_sandbox, docker_availability, profile_names,
 };
@@ -26,7 +26,7 @@ pub struct SandboxSection {
     pub docker_probe: DockerProbeCache,
     pub home: HostHome,
     /// Who may impose the Sandbox on the embedded Runner (the Plancher
-    /// imposé).
+    /// imposé), and who provides the Runners: they may give no Sandbox.
     pub extensions: Arc<dyn ExtensionHost>,
 }
 
@@ -60,6 +60,12 @@ impl SandboxSection {
             extensions,
         }
     }
+
+    /// Why no Runner gives a Sandbox now, `null` when one does: a Run that
+    /// asks for one is refused. An observed fact, not a tier.
+    fn unavailable(&self) -> Option<String> {
+        no_sandbox(self.extensions.runner_provider()?.as_ref())
+    }
 }
 
 impl SettingsSection for SandboxSection {
@@ -83,6 +89,7 @@ impl SettingsSection for SandboxSection {
                 ("home", json(home)),
                 ("sandbox_docker", json(docker)),
                 ("sandbox_floor", floor(self.extensions.as_ref())),
+                ("sandbox_unavailable", json(self.unavailable())),
             ]))
         })
     }

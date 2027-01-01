@@ -81,7 +81,7 @@ impl Loops {
                     .watch(pdo_session::application::session_ledger::RECONCILE_INTERVAL),
             ),
             // The Agents de support's idle watch: « Still there? », then the
-            // close. A nested daemon holds its own agents: it runs it too.
+            // close, or set aside on a Runner. A nested daemon holds its own agents: it runs it too.
             _support: {
                 let session = session.clone();
                 tokio::spawn(async move {

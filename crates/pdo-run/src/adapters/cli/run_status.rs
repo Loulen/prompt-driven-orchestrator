@@ -105,7 +105,7 @@ impl RunStatusLine {
                 "{} on {} · {}",
                 status_word(&self.status),
                 p.runner_name,
-                p.phase.word()
+                p.doing()
             ),
             None => status_word(&self.status),
         };
@@ -312,6 +312,7 @@ mod tests {
             runner: "r1".into(),
             runner_name: "Box 1".into(),
             phase: crate::domain::state::PreparationPhase::Cloning,
+            no_repo: false,
         });
         let status = RunStatusLine::of(&preparing, 0);
         assert_eq!(
@@ -322,6 +323,14 @@ mod tests {
         assert_eq!(json["status"], "preparing");
         assert_eq!(json["preparation"]["runner_name"], "Box 1");
         assert_eq!(json["preparation"]["phase"], "cloning");
+
+        // Without a repository, nothing is cloned.
+        let preparation = preparing.affectation.preparation.as_mut().unwrap();
+        preparation.no_repo = true;
+        assert_eq!(
+            RunStatusLine::of(&preparing, 0).line(),
+            "r1 preparing on Box 1 · making its folder · nodes 0/2 done · children 0 active · $—"
+        );
     }
 
     #[test]

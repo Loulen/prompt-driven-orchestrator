@@ -1,8 +1,8 @@
 //! The *Ménage de fin de Run* (ADR-0136), as the registry drives it: a Run
 //! on the embedded Runner is tidied in the daemon; a provided Runner is told
 //! the Runs it is entrusted (its Affectations, each live or ended) when its
-//! link opens and whenever one of them ends or is archived, and tidies the
-//! rest itself.
+//! link opens, whenever one of them ends or is archived, and once a Run set
+//! aside from it runs again elsewhere, and tidies the rest itself.
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -83,12 +83,14 @@ impl RunnerRegistry {
     }
 
     /// `run_id` left `runner` (archived, forgotten): it is not ended any
-    /// more, it is nowhere; its Runner is told.
+    /// more, it is nowhere; its Runner is told, and so is the one it was set
+    /// aside from before, which may still hold its folder.
     pub(super) fn run_gone(&self, run_id: &str, runner: Option<&RunnerId>) {
         self.ended_runs().remove(run_id);
         let left = self.aside_runs().remove(run_id);
-        if let Some(runner) = runner.cloned().or(left) {
-            self.entrust(&runner);
+        let left = left.filter(|left| Some(left) != runner);
+        for told in runner.into_iter().chain(left.as_ref()) {
+            self.entrust(told);
         }
     }
 
@@ -103,6 +105,21 @@ impl RunnerRegistry {
         };
         if let Some(before) = before.filter(|before| before != runner) {
             self.entrust(&before);
+        }
+    }
+
+    /// `run_id`, set aside before, runs again where its new Affectation says
+    /// (its Reprise done, or its relaunch): it left for good the Runner it was
+    /// set aside from, unless it is back there. That Runner is told at once:
+    /// it would otherwise keep the workspace, and go on sending what it holds
+    /// of the Run, until the next list it gets.
+    pub fn runs_again(&self, run_id: &str) {
+        let left = {
+            let _held = self.entrusting.hold();
+            self.aside_runs().remove(run_id)
+        };
+        if let Some(left) = left.filter(|left| self.runner_of(run_id).as_ref() != Some(left)) {
+            self.entrust(&left);
         }
     }
 

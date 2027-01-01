@@ -1,7 +1,12 @@
 //! Reading a repository: is it one, which refs does it have, how far apart
 //! are two of them.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+
+use crate::domain::remote_reads::Remote;
+
+use super::addresses::remote_address;
 
 /// The refusals name the folder, never the API field: they reach the UI as is.
 pub fn validate_target_repo(path: &str) -> Result<PathBuf, String> {
@@ -22,25 +27,67 @@ pub fn validate_target_repo(path: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// What `git <args>` prints in `repo`, trimmed; `None` when it fails or says
+/// nothing.
+fn said(repo: &Path, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 /// The URL of `origin`, else of the first remote; `None` without a remote, or
 /// when git cannot tell.
 pub fn remote_url(repo: &Path) -> Option<String> {
-    let read = |args: &[&str]| -> Option<String> {
-        let output = std::process::Command::new("git")
-            .args(args)
-            .current_dir(repo)
-            .output()
-            .ok()?;
-        output
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|s| !s.is_empty())
-    };
-    read(&["remote", "get-url", "origin"]).or_else(|| {
-        let first = read(&["remote"])?.lines().next()?.to_string();
-        read(&["remote", "get-url", &first])
+    said(repo, &["remote", "get-url", "origin"]).or_else(|| {
+        let first = said(repo, &["remote"])?.lines().next()?.to_string();
+        said(repo, &["remote", "get-url", &first])
     })
+}
+
+/// The remotes of `repo`, `origin` first, then by name, each with its address;
+/// empty without one.
+pub fn remotes(repo: &Path) -> Result<Vec<Remote>, String> {
+    let mut names = super::branches::git_remote_names(repo)?;
+    names.sort_by_key(|name| (name != "origin", name.clone()));
+    let skipped = skipped_remotes(repo);
+    Ok(names
+        .into_iter()
+        .map(|name| Remote {
+            address: remote_address(repo, &name, false),
+            skipped: skipped.contains(&name),
+            name,
+        })
+        .collect())
+}
+
+/// The remotes a fetch of every remote leaves out (`skipFetchAll`, or its
+/// synonym `skipDefaultUpdate`): the last value written wins.
+fn skipped_remotes(repo: &Path) -> HashSet<String> {
+    let pattern = r"^remote\..*\.(skipfetchall|skipdefaultupdate)$";
+    let args = ["config", "--type=bool", "--get-regexp", pattern];
+    let mut skipped = HashSet::new();
+    for line in said(repo, &args).unwrap_or_default().lines() {
+        let Some((key, value)) = line.rsplit_once(' ') else {
+            continue;
+        };
+        let name = key
+            .strip_prefix("remote.")
+            .and_then(|rest| rest.rsplit_once('.'))
+            .map(|(name, _)| name.to_string());
+        match name {
+            Some(name) if value == "true" => skipped.insert(name),
+            Some(name) => skipped.remove(&name),
+            None => continue,
+        };
+    }
+    skipped
 }
 
 /// Accept exactly a local branch OR a remote-tracking ref as a Run source, probing

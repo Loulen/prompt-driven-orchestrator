@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, NodeEnv};
+use crate::{Actor, GitAddress, NodeEnv};
 
 /// What a network git operation of the daemon does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -10,11 +10,13 @@ pub enum GitOperationKind {
     /// Add a repository by its URL: its full clone, or the check that a clone
     /// already on disk answers to the Actor before it is reused.
     Clone,
-    /// Fetch every remote of a repository (New Run, its synchronisation).
+    /// Fetch one remote of a repository (New Run, its synchronisation, the
+    /// creation of a Run): asked for each of them.
     Fetch,
     /// The shallow clone of a Source de skills, to scan or import it.
     Skills,
-    /// The fetch before a Trigger fires, for its last editor.
+    /// The fetch of one remote before a Trigger fires, for its last editor:
+    /// asked for each of them.
     TriggerFetch,
     /// The guard of a Trigger, the shell command run before it fires (and its
     /// dry-run): `url` is the path of its target repository (the
@@ -36,25 +38,57 @@ pub struct GitOperation {
     pub actor: Actor,
     /// The Projet the operation is in, if any.
     pub project: Option<String>,
-    /// The remote's URL, as git is given it; for a
-    /// [`GitOperationKind::Guard`], the path of the target repository.
+    /// The remote's URL, as git is given it: for a fetch or a push of the
+    /// daemon, the one the settings of its machine give for that remote (a
+    /// push to a `pushurl` may still go elsewhere: [`GitAddress::reached`]
+    /// says where); for a clone, the written one, which git then
+    /// rewrites itself. For a [`GitOperationKind::Guard`], the path of the
+    /// target repository.
     pub url: String,
     pub kind: GitOperationKind,
+    /// The remote's address as written, and as the daemon's machine rewrites
+    /// it (contract 1.14): what an extension needs to undo that rewriting
+    /// with its variables; without any variable, it applies. `None` for a [`GitOperationKind::Guard`], which
+    /// reaches no remote of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<GitAddress>,
+    /// The other remotes the same gesture reaches (contract 1.14): those
+    /// fetched beside this one, each with an operation of its own, and the
+    /// submodules, which git fetches with the variables given here. Never
+    /// [`Self::address`]; empty when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_addresses: Vec<GitAddress>,
     /// The guard's execution, for a [`GitOperationKind::Guard`] only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guard: Option<GuardRun>,
 }
 
 impl GitOperation {
-    /// `kind` on `url` for `actor`, in no Projet.
+    /// `kind` on `url` for `actor`, in no Projet; `url` is the address as
+    /// written until [`Self::at`] says otherwise.
     pub fn new(actor: Actor, url: impl Into<String>, kind: GitOperationKind) -> Self {
+        let url = url.into();
         Self {
             actor,
             project: None,
-            url: url.into(),
+            address: (kind != GitOperationKind::Guard).then(|| GitAddress::new(&url)),
+            other_addresses: Vec::new(),
+            url,
             kind,
             guard: None,
         }
+    }
+
+    /// The same operation, on the remote at `address`.
+    pub fn at(mut self, address: GitAddress) -> Self {
+        self.address = Some(address);
+        self
+    }
+
+    /// The same operation, whose gesture also reaches `others`.
+    pub fn beside(mut self, others: Vec<GitAddress>) -> Self {
+        self.other_addresses = others;
+        self
     }
 
     /// The guard `guard`, run in `target_repo` for `actor`, in no Projet.
@@ -197,8 +231,44 @@ mod tests {
             serde_json::json!({
                 "actor": { "kind": "local_operator" }, "project": "p1",
                 "url": "https://git.example.com/acme/app.git", "kind": "trigger_fetch",
+                "address": { "written": "https://git.example.com/acme/app.git" },
             })
         );
+    }
+
+    #[test]
+    fn an_operation_says_the_written_address_and_the_others() {
+        let op = GitOperation::new(
+            Actor::LocalOperator,
+            "https://mirror/app.git",
+            GitOperationKind::Fetch,
+        )
+        .at(GitAddress::new("git@forge:app.git").rewritten_to("https://mirror/app.git"))
+        .beside(vec![GitAddress::new("https://other/app.git")]);
+        let wire = serde_json::to_value(&op).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({
+                "actor": { "kind": "local_operator" }, "project": null,
+                "url": "https://mirror/app.git", "kind": "fetch",
+                "address": {
+                    "written": "git@forge:app.git", "effective": "https://mirror/app.git",
+                },
+                "other_addresses": [{ "written": "https://other/app.git" }],
+            })
+        );
+        assert_eq!(serde_json::from_value::<GitOperation>(wire).unwrap(), op);
+    }
+
+    /// What a PDO of contract 1.13 or before sends.
+    #[test]
+    fn an_operation_without_addresses_is_read() {
+        let op: GitOperation = serde_json::from_value(serde_json::json!({
+            "actor": { "kind": "local_operator" }, "project": null,
+            "url": "https://forge/app.git", "kind": "fetch",
+        }))
+        .unwrap();
+        assert_eq!((op.address, op.other_addresses), (None, Vec::new()));
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::domain::recovery::{
     resumed_after_lost_runner, resumed_after_set_aside, resumed_in_a_new_sub_worktree,
     resumed_in_place, Conversation, RestoredFrom, Standing,
 };
+use crate::domain::set_aside::FolderThere;
 use pdo_harness::registry::HarnessDescriptor;
 
 /// A `recover_node` refusal of a node whose Run could not move, or whose
@@ -130,6 +131,9 @@ pub(super) async fn resume_elsewhere(
     let isolated = node_run_isolation(events, run_state, node_id, iter);
     let shared = moved.as_ref().map(|m| m.resume_point.clone());
     let from_point = match (isolated, &restored, &shared) {
+        _ if run_state.place.no_repo => RestoredFrom::Folder {
+            kept: state.folder_on(run_state, false) == FolderThere::AsLeft,
+        },
         (true, Some(commit), _) | (false, _, Some(Some(commit))) => {
             RestoredFrom::ResumePoint(commit)
         }
@@ -144,7 +148,8 @@ pub(super) async fn resume_elsewhere(
             .unwrap_or_else(|| "unknown".to_string()),
     };
     let now_on = runner_name_of(state, run_id);
-    let text = match left.map(|left| left.why) {
+    let why = left.map(|left| left.why);
+    let text = match why.or_else(|| moved.as_ref().map(|moved| moved.why)) {
         Some(Why::SetAside) => {
             resumed_after_set_aside(&from, now_on.as_deref(), from_point, standing)
         }
@@ -152,7 +157,8 @@ pub(super) async fn resume_elsewhere(
             resumed_after_lost_runner(&from, now_on.as_deref(), from_point, standing)
         }
     };
-    Ok(Resumed::from_mirror(launch, &text))
+    let folders = state.folders_there(events, run_state, node_id, iter);
+    Ok(Resumed::from_mirror(launch, &format!("{text} {folders}")))
 }
 
 /// A node whose Run is on the Runner it ran on, its conversation `found`

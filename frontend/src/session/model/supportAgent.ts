@@ -4,10 +4,24 @@
 import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { AgentProfile } from "../../shared/generated/AgentProfile";
 import type { SupportAgentView } from "../../shared/generated/SupportAgentView";
+import type { SupportAsideView } from "../../shared/generated/SupportAsideView";
+import type { SupportRefusalView } from "../../shared/generated/SupportRefusalView";
 import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
 import type { HarnessCatalog } from "../../harness/model/catalog";
 import type { AgentCombination } from "../../settings/model/settings";
+import { ApiError } from "../../shared/http/client";
 import { DEFAULT_PROFILE_ID } from "../../settings/model/agentProfiles";
+
+/** The catalogue the window offers from: with Runners provided, an agent may run
+ *  on a harness this machine lacks, so each is offered and the daemon says
+ *  whether a Runner carries it. */
+export function offeredCatalog(catalog: HarnessCatalog, runnersProvided: boolean): HarnessCatalog {
+  if (!runnersProvided) return catalog;
+  return {
+    builtin: catalog.builtin.map((h) => ({ ...h, installed: true })),
+    descriptors: catalog.descriptors.map((h) => ({ ...h, installed: true })),
+  };
+}
 
 /** The catalogue without the harnesses whose binary is not installed here. */
 export function installedCatalog(catalog: HarnessCatalog): HarnessCatalog {
@@ -82,6 +96,31 @@ export function choiceLabel(choice: AgentChoice | null, profiles: AgentProfile[]
   if (choice?.mode === "profile") return profiles.find((p) => p.id === choice.profile_id)?.name ?? "this agent";
   if (choice?.mode === "custom") return choice.harness;
   return "this agent";
+}
+
+/** What the window says of an agent that would not open: why in short, then the
+ *  cause and what to do about it. */
+export function refusalBanner({ code, harness, reason, remedy }: SupportRefusalView): { title: string; text: string } {
+  const text = remedy ? `${reason.replace(/\.$/, "")}. ${remedy}` : reason;
+  if (code === "harness_not_carried" && harness) return { title: `No Runner carries ${harness}`, text };
+  if (code === "harness_not_installed" && harness) return { title: `${harness} is not installed on this machine`, text };
+  if (CHOICE_CODES.has(code)) return { title: "This agent cannot open", text };
+  return { title: "The support agent has no Runner to run on", text };
+}
+
+/** Whether the « Open support agent » window says `error` itself: no Runner
+ *  takes the agent. */
+export const saidByTheWindow = (error: unknown): boolean =>
+  error instanceof ApiError && !!(error.body as { refusal?: unknown } | null | undefined)?.refusal;
+
+/** The refusals of the choice itself, whatever the Runners. */
+const CHOICE_CODES = new Set(["agent_required", "unknown_profile", "unknown_harness", "profiles_unreadable"]);
+
+/** What the foot of an agent set aside says: after how long, or that it resumes. */
+export function asideLine({ idle_secs, resuming }: SupportAsideView, runner: string | null): string {
+  if (resuming) return runner ? `Resuming on ${runner}…` : "Resuming…";
+  const after = idle_secs === null ? "" : ` after ${idleDelay(idle_secs)} without a question`;
+  return `Set aside${after}. It keeps its conversation.`;
 }
 
 /** An open agent, in short: `claude · opus`; with no model set, the harness

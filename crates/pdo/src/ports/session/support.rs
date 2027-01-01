@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pdo_harness::domain::agent_choice::AgentChoice;
+use pdo_harness::registry::HarnessDescriptor;
 use pdo_run::Runs;
 use pdo_session::application::ports::BoxFuture;
 use pdo_session::application::support::{
@@ -28,8 +29,8 @@ pub(crate) struct SupportSide {
 
 impl SupportAgents for SupportSide {
     /// A profile by its id, or the custom combination; its harness resolved
-    /// against the descriptor file and its binary found on the harness probe
-    /// `PATH`; without a model, the instance's default one for that harness.
+    /// against the descriptor file; without a model, the instance's default one
+    /// for that harness.
     fn resolve<'a>(
         &'a self,
         choice: &'a AgentChoice,
@@ -69,9 +70,6 @@ impl SupportAgents for SupportSide {
             let descriptor = registry
                 .resolve(name)
                 .ok_or_else(|| ChoiceRefusal::UnknownHarness(name.to_string()))?;
-            if !pdo_harness::adapters::binary_path::binary_available(&descriptor.binary) {
-                return Err(ChoiceRefusal::NotInstalled(descriptor.name));
-            }
             let model = match filled(model) {
                 Some(model) => Some(model),
                 None => match &runs {
@@ -90,6 +88,11 @@ impl SupportAgents for SupportSide {
                 label,
             })
         })
+    }
+
+    /// Its binary found on the harness probe `PATH`.
+    fn installed(&self, harness: &HarnessDescriptor) -> bool {
+        pdo_harness::adapters::binary_path::binary_available(&harness.binary)
     }
 
     /// `stored → env → default`, read at every tick: a failed read falls to
@@ -156,65 +159,73 @@ pub(crate) struct GitCoreRepository {
 }
 
 impl CoreRepository for GitCoreRepository {
+    fn url(&self) -> String {
+        self.url.clone()
+    }
+
     fn has_tag<'a>(&'a self, tag: &'a str) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move { remote_has_tag(&self.url, tag, &BTreeMap::new(), TAG_TIMEOUT).await })
     }
 
-    /// Cloned beside `dest`, then renamed: a failure or a daemon stopped
-    /// mid-clone never leaves a half clone where the cache looks. What such a
-    /// clone left beside `dest`, and a `dest` that is no clone (its `.git`
-    /// gone), are removed first: the cache is the daemon's.
     fn clone_at<'a>(&'a self, tag: &'a str, dest: &'a Path) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
-                return Err(format!("{} names no folder to clone into", dest.display()));
-            };
-            let name = name.to_string_lossy();
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
-            let leftover = format!(".{name}.cloning-");
-            for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
-                if entry.file_name().to_string_lossy().starts_with(&leftover) {
-                    let _ = std::fs::remove_dir_all(entry.path());
-                }
-            }
-            if dest.exists() {
-                std::fs::remove_dir_all(dest)
-                    .map_err(|e| format!("could not clear {}: {e}", dest.display()))?;
-            }
-            let staging = parent.join(format!("{leftover}{}", std::process::id()));
-            // Held to the end: a dropped sender would cancel the clone.
-            let (_cancel, cancelled) = tokio::sync::oneshot::channel();
-            let cloned = clone_shallow(
-                &self.url,
-                Some(tag),
-                &staging,
-                &BTreeMap::new(),
-                cancelled,
-                CLONE_TIMEOUT,
-            )
-            .await
-            .map_err(|e| match e {
-                CloneError::Failed(stderr) => stderr.trim().to_string(),
-                CloneError::Timeout => {
-                    format!("the clone took more than {}s", CLONE_TIMEOUT.as_secs())
-                }
-                CloneError::Cancelled => "the clone was cancelled".to_string(),
-                CloneError::Io(why) => why,
-            })
-            .and_then(|()| match std::fs::rename(&staging, dest) {
-                Ok(()) => Ok(()),
-                // Another daemon sharing this home put its clone there first.
-                Err(_) if dest.join(".git").exists() => Ok(()),
-                Err(e) => Err(format!(
-                    "could not move the clone to {}: {e}",
-                    dest.display()
-                )),
-            });
-            let _ = std::fs::remove_dir_all(&staging);
-            cloned
-        })
+        Box::pin(clone_core_at(&self.url, tag, dest))
     }
+}
+
+/// Clone the repository at `url`, one commit deep at `tag`, into `dest`, with
+/// no credential.
+/// Cloned beside `dest`, then renamed: a failure or a daemon stopped
+/// mid-clone never leaves a half clone where the cache looks. What such a
+/// clone left beside `dest`, and a `dest` that is no clone (its `.git`
+/// gone), are removed first: the cache is the daemon's.
+pub(crate) async fn clone_core_at(url: &str, tag: &str, dest: &Path) -> Result<(), String> {
+    let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
+        return Err(format!("{} names no folder to clone into", dest.display()));
+    };
+    let name = name.to_string_lossy();
+    std::fs::create_dir_all(parent)
+        .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+    let leftover = format!(".{name}.cloning-");
+    for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&leftover) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    if dest.exists() {
+        std::fs::remove_dir_all(dest)
+            .map_err(|e| format!("could not clear {}: {e}", dest.display()))?;
+    }
+    let staging = parent.join(format!("{leftover}{}", std::process::id()));
+    // Held to the end: a dropped sender would cancel the clone.
+    let (_cancel, cancelled) = tokio::sync::oneshot::channel();
+    let cloned = clone_shallow(
+        url,
+        Some(tag),
+        &staging,
+        &BTreeMap::new(),
+        cancelled,
+        CLONE_TIMEOUT,
+    )
+    .await
+    .map_err(|e| match e {
+        CloneError::Failed(stderr) => stderr.trim().to_string(),
+        CloneError::Timeout => {
+            format!("the clone took more than {}s", CLONE_TIMEOUT.as_secs())
+        }
+        CloneError::Cancelled => "the clone was cancelled".to_string(),
+        CloneError::Io(why) => why,
+    })
+    .and_then(|()| match std::fs::rename(&staging, dest) {
+        Ok(()) => Ok(()),
+        // Another daemon sharing this home put its clone there first.
+        Err(_) if dest.join(".git").exists() => Ok(()),
+        Err(e) => Err(format!(
+            "could not move the clone to {}: {e}",
+            dest.display()
+        )),
+    });
+    let _ = std::fs::remove_dir_all(&staging);
+    cloned
 }
 
 #[cfg(test)]

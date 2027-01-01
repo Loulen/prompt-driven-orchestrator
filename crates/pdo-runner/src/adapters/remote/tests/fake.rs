@@ -289,6 +289,7 @@ pub(super) fn command(run: &str, working_dir: PathBuf, prompt: String) -> NodeCo
         interactive: false,
         session_env: vec![],
         iterations: crate::domain::contract::Iterations::InSequence,
+        hosted: None,
         unopened: None,
     }
 }
@@ -307,4 +308,29 @@ pub(super) fn assigned(w: &World, run: &str) {
         &PathBuf::from("/runner").join(run),
         RunOwner::default(),
     );
+}
+
+/// What `act` returns, and what it logs on this thread from `WARN` up.
+pub(super) fn warned<T>(act: impl FnOnce() -> T) -> (T, String) {
+    #[derive(Clone, Default)]
+    struct Logged(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Logged {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_max_level(tracing::Level::WARN)
+        .finish();
+    let returned = tracing::subscriber::with_default(subscriber, act);
+    let text = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    (returned, text)
 }

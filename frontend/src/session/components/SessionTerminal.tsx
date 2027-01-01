@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { useDaemonSocket } from "../../run/store/useDaemonSocket";
+import type { ReactNode } from "react";
+import { useSessionLaunch } from "../store/useSessionLaunch";
+import { useStandingSession } from "../store/useStandingSession";
 import { useTerminalZoom } from "../store/useTerminalZoom";
 import { terminalFontFactor } from "../model/terminalZoom";
 import "../../run/components/inspector.css";
@@ -9,8 +10,11 @@ const TmuxTerminal = lazyView(() => import("./TmuxTerminal"));
 
 export interface SessionTerminalProps {
   /** The session's id: its tmux session's name (a Session hébergée's `id`,
-   *  `pdo-hosted-…`, or any other session the daemon holds). */
+   *  or any other session the daemon holds). */
   session: string;
+  /** The name its toolbar shows in place of the session's. The core's own (the
+   *  support agent): not in the extensions' contract. */
+  sessionLabel?: string;
   /** A zoom the host imposes, as a factor (`1`: none), multiplied with the
    *  session's Zoom du terminal. */
   zoom?: number;
@@ -36,39 +40,21 @@ export interface SessionTerminalProps {
  * the core's own, for any session by its id. Poste, Pilote, Spectateur and
  * Prise de main, resizing and reconnection are the core's; its text follows
  * the session's Zoom du terminal, live, times the zoom the host imposes. A
- * Session hébergée relaunched after it ended is connected to anew.
+ * Session hébergée is connected to once it is started, and anew when it is
+ * relaunched after it ended or resumes after it was set aside. One an earlier
+ * version opened is followed to the Run its relaunch opens.
  */
-export default function SessionTerminal({ session, zoom = 1, ...rest }: SessionTerminalProps) {
+export default function SessionTerminal({ session: named, zoom = 1, ...rest }: SessionTerminalProps) {
+  const session = useStandingSession(named);
   const { zoom: sessionZoom } = useTerminalZoom(session);
-  const launch = useLaunchCount(session);
+  const { unattached, count } = useSessionLaunch(session);
   return (
     <TmuxTerminal
-      key={`${session}:${launch}`}
+      key={`${session}:${count}`}
       session={session}
       fontScale={terminalFontFactor(sessionZoom, zoom)}
+      unattached={unattached}
       {...rest}
     />
   );
-}
-
-/** How many times the Session hébergée `session` came up again after a
- *  relaunch (CORE-125): its terminal connects anew to the relaunched process
- *  instead of staying on the closed one. A relaunch publishes `starting`
- *  (recorded before its process exists), then `running`; an ended session the
- *  page opened on counts as well. */
-function useLaunchCount(session: string): number {
-  const { subscribe } = useDaemonSocket();
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    let relaunching = false;
-    return subscribe((msg) => {
-      if (msg.type !== "hosted_session_changed" || msg.session?.id !== session) return;
-      if (msg.session.state === "ended" || msg.session.state === "starting") relaunching = true;
-      else if (relaunching && msg.session.state === "running") {
-        relaunching = false;
-        setCount((n) => n + 1);
-      }
-    });
-  }, [session, subscribe]);
-  return count;
 }

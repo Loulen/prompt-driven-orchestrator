@@ -10,14 +10,16 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_session::application::attach::{AttachError, AttachTerminal};
 use pdo_session::application::declared_wait::{LiftWait, TypedInput};
 use pdo_session::application::hosted::{Hosted, HostedByIdError, HostedPorts};
+use pdo_session::application::pilot_guard::authorize_text;
 use pdo_session::application::ports::{BoxFuture, RunProjects};
 use pdo_session::application::session_ledger::SessionLedger;
 use pdo_session::application::terminal::{Admission, Terminals};
 use tokio::sync::mpsc;
 
-use crate::fakes::{Cap, FakeTmux, Harnesses, Host, HostedRecords, Places, Waits, Window};
+use crate::fake_runs::FakeRuns;
+use crate::fakes::{FakeTmux, Host, HostedRecords, Waits, Window};
 
-const HOSTED: &str = "pdo-hosted-1a2b3c4d5e6f";
+const HOSTED: &str = "pdo-20260912-100000-a11ce01-__session__-iter-1";
 const EXT: &str = "fake";
 
 fn pilot() -> Verb {
@@ -45,8 +47,10 @@ impl RunProjects for Guarded {
         Box::pin(async { Vec::new() })
     }
 
-    fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
-        vec!["p1".into()]
+    fn operation_on_hosted(&self, session: &str, verb: Verb) -> Operation {
+        Operation::new(ResourceKind::Session, verb)
+            .on(session)
+            .in_projects(["p1"])
     }
 
     fn pilot_guard_of_hosted(&self, _session: &str) -> Option<Operation> {
@@ -205,40 +209,36 @@ async fn a_terminal_exists_on_this_tmux_or_for_a_run() {
     assert!(!t.exists("nope"));
 }
 
-fn hosted(host: Arc<Host>, tmux: Arc<FakeTmux>) -> (Arc<Hosted>, tempfile::TempDir) {
-    let home = tempfile::tempdir().unwrap();
+fn hosted(host: Arc<Host>, tmux: Arc<FakeTmux>) -> (Arc<Hosted>, Arc<FakeRuns>) {
+    let runs = FakeRuns::over(tmux.clone());
     let hosted = Hosted::new(
         HostedPorts {
             store: Arc::new(HostedRecords::default()),
-            places: Arc::new(Places {
-                home: Some(home.path().to_path_buf()),
-                repo: None,
-            }),
-            harness: Arc::new(Harnesses::default()),
-            admission: Arc::new(Cap::default()),
+            runs: runs.clone(),
         },
         tmux.clone(),
         host.clone(),
         Arc::new(SessionLedger::new(tmux, host)),
-        6172,
-        None,
+        Arc::new(Waits::default()),
+        Arc::new(TypedInput::default()),
     );
-    (Arc::new(hosted), home)
+    let _ = runs.registry.set(hosted.registry().clone());
+    (Arc::new(hosted), runs)
 }
 
 #[tokio::test]
 async fn the_registry_gives_the_guard_a_session_was_opened_with() {
-    let (hosted, _home) = hosted(Host::allowing(), Arc::new(FakeTmux::default()));
+    let (hosted, _runs) = hosted(Host::allowing(), Arc::new(FakeTmux::default()));
     let guarded = hosted
         .open(
             EXT,
             &Actor::LocalOperator,
-            OpenSession::shell("g").guarded_by(guard()),
+            OpenSession::agent("g").guarded_by(guard()),
         )
         .await
         .unwrap();
     let free = hosted
-        .open(EXT, &Actor::LocalOperator, OpenSession::shell("f"))
+        .open(EXT, &Actor::LocalOperator, OpenSession::agent("f"))
         .await
         .unwrap();
     assert_eq!(guarded.pilot_guard, Some(guard()));
@@ -254,7 +254,7 @@ async fn the_registry_gives_the_guard_a_session_was_opened_with() {
 async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
     let host = Host::refusing_verbs(&[pilot()]);
     let tmux = Arc::new(FakeTmux::default());
-    let (hosted, _home) = hosted(host.clone(), tmux.clone());
+    let (hosted, runs) = hosted(host.clone(), tmux.clone());
     let open = OpenSession::agent("g").in_project("p1").guarded_by(guard());
     let session = hosted.open(EXT, &Actor::LocalOperator, open).await.unwrap();
     let me = Actor::LocalOperator;
@@ -288,7 +288,7 @@ async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
         403
     );
     assert!(matches!(
-        hosted.terminate_by_id(&me, &session.id),
+        hosted.terminate_by_id(&me, &session.id).await,
         Err(HostedByIdError::Refused(_))
     ));
     assert!(hosted.registry().by_id(&session.id).unwrap().is_live());
@@ -299,7 +299,10 @@ async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
     hosted.read_by_id(&me, &session.id).unwrap();
     assert!(!host.asked()[before..].iter().any(|op| op.verb == pilot()));
 
-    let launches = tmux.created.lock().unwrap().len();
+    runs.set_aside(session.run_id.as_deref().unwrap());
+    let before = runs.gestures();
+    let resumed = hosted.resume_aside(EXT, &me, "g", Some("yes")).await;
+    assert_eq!(resumed.unwrap_err().status, 403);
     assert_eq!(
         hosted.relaunch(EXT, &me, "g").await.unwrap_err().status,
         403
@@ -308,13 +311,39 @@ async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
         hosted.relaunch_by_id(&me, &session.id).await,
         Err(HostedByIdError::Refused(_))
     ));
-    assert_eq!(tmux.created.lock().unwrap().len(), launches);
+    assert_eq!(runs.gestures(), before);
+}
+
+/// Answering a session by its Run writes in its terminal, as a text laid does.
+#[tokio::test]
+async fn a_text_written_by_the_run_of_a_session_asks_its_guard_then_types() {
+    let asks = |host: Arc<Host>, node: &'static str| async move {
+        let projects = Guarded(Some(guard()));
+        let me = Actor::LocalOperator;
+        let run = "20260506-143000-a3f1b2c";
+        let allowed = authorize_text(host.as_ref(), &projects, &me, run, node).await;
+        (allowed.is_ok(), host.asked())
+    };
+    let (allowed, asked) = asks(Host::refusing_verbs(&[pilot()]), "__session__").await;
+    assert!(!allowed);
+    assert_eq!(asked, [guard()]);
+
+    let (allowed, asked) = asks(Host::allowing(), "__session__").await;
+    assert!(allowed);
+    assert_eq!(asked[0], guard());
+    assert_eq!(asked[1].resource, ResourceKind::Session);
+    assert_eq!(asked[1].verb, Verb::Action("type".into()));
+    assert_eq!(asked[1].projects, ["p1"]);
+
+    let (_, asked) = asks(Host::allowing(), "w").await;
+    assert_eq!(asked.len(), 1, "a node has no guard: {asked:?}");
+    assert_eq!(asked[0].verb, Verb::Action("send_text".into()));
 }
 
 #[tokio::test]
 async fn a_concealed_guard_refusal_changes_nothing_as_for_no_session() {
     let host = Host::concealing_verbs(&[pilot()]);
-    let (hosted, _home) = hosted(host, Arc::new(FakeTmux::default()));
+    let (hosted, _runs) = hosted(host, Arc::new(FakeTmux::default()));
     let open = OpenSession::agent("g").in_project("p1").guarded_by(guard());
     let session = hosted.open(EXT, &Actor::LocalOperator, open).await.unwrap();
     let me = Actor::LocalOperator;
@@ -324,7 +353,7 @@ async fn a_concealed_guard_refusal_changes_nothing_as_for_no_session() {
         matches!(&configured, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),
         "{configured:?}"
     );
-    let terminated = hosted.terminate_by_id(&me, &session.id);
+    let terminated = hosted.terminate_by_id(&me, &session.id).await;
     assert!(
         matches!(&terminated, Err(HostedByIdError::Refusal(r)) if r.status == 404 && r.denied.is_none()),
         "{terminated:?}"
@@ -341,7 +370,7 @@ async fn a_concealed_guard_refusal_changes_nothing_as_for_no_session() {
 async fn a_granted_guard_types_with_the_guard_asked_first() {
     let host = Host::allowing();
     let tmux = Arc::new(FakeTmux::default());
-    let (hosted, _home) = hosted(host.clone(), tmux.clone());
+    let (hosted, _runs) = hosted(host.clone(), tmux.clone());
     let open = OpenSession::agent("g").in_project("p1").guarded_by(guard());
     hosted.open(EXT, &Actor::LocalOperator, open).await.unwrap();
     let before = host.asked().len();

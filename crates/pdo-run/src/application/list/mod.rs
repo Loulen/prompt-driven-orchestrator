@@ -25,6 +25,8 @@ use crate::domain::run_activity::ActivitySpan;
 use crate::domain::run_list_query::{archived_order_key, ArchivedScope, RunListQuery};
 use crate::domain::run_root;
 use crate::domain::run_summary::NodeProgress;
+use crate::domain::session_run::opener::SessionOpener;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{
     ArchiveIncomplete, PreparationFailure, RunPreparation, RunStatus, SetAside,
 };
@@ -146,6 +148,11 @@ pub struct RunListEntry {
     /// create boundary (ADR-0033) can be unset — this is a READ, so keep the
     /// fallback forever. Empty for a Run sans dépôt (CORE-383): no repository.
     pub effective_repo: String,
+    /// It runs in a container, where its shell opens; absent for a Run on the
+    /// machine.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub sandboxed: bool,
     /// The Projet the Run was launched in (ADR-0087): the group the list
     /// ranks it under. Absent for a Run launched in no Projet.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -179,6 +186,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub set_aside: Option<Box<SetAside>>,
+    /// What opened it, for a Run de session (`?sessions=shown` or `only`):
+    /// what its row says in place of a Pipeline. Absent for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<SessionOpener>,
 }
 
 /// The header of `GET /runs` that gives how many Runs the query keeps, before
@@ -225,7 +237,7 @@ impl Runs {
         query: &RunListQuery,
         filters: AttributeFilters,
     ) -> Response {
-        let mut summaries = match self.store().summaries().await {
+        let mut summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 return (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response();
@@ -329,11 +341,13 @@ impl Runs {
                     archived_from: summary.archived_from,
                     archive_incomplete: summary.archive_incomplete,
                     effective_repo,
+                    sandboxed: summary.sandboxed,
                     project_id: summary.project_id,
                     last_activity_at: summary.last_activity_at,
                     activity: summary.activity,
                     nodes: summary.nodes,
                     attributes,
+                    session: summary.session,
                 }
             })
             .collect();

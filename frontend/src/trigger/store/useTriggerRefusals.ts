@@ -30,14 +30,30 @@ export interface TriggerRefusals {
 }
 
 /** `verb` on the Trigger `t`, in its Projet (or in none), as the daemon asks it. */
-export function triggerOperation(verb: OperationVerb, t: TriggerPlace): OperationQuestion {
+export function triggerOperation(verb: OperationVerb, t: { id: string | null; project_id?: string | null }): OperationQuestion {
   return { resource: "trigger", verb, target: t.id, projects: t.project_id ? [t.project_id] : [] };
 }
 
 const FIRE: OperationVerb = { action: "fire" };
 const PAUSE: OperationQuestion = { resource: "trigger", verb: { action: "pause" }, projects: [] };
-/** The guard dry-run: it runs a command, aimed at no Trigger. */
-const TEST_GUARD: OperationQuestion = { resource: "trigger", verb: { action: "test_guard" }, projects: [] };
+const WRITE_GUARD: OperationVerb = { action: "write_guard" };
+
+/** The guard dry-run: it runs a command, aimed at no Trigger, in the Projet it is tried for. */
+function testGuardOperation(project_id: string | null | undefined): OperationQuestion {
+  return { resource: "trigger", verb: { action: "test_guard" }, projects: project_id ? [project_id] : [] };
+}
+
+/**
+ * Writing the guard of the Trigger `edited`, now to launch in `projectId`: asked
+ * where it is, and where it goes when it moves; of a new Trigger (`null`), where
+ * it would launch. As the daemon asks it.
+ */
+export function writeGuardOperations(edited: TriggerPlace | null, projectId: string | null): OperationQuestion[] {
+  const place = (project_id: string | null) => triggerOperation(WRITE_GUARD, { id: edited?.id ?? null, project_id });
+  if (!edited) return [place(projectId)];
+  const from = edited.project_id ?? null;
+  return from === projectId ? [place(from)] : [place(from), place(projectId)];
+}
 
 /** The three Operations of a Trigger's own gestures, in `TriggerRefusals` order. */
 function gesturesOf(t: TriggerPlace): OperationQuestion[] {
@@ -87,13 +103,23 @@ export function useTriggerListRefusals(
   }, [refusals, placesKey, projectsKey]);
 }
 
-/** The refusals of one Trigger's gestures, and of its guard's dry-run. */
+/** The refusals of one Trigger's gestures, of its guard's dry-run, and of writing that guard. */
 export function useTriggerRefusals(
   trigger: TriggerPlace,
   active = true,
-): TriggerRefusals & { testGuard?: string } {
+): TriggerRefusals & { testGuard?: string; writeGuard?: string } {
   const { id, project_id } = trigger;
-  const operations = useMemo(() => [...gesturesOf({ id, project_id }), TEST_GUARD], [id, project_id]);
-  const [update, del, fire, testGuard] = useRefusals(operations, active);
-  return useMemo(() => ({ update, delete: del, fire, testGuard }), [update, del, fire, testGuard]);
+  const operations = useMemo(
+    () => [
+      ...gesturesOf({ id, project_id }),
+      testGuardOperation(project_id),
+      triggerOperation(WRITE_GUARD, { id, project_id }),
+    ],
+    [id, project_id],
+  );
+  const [update, del, fire, testGuard, writeGuard] = useRefusals(operations, active);
+  return useMemo(
+    () => ({ update, delete: del, fire, testGuard, writeGuard }),
+    [update, del, fire, testGuard, writeGuard],
+  );
 }

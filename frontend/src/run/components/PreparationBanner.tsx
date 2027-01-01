@@ -2,7 +2,7 @@ import { LoaderCircle, Square } from "lucide-react";
 import type { RunState } from "../../shared/generated/RunState";
 import { Banner, Button, usePending } from "../../shared/ui/kit";
 import { cancelRun } from "../api/commands";
-import { isPreparing, PREPARATION_TEXT, preparationLine, preparationTitle } from "../model/runPreparation";
+import { isPreparing, preparationLine, preparationText, preparationTitle } from "../model/runPreparation";
 import { useWhyNotOnRun } from "../store/gestureRightsStore";
 
 /**
@@ -31,7 +31,7 @@ export default function PreparationBanner({ run, onStopped }: { run: RunState | 
         icon={LoaderCircle}
         wrap
         title={preparationTitle(run.preparation, run.target_repo)}
-        text={PREPARATION_TEXT}
+        text={preparationText(run.preparation)}
         progress="indeterminate"
         progressLabel={preparationLine(run.preparation)}
         actions={
@@ -56,7 +56,7 @@ export default function PreparationBanner({ run, onStopped }: { run: RunState | 
 export function PreparationLine({ run }: { run: RunState | null }) {
   if (!run || !isPreparing(run.status)) return null;
   return (
-    <div className="cv-line" data-st="skipped" data-testid="run-preparing-line" role="status" title={PREPARATION_TEXT}>
+    <div className="cv-line" data-st="skipped" data-testid="run-preparing-line" role="status" title={preparationText(run.preparation)}>
       <LoaderCircle size={13} strokeWidth={1.5} aria-hidden />
       <span className="cv-line__msg">{preparationLine(run.preparation)}</span>
     </div>

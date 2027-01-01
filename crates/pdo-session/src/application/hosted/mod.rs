@@ -1,13 +1,16 @@
-//! The Sessions hébergées (ADR-0092): an agent or a shell an extension has
-//! the core hold outside any Run. Opened, relaunched, configured, zoomed,
-//! typed into, terminated and forgotten on an extension's gesture (each an Opération on
-//! the Ressource `session`), recorded so they survive a restart of the
-//! daemon, never swept while recorded live, counted by the Cap de sessions
-//! concurrentes, and ended when their process exits. Their agent may declare
-//! it waits for a person (`pdo wait-user`) and publish Artefacts live. The
+//! The Sessions hébergées (ADR-0092): the agent of an extension the core
+//! holds, executed by a Run of its own (a **Run de session**). Opened,
+//! relaunched, configured, zoomed, typed into, terminated and forgotten on an
+//! extension's gesture (each an Opération on the Ressource `session`), recorded
+//! in their Run's log. Their agent may declare it waits for a person (`pdo
+//! wait-user`, or its harness's question tool) and publish Artefacts live. The
 //! detail of a session reads and drives it by its id, from any Poste.
+//!
+//! The sessions a daemon before the Runs de session held are stopped at the
+//! first start: what is left of each is its ended record, relaunched as a Run.
 
 mod by_id;
+mod former;
 mod gestures;
 mod lifecycle;
 mod live;
@@ -16,6 +19,7 @@ pub mod ports;
 mod projects;
 mod registry;
 mod relaunch;
+mod resume;
 mod wait;
 
 use std::collections::HashMap;
@@ -28,25 +32,21 @@ pub use by_id::HostedByIdError;
 pub use gestures::{HostedZoomError, FORGET, TYPE, ZOOM};
 pub use lifecycle::TERMINATE;
 pub use open::OPEN;
-pub use ports::{
-    AdmissionSlot, HostedAgent, HostedHarness, HostedPlaces, HostedStore, NotAdmitted,
-    SessionAdmission,
-};
+pub use ports::{HostedRuns, HostedStore};
 pub(crate) use projects::WithHosted;
 pub use registry::HostedRegistry;
 pub use relaunch::{CONFIGURE, RELAUNCH};
 pub use wait::{HostedWaitError, WAIT_USER};
 
-use crate::application::declared_wait::TypedInput;
-use crate::application::ports::Tmux;
+use crate::application::declared_wait::{DeclareWait, TypedInput};
+use crate::application::native_answer::LiftOnAnswer;
+use crate::application::ports::{NodeWaits, Tmux};
 use crate::application::session_ledger::SessionLedger;
 
 /// The ports of the Sessions hébergées, as the composition root plugs them.
 pub struct HostedPorts {
     pub store: Arc<dyn HostedStore>,
-    pub places: Arc<dyn HostedPlaces>,
-    pub harness: Arc<dyn HostedHarness>,
-    pub admission: Arc<dyn SessionAdmission>,
+    pub runs: Arc<dyn HostedRuns>,
 }
 
 /// The Sessions hébergées of every extension, and their gestures.
@@ -55,11 +55,12 @@ pub struct Hosted {
     tmux: Arc<dyn Tmux>,
     host: Arc<dyn ExtensionHost>,
     ledger: Arc<SessionLedger>,
-    places: Arc<dyn HostedPlaces>,
-    harnesses: Arc<dyn HostedHarness>,
-    admission: Arc<dyn SessionAdmission>,
-    daemon_port: u16,
-    tmux_cmd_override: Option<String>,
+    runs: Arc<dyn HostedRuns>,
+    /// The Runs' own wait, for a session's: its Operations are asked here, on
+    /// the session.
+    waits: Arc<dyn NodeWaits>,
+    declare: DeclareWait,
+    answer: LiftOnAnswer,
     /// The sessions a person typed into: shared with the terminals, so the
     /// Enter that follows lifts a declared wait.
     typed: Arc<TypedInput>,
@@ -68,45 +69,40 @@ pub struct Hosted {
 }
 
 impl Hosted {
-    /// The Sessions hébergées `ports.store` holds. `tmux_cmd_override`
-    /// replaces an agent's tail (the per-daemon test seam).
+    /// The Sessions hébergées `ports.store` holds, then those of the Runs that
+    /// follow; `typed` is shared with the terminals.
     pub fn new(
         ports: HostedPorts,
         tmux: Arc<dyn Tmux>,
         host: Arc<dyn ExtensionHost>,
         ledger: Arc<SessionLedger>,
-        daemon_port: u16,
-        tmux_cmd_override: Option<String>,
+        waits: Arc<dyn NodeWaits>,
+        typed: Arc<TypedInput>,
     ) -> Self {
-        let HostedPorts {
-            store,
-            places,
-            harness,
-            admission,
-        } = ports;
+        let HostedPorts { store, runs } = ports;
         Self {
-            registry: Arc::new(HostedRegistry::load(store, host.clone(), ledger.clone())),
+            registry: Arc::new(HostedRegistry::load(store, host.clone())),
+            declare: DeclareWait::new(waits.clone(), tmux.clone(), typed.clone(), host.clone()),
+            answer: LiftOnAnswer::new(waits.clone(), typed.clone(), host.clone()),
             tmux,
             host,
             ledger,
-            places,
-            harnesses: harness,
-            admission,
-            daemon_port,
-            tmux_cmd_override,
-            typed: Arc::default(),
+            runs,
+            waits,
+            typed,
             live_seen: Mutex::default(),
         }
     }
 
-    /// The same Sessions hébergées, sharing `typed` with the terminals.
-    pub fn with_typed(mut self, typed: Arc<TypedInput>) -> Self {
-        self.typed = typed;
-        self
-    }
-
-    /// The records, as the sweep, the terminals and the Host read them.
+    /// The records, as the sweep, the terminals, the Host and the Runs read
+    /// them.
     pub fn registry(&self) -> &Arc<HostedRegistry> {
         &self.registry
+    }
+
+    /// Why no session opens in a folder of the daemon's machine now; `None`
+    /// when one can.
+    pub fn path_refused(&self) -> Option<String> {
+        self.runs.path_refused()
     }
 }

@@ -552,6 +552,18 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             Some(json!({ "message": "anyone?" })),
         ),
         call(
+            "POST",
+            "/sessions/{session_id}/wait-user/lift",
+            "/sessions/pdo-hosted-nobody/wait-user/lift".to_string(),
+            None,
+        ),
+        call(
+            "POST",
+            "/sessions/{session_id}/wait-user/turn-ended",
+            "/sessions/pdo-hosted-nobody/wait-user/turn-ended".to_string(),
+            None,
+        ),
+        call(
             "PUT",
             "/sessions/{session_id}/terminal-zoom",
             "/sessions/pdo-hosted-nobody/terminal-zoom".to_string(),
@@ -592,6 +604,18 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             "/sessions/support",
             "/sessions/support".into(),
             Some(json!({ "choice": { "mode": "custom", "harness": "claude" } })),
+        ),
+        call(
+            "POST",
+            "/sessions/support/check",
+            "/sessions/support/check".into(),
+            Some(json!({ "choice": { "mode": "custom", "harness": "claude" } })),
+        ),
+        call(
+            "POST",
+            "/sessions/support/resume",
+            "/sessions/support/resume".into(),
+            None,
         ),
         call(
             "POST",

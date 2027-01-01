@@ -4,6 +4,7 @@ import { useContributions, useLocationContext } from "../../../shared/extensions
 import type { TabContext, TabProps } from "../../../shared/extensions/contract";
 import ExtensionDetailTab from "../../../shared/extensions/ExtensionDetailTab";
 import { useHostedSession } from "../../store/useHostedSession";
+import { useStandingSession } from "../../store/useStandingSession";
 import SessionEvents from "./SessionEvents";
 import "./hostedSession.css";
 
@@ -21,7 +22,8 @@ const EVENTS = "events";
  * composes there, `details`), Events (its journal), then the
  * tabs the extensions contribute to `session/detail`, each handed the session.
  */
-export default function SessionTabs({ session: id, details }: { session: string; details?: ReactNode }) {
+export default function SessionTabs({ session: named, details }: { session: string; details?: ReactNode }) {
+  const id = useStandingSession(named);
   const { session, events } = useHostedSession(id);
   const extra = useMemo(
     () => ({

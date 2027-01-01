@@ -510,6 +510,7 @@ async fn the_bank_survives_a_daemon_restart() {
         service_health_override: None,
         docker_cmd_override: None,
         sandbox_home_override: None,
+        sandbox_pdo_bin: None,
         price_source_url: None,
         price_refresh_at_boot: false,
         update_source_url: None,

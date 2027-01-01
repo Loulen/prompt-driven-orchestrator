@@ -30,4 +30,15 @@ describe("runListSearch — the Recherche de Runs (CORE-377)", () => {
     expect(isSearching("  ")).toBe(false);
     expect(runMatchesSearch(run, " ")).toBe(true);
   });
+
+  it("finds a Run de session by what opened it, not by its Pipeline", () => {
+    const session: RunListEntry = {
+      ...run,
+      name: "Naming ideas",
+      pipeline_name: "zebra",
+      session: { extension: "demo", kind: "Canvas", name: "Sprint board" },
+    };
+    expect(searchRun(session, "sprint")).toEqual({ name: [], pipeline: [9, 10, 11, 12, 13, 14] });
+    expect(runMatchesSearch(session, "zebra")).toBe(false);
+  });
 });

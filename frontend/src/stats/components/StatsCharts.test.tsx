@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { NO_SESSIONS_COST } from "../../test/statsCost";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
@@ -92,6 +93,7 @@ const EMPTY_COST: StatsCost = {
   by_model: [],
   by_project: [],
   resolved: [],
+  sessions: NO_SESSIONS_COST,
 };
 
 const COST_HARNESSES: StatsHarnessCost[] = [

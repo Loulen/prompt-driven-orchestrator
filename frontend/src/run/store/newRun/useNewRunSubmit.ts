@@ -7,6 +7,7 @@ import { fetchRun } from "../../api/runs";
 import * as newRunForm from "../../model/newRunForm";
 import { runLaunchGate } from "../../model/runLaunchGate";
 import { EMPTY_PROVISIONING_RULES, hasProvisioningRules } from "../../../workspace/model/provisioning";
+import type { GuardLock } from "./useGuardLock";
 import type { NewRunState } from "./useNewRunState";
 import type { EntityContext } from "../../../shared/extensions/contract";
 import { sectionSaveError } from "../../../shared/extensions/sectionForm";
@@ -74,7 +75,7 @@ export async function createdRun(runId: string, runName: string): Promise<Entity
  * `POST /runs`, trigger create / edit and guard dry-run handlers.
  */
 export function useNewRunSubmit(
-  s: NewRunState,
+  s: NewRunState & Pick<GuardLock, "savedGuard">,
   { primaryInProject, launchProject, ambiguousReason, draftLaunchOf, saveDraftVersion, attachmentsOverLimit, runEnv, envValid, onCreated, onClose, onTriggerSaved, saveSections, provideSections }: SubmitDeps,
 ) {
   // The Projet as chosen, even one the form does not list (an edited Trigger's
@@ -85,7 +86,7 @@ export function useNewRunSubmit(
     selectedPipeline, sourceBranch, targetRepo, repoError, runName, setRunName, autoName,
     setAutoName, input, setInput, overrides, setOverrides, mode, setMode, editingTriggerId,
     setEditingTriggerId, triggerName, setTriggerName, cronPresetId, dailyHour, dailyMinute,
-    rawCron, guardCommand, setGuardCommand, setGuardTest, setGuardTesting, setGuardTestError,
+    rawCron, guardCommand, savedGuard, setGuardCommand, setGuardTest, setGuardTesting, setGuardTestError,
     allowOverlap, setAllowOverlap, maxConcurrent, setMaxConcurrent, setSubmitting, setError,
     provisioning, setProvisioning, provisioningValid, provisioningBlockReason, secondaryRepos, attachments,
     setAttachments, setAttachmentError, setAttachmentHint, settings, sandbox, harness,
@@ -113,7 +114,7 @@ export function useNewRunSubmit(
     effectiveSandbox,
     sandboxDoomed,
     inheritedDefaultReason,
-    sandboxFloor,
+    sandboxFloor, offLabel, sandboxRefusal,
   } = useMemo(
     () => newRunForm.sandboxState({ settings, sandbox, mode, noRepo }),
     [settings, sandbox, mode, noRepo],
@@ -231,7 +232,7 @@ export function useNewRunSubmit(
   // The « Run » gate and its reason (CORE-383: without repository, a Projet is all it needs).
   const { canLaunch, launchBlockReason, outsideProjectReason, noRepoReason } = runLaunchGate({
     noRepo, projectId, launchProject, targetRepo, repoValid, repoError, primaryInProject, ambiguousReason,
-    selectedPipeline, hasRequiredPrompt, missingProfile, sandboxDoomed, secondariesReady, provisioningValid,
+    selectedPipeline, hasRequiredPrompt, missingProfile, sandboxDoomed, sandboxRefusal, secondariesReady, provisioningValid,
     provisioningBlockReason, envValid, attachmentsOverLimit,
   });
 
@@ -288,7 +289,7 @@ export function useNewRunSubmit(
       triggerName,
       resolvedCron,
       input,
-      guardCommand,
+      guardCommand, savedGuard,
       targetRepo,
       projectId,
       sourceBranch,
@@ -347,7 +348,7 @@ export function useNewRunSubmit(
     triggerName,
     resolvedCron,
     input,
-    guardCommand,
+    guardCommand, savedGuard,
     allowOverlap,
     maxConcurrent,
     targetRepo,
@@ -391,7 +392,7 @@ export function useNewRunSubmit(
   return {
     noRepoLaunch: noRepo, noRepoReason, promptOptional, hasRequiredPrompt, dockerUnavailable, sandboxReason, sandboxProfiles,
     missingProfile, instanceDefaultSandbox, effectiveSandbox, sandboxDoomed,
-    inheritedDefaultReason, sandboxFloor, harnessCatalog, instanceDefaultHarness, secondariesReady,
+    inheritedDefaultReason, sandboxFloor, offLabel, sandboxRefusal, harnessCatalog, instanceDefaultHarness, secondariesReady,
     buildTargetRepos, handleLaunch, canLaunch, launchBlockReason, outsideProjectReason, resolvedCron, triggerInputRejectReason,
     canCreateTrigger, handleCreateTrigger, onTestGuard, pendingDraft, cancelPendingDraft,
   };

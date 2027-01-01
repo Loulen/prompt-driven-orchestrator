@@ -193,8 +193,8 @@ function useProbedStream() {
 
 // Page of `topbar/end`: the context it is opened with (the selected Run and its
 // Projet), the path of the deep link, in the shell's breadcrumb too, and the
-// state of its probed socket. At the path `hosted` (`agent`: `hosted/agent`),
-// the demonstration of a Session hébergée (API 0.19).
+// state of its probed socket. At the path `hosted`, the sessions the extension
+// opens (API 0.19), and `hosted/<key>`, the detail of one.
 export function TestPage({ context, navigate, shell }) {
   const path = context?.path ?? "";
   React.useEffect(() => {
@@ -208,7 +208,10 @@ export function TestPage({ context, navigate, shell }) {
   const guard = useModifiedGuard(shell);
   let body;
   if (path === "hosted" || path.startsWith("hosted/")) {
-    body = h(HostedSessionDemo, { agent: path === "hosted/agent" });
+    const key = path.slice("hosted/".length);
+    if (key === "agent") body = h(DemoAgent);
+    else if (key) body = h(HostedSessionDetail, { sessionKey: key });
+    else body = h(HostedSessions, { navigate });
   } else if (screen) body = h(TestScreen, { path, navigate });
   else if (path === "new-run") body = h(NewRunDemo);
   else body = h(TestPageBody, { context, navigate, path, guard });
@@ -328,7 +331,7 @@ function TestPageBody({ context, navigate, path, guard }) {
     h(
       "button",
       { type: "button", onClick: () => navigate("hosted"), style: { alignSelf: "flex-start", textDecoration: "underline" } },
-      "Hosted session demo",
+      "Hosted sessions",
     ),
     h(
       "button",
@@ -508,15 +511,16 @@ export function MessagesPanel({ close }) {
   return h("div", { style: { display: "flex", flexDirection: "column", minHeight: 0 }, "data-testid": "test-messages" }, head, body, foot);
 }
 
-// The demonstration of a Session hébergée (API 0.19): one shell (`demo`), or
-// one agent (`demo-agent`), the same for every browser that opens the page.
-// Opened on the first visit, through the test extension's Host; its terminal is
+// The sessions the extension opens (API 0.19). `hosted`: a form that opens one,
+// with where it works, and those it has. `hosted/<key>`: the terminal of one is
 // the core's (`SessionTerminal`), and its detail, in a 400 px drawer, is
 // composed of the core's bricks: the wait, the header, the gestures (after the
 // page's own « Full screen »), the tabs (Details, Events, then the
 // `session/detail` tabs of the extensions), and under Details its Artefacts
 // live, its Zoom du terminal, what it is and its configuration. A zoom the
-// page imposes on top shows how the two zooms combine.
+// page imposes on top shows how the two zooms combine. `hosted/agent`: the
+// agent `demo-agent`, the same for every browser, opened on the first visit
+// with its key alone, as an extension of a previous version does.
 async function callDemo(method, url, body) {
   const response = await fetch(url, {
     method,
@@ -525,25 +529,25 @@ async function callDemo(method, url, body) {
   });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(json.error ?? `${method} ${url}: ${response.status}`);
+    const error = new Error(json.message ?? json.error ?? `${method} ${url}: ${response.status}`);
     error.status = response.status;
     throw error;
   }
   return json;
 }
 
-// The session `key`, opened on the first visit; its id once known.
-function useDemoSession(key, kind) {
+// The session `key`; `opens`, opened on the first visit. Its id once known.
+function useDemoSession(key, opens) {
   const [id, setId] = React.useState(null);
   const [error, setError] = React.useState(null);
-  const url = `/ext/test/sessions/${key}`;
+  const url = `/ext/test/sessions/${encodeURIComponent(key)}`;
   React.useEffect(() => {
     let alive = true;
     // Another browser may open it at the same moment: its key is then taken.
     callDemo("GET", url)
       .catch((e) =>
-        e.status === 404
-          ? callDemo("POST", "/ext/test/sessions", { key, kind }).catch((again) =>
+        opens && e.status === 404
+          ? callDemo("POST", "/ext/test/sessions", { key, kind: "agent" }).catch((again) =>
               again.status === 409 ? callDemo("GET", url) : Promise.reject(again),
             )
           : Promise.reject(e),
@@ -555,8 +559,184 @@ function useDemoSession(key, kind) {
     return () => {
       alive = false;
     };
-  }, [key, kind, url]);
+  }, [key, opens, url]);
   return { id, error };
+}
+
+// Where a session may work: the `folder` it is opened with.
+const FOLDERS = [
+  { value: "project_repo", label: "The project's folder" },
+  { value: "repository_copy", label: "A copy of a repository, on its own branch" },
+  { value: "empty", label: "An empty folder" },
+  { value: "path", label: "A folder of the machine" },
+  { value: "home", label: "The home folder" },
+];
+
+function folderOf({ folder, repository, branch, path }) {
+  if (folder === "path") return { kind: folder, path };
+  if (folder !== "repository_copy") return { kind: folder };
+  return { kind: folder, ...(repository ? { repository } : {}), ...(branch ? { branch } : {}) };
+}
+
+function HostedSessions({ navigate }) {
+  const [fields, setFields] = React.useState({
+    key: "",
+    project: "",
+    folder: "project_repo",
+    repository: "",
+    branch: "",
+    path: "",
+    prompt: "",
+  });
+  const [projects, setProjects] = React.useState([]);
+  const [sessions, setSessions] = React.useState([]);
+  const [pathRefused, setPathRefused] = React.useState(null);
+  const [error, setError] = React.useState(null);
+  React.useEffect(() => {
+    let alive = true;
+    const read = (url, set) => callDemo("GET", url).then((got) => alive && set(got), (e) => alive && setError(e.message));
+    void read("/projects", setProjects);
+    const poll = () => {
+      void read("/ext/test/sessions", setSessions);
+      void read("/ext/test/session-folders", (got) => setPathRefused(got.path_refused));
+    };
+    poll();
+    const timer = setInterval(poll, 2000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+  const row = (key, label, control) =>
+    h(
+      "label",
+      { key, style: { display: "flex", gap: "6px", alignItems: "center" } },
+      h("span", { style: { width: "130px" } }, label),
+      control,
+    );
+  const set = (key) => (e) => setFields({ ...fields, [key]: e.target.value });
+  const wide = { flex: 1, fontSize: "12px" };
+  const text = (key, label) =>
+    row(key, label, h("input", { "data-testid": `test-session-${key}`, value: fields[key], onChange: set(key), style: wide }));
+  const choice = (key, label, items) =>
+    row(
+      key,
+      label,
+      h(
+        "select",
+        { "data-testid": `test-session-${key}`, value: fields[key], onChange: set(key), style: wide },
+        items.map(({ value, label: shown }) => h("option", { key: value, value }, shown)),
+      ),
+    );
+  const open = () => {
+    setError(null);
+    callDemo("POST", "/ext/test/sessions", {
+      key: fields.key,
+      kind: "agent",
+      folder: folderOf(fields),
+      ...(fields.project ? { project: fields.project } : {}),
+      ...(fields.prompt ? { config: { prompt: fields.prompt } } : {}),
+    }).then(
+      (session) => navigate(`hosted/${encodeURIComponent(session.key)}`),
+      (e) => setError(e.message),
+    );
+  };
+  return h(
+    "div",
+    { style: { ...box, padding: "20px 28px", maxWidth: "720px" }, "data-testid": "hosted-sessions" },
+    text("key", "Key"),
+    choice("project", "Project", [
+      { value: "", label: "None" },
+      ...projects.map((project) => ({ value: project.id, label: project.name })),
+    ]),
+    choice("folder", "Works in", FOLDERS),
+    fields.folder === "repository_copy" && text("repository", "Repository"),
+    fields.folder === "repository_copy" && text("branch", "Starting branch"),
+    fields.folder === "path" && text("path", "Folder"),
+    text("prompt", "Prompt"),
+    h(
+      "p",
+      { style: muted, "data-testid": "test-session-path-refused" },
+      pathRefused ? `No folder of the machine: ${pathRefused}` : "A folder of the machine may be chosen.",
+    ),
+    h(
+      "div",
+      { style: { display: "flex", gap: "8px" } },
+      h(Button, { size: "sm", tone: "primary", onClick: open, disabled: !fields.key, "data-testid": "test-session-open" }, "Open the session"),
+    ),
+    error && h("p", { role: "alert", "data-testid": "test-session-error" }, error),
+    h(
+      "ul",
+      { "data-testid": "test-session-list", style: { listStyle: "none", margin: 0, padding: 0 } },
+      sessions.map((session) =>
+        h(
+          "li",
+          { key: session.id },
+          h(
+            Button,
+            {
+              size: "sm",
+              tone: "ghost",
+              onClick: () => navigate(`hosted/${encodeURIComponent(session.key)}`),
+              "data-testid": `test-session-${session.key}-show`,
+            },
+            `${session.key} (${session.state})${session.waiting ? `: ${session.waiting.reason}` : ""}`,
+          ),
+          session.state !== "ended" && session.kind === "agent" && h(AsideControls, { session, setError }),
+        ),
+      ),
+    ),
+  );
+}
+
+// A session gives its place back (`set_aside`), then resumes, with an answer
+// or without one: `Host::set_aside_run` and `Host::resume_session`.
+function AsideControls({ session, setError }) {
+  const [answer, setAnswer] = React.useState("");
+  const testid = `test-session-${session.key}`;
+  const aside = session.set_aside;
+  const ask = (url, body) => {
+    setError(null);
+    callDemo("POST", url, body).then(
+      () => setAnswer(""),
+      (e) => setError(e.message),
+    );
+  };
+  if (!aside) {
+    return h(
+      Button,
+      {
+        size: "sm",
+        onClick: () => ask(`/runs/${encodeURIComponent(session.run_id)}/set-aside`, {}),
+        "data-testid": `${testid}-set-aside`,
+      },
+      "Set aside",
+    );
+  }
+  const said = [`Set aside from ${aside.runner_name ?? "its Runner"}`, aside.phase];
+  if (aside.resuming_on) said.push(`on ${aside.resuming_on}`);
+  if (aside.answered) said.push("an answer is kept");
+  if (aside.refusal) said.push(`refused: ${aside.refusal}`);
+  return h(
+    "div",
+    { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+    h("span", { style: muted, "data-testid": `${testid}-aside` }, said.join(", ")),
+    h("input", {
+      value: answer,
+      placeholder: "Answer",
+      onChange: (e) => setAnswer(e.target.value),
+      "data-testid": `${testid}-answer`,
+    }),
+    h(
+      Button,
+      {
+        size: "sm",
+        onClick: () => ask(`/ext/test/sessions/${encodeURIComponent(session.key)}/resume`, answer ? { answer } : {}),
+        "data-testid": `${testid}-resume`,
+      },
+      answer ? "Answer and resume" : "Resume",
+    ),
+  );
 }
 
 const HOST_ZOOMS = [
@@ -566,8 +746,13 @@ const HOST_ZOOMS = [
 
 const pad = { padding: "var(--g-4) var(--g-5)" };
 
-function HostedSessionDemo({ agent }) {
-  const { id, error } = useDemoSession(agent ? "demo-agent" : "demo", agent ? "agent" : "shell");
+function DemoAgent() {
+  return h(HostedSessionDetail, { sessionKey: "demo-agent", opens: true });
+}
+
+function HostedSessionDetail({ sessionKey, opens = false }) {
+  const key = decodeURIComponent(sessionKey);
+  const { id, error } = useDemoSession(key, opens);
   const [hostZoom, setHostZoom] = React.useState("1");
   const [full, setFull] = React.useState(false);
   return h(
@@ -604,7 +789,7 @@ function HostedSessionDemo({ agent }) {
           },
         },
         h(SessionWaiting, { session: id }),
-        h(SessionHeader, { session: id, name: agent ? "Demo agent" : "Demo shell", context: "on the test page" }),
+        h(SessionHeader, { session: id, name: opens ? "Demo agent" : key, context: "on the test page" }),
         h(
           SessionActions,
           { session: id },

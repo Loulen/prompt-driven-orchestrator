@@ -27,6 +27,7 @@ mod launch;
 pub(crate) use launch::iterations_of;
 mod reserve;
 mod resolve;
+mod session;
 mod warnings;
 pub(crate) use warnings::{HARNESS_BINARY_MISSING_CODE, HARNESS_UNKNOWN_CODE};
 mod worktree;
@@ -173,6 +174,8 @@ struct Plan {
     secondary_repos: Vec<std::path::PathBuf>,
     /// CORE-382: the declared variables this session receives, frozen masked.
     declared_env: Vec<pdo_workspace::domain::declared_env::ResolvedVar>,
+    /// It is the agent of a Run de session.
+    hosted: Option<pdo_runner::domain::contract::HostedLaunch>,
 }
 
 /// Spawn one NodeRun (ADR-0009, layer 2): the guards before any side effect,
@@ -202,6 +205,16 @@ pub async fn spawn_node(
         return SpawnOutcome::Refused { reason };
     }
 
+    // Whatever re-opened a Run that ended set aside: it launches on the Runner
+    // that takes it, or nowhere. Before the admission, which counts the slots
+    // of the daemon's machine alone.
+    if let Err(reason) = Box::pin(deps.runs.placed_again(run_id)).await {
+        let root = spawn_ctx.repo_root;
+        interrupts::interrupt_spawn_before_start(deps, root, run_id, &node.id, iter, None, &reason)
+            .await;
+        return SpawnOutcome::Failed { reason };
+    }
+
     let admission_guard = match guards::admit(deps, run_id, node, iter).await {
         Ok(guard) => guard,
         Err(outcome) => return outcome,
@@ -219,6 +232,11 @@ pub async fn spawn_node(
         Ok(reloaded) => reloaded.or(loaded),
         Err(outcome) => return outcome,
     };
+
+    if node.id == pdo_session::domain::names::HOSTED_NODE {
+        let spawned = session::spawn(deps, spawn_ctx, node, iter, &loaded, admission_guard);
+        return Box::pin(spawned).await;
+    }
 
     let canonical_path = pipeline::canonical_prompt_path(spawn_ctx.pipeline_path, &node.id);
     let role_prompt = std::fs::read_to_string(&canonical_path).unwrap_or_default();
@@ -323,6 +341,7 @@ pub async fn spawn_node(
                     .collect()
             })
             .unwrap_or_default(),
+        hosted: None,
     };
     if let Some((_, run)) = &loaded {
         crate::application::node::reap::freeze_the_previous_iteration(
@@ -334,7 +353,13 @@ pub async fn spawn_node(
     unopened::mark(spawn_ctx.run_dir(), &session);
     let launched = match reserve::reserve(deps, spawn_ctx, node, iter, &plan, admission_guard).await
     {
-        Ok((prompt, env)) => launch::launch(deps, spawn_ctx, node, iter, &plan, prompt, env).await,
+        // Boxed: a debug build polls its callers on a small stack.
+        Ok((prompt, env)) => {
+            Box::pin(launch::launch(
+                deps, spawn_ctx, node, iter, &plan, prompt, env,
+            ))
+            .await
+        }
         Err(outcome) => Err(outcome),
     };
     unopened::clear(spawn_ctx.run_dir(), &session);

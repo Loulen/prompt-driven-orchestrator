@@ -17,6 +17,7 @@ use pdo_run::domain::build_cache::PurgeReport;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::run_summary::{summarize, RunSummary};
+use pdo_run::domain::session_run::scope::Sessions;
 use pdo_run::domain::state::{CostStat, LoopCost, RunState};
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_sandbox::application::ports::{SandboxProfileRepository, StoreError};
@@ -126,6 +127,21 @@ impl EventStore for Store {
         })
     }
 
+    fn append_after<'a>(
+        &'a self,
+        event: &'a Event,
+        last: i64,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let log = self.events.lock().unwrap().clone();
+            let now = log.iter().rfind(|e| e.run_id == event.run_id);
+            if now.and_then(|e| e.id) != Some(last) {
+                return Ok(false);
+            }
+            self.append(event).await.map(|()| true)
+        })
+    }
+
     fn events<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Event>>> {
         Box::pin(async move {
             if self.broken {
@@ -152,7 +168,7 @@ impl EventStore for Store {
         })
     }
 
-    fn run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
+    fn run_ids(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
         Box::pin(async move {
             let mut ids: Vec<String> = self
                 .events
@@ -164,14 +180,19 @@ impl EventStore for Store {
             ids.sort();
             ids.dedup();
             ids.reverse();
+            let summaries = self.summaries.lock().unwrap();
+            let session = |id: &String| summaries.get(id).is_some_and(|s| s.session.is_some());
+            ids.retain(|id| sessions.keeps(session(id)));
             Ok(ids)
         })
     }
 
-    fn live_run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
+    fn live_run_ids(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<String>>> {
         Box::pin(async move {
             let summaries = self.summaries.lock().unwrap();
-            let live = summaries.values().filter(|s| s.status.is_live());
+            let live = summaries
+                .values()
+                .filter(|s| s.status.is_live() && sessions.keeps(s.session.is_some()));
             Ok(live.map(|s| s.run_id.clone()).rev().collect())
         })
     }
@@ -235,7 +256,7 @@ impl EventStore for Store {
         })
     }
 
-    fn summaries(&self) -> BoxFuture<'_, anyhow::Result<Vec<RunSummary>>> {
+    fn summaries(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<RunSummary>>> {
         Box::pin(async move {
             if self.broken {
                 anyhow::bail!("failed to load the run summaries");
@@ -246,6 +267,7 @@ impl EventStore for Store {
             let first_append = |run_id: &str| events.iter().position(|e| e.run_id == run_id);
             let mut all: Vec<RunSummary> =
                 self.summaries.lock().unwrap().values().cloned().collect();
+            all.retain(|s| sessions.keeps(s.session.is_some()));
             all.sort_by(|a, b| {
                 (&b.started_at, first_append(&b.run_id), &b.run_id).cmp(&(
                     &a.started_at,
@@ -663,6 +685,18 @@ pub struct FakeSkills {
     pub withdrawn: Mutex<Vec<(PathBuf, String)>>,
 }
 
+/// An Agent de support's instructions, in one line.
+pub struct PlainInstructions;
+impl SupportInstructions for PlainInstructions {
+    fn instructions<'a>(
+        &'a self,
+        _dir: &'a Path,
+        _away: bool,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async { Ok("You are the support agent.".to_string()) })
+    }
+}
+
 impl NodeSkills for FakeSkills {
     fn bank_names(&self) -> BoxFuture<'_, BTreeMap<String, String>> {
         Box::pin(async move { self.bank.lock().unwrap().clone() })
@@ -1075,6 +1109,7 @@ fn world_built(
                         tmux_cmd_override: Some("exec true".into()),
                         docker_cmd_override: None,
                         sandbox_home_override: Some(repo.path().join("home")),
+                        pdo_bin_override: None,
                         private_dirs: None,
                     },
                 )
@@ -1085,9 +1120,11 @@ fn world_built(
                     host.clone(),
                 ),
             ),
+            session_records: Arc::new(NoSessionRecords),
             waits: waits.clone(),
             projects: projects.clone(),
             skills: skills.clone(),
+            support: Arc::new(PlainInstructions),
             sandbox_profiles: Arc::new(NoProfiles),
             settings: settings.clone(),
             bank: Arc::new(NoBank),
@@ -1361,5 +1398,20 @@ pub fn age(w: &World, secs: i64) {
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     for event in w.store.events.lock().unwrap().iter_mut() {
         event.ts = then.clone();
+    }
+}
+
+/// No session is executed by a Run.
+struct NoSessionRecords;
+
+impl pdo_run::application::ports::SessionRecords for NoSessionRecords {
+    fn follow(&self, _: pdo_session::domain::hosted::HostedRecord, _: i64) {}
+    fn follow_at_boot(&self, _: Vec<(pdo_session::domain::hosted::HostedRecord, i64)>) {}
+    fn by_id(&self, _: &str) -> Option<pdo_session::domain::hosted::HostedRecord> {
+        None
+    }
+    fn forget(&self, _: &str) {}
+    fn all(&self) -> Vec<pdo_session::domain::hosted::HostedRecord> {
+        Vec::new()
     }
 }

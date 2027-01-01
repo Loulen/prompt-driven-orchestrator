@@ -231,6 +231,12 @@ selected Run, or when its repository belongs to no Projet.
   form: the Settings' Save footer is hidden while the page is on screen. Nothing without a
   contribution.
 - **Context**: `PageContext` ([Pages](#pages)); `navigate(path)` changes `context.path`.
+- **Mark** (contract 1.10): a page that declares a `counter` (`UiContribution::with_counter`, read as
+  the [counter of an icon](#topbarend), for the current Actor and again at each event of the
+  extension) marks its rail entry with a warning triangle while its count is above 0, `detail` as
+  the mark's tooltip. The Settings' icon of the top bar then shows the sum of the counts of these
+  pages, their `detail`s in its tooltip. For what an Actor should see without opening the
+  Settings: answer 0 to who has nothing to do about it.
 - **Deep link**: `#/ext/<extension>/settings/page/<path>` opens the Settings on the page. As
   for the other page locations, the link names the extension's **first** page there: an
   extension with two Settings pages reaches the second from its rail entry, not by link.
@@ -1579,7 +1585,7 @@ a fallen connection are the core's, the same as on a Node.
 ```ts
 import { SessionTerminal, TerminalZoom } from "@pdo/extension-ui";
 
-// The terminal of a Session hébergée (`session.id`, `pdo-hosted-…`), in a parent with a height.
+// The terminal of a Session hébergée (`session.id`), in a parent with a height.
 <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
   <SessionTerminal session={session.id} zoom={hostZoom} />
 </div>
@@ -1589,7 +1595,7 @@ import { SessionTerminal, TerminalZoom } from "@pdo/extension-ui";
 
 | Export | What it does |
 | --- | --- |
-| `SessionTerminal({ session, zoom?, toolbarIdentity?, toolbarActions?, expanded?, onExpand?, onLiveSocketChange?, onSpectatingChange? })` | The terminal of the session `session` (its tmux session's name: a Session hébergée's `id`, or any session the daemon holds), filling its parent. Its text is the core's size times the session's Zoom du terminal, live, times `zoom`, the factor the host imposes (`1` by default: a surface it scales, a thumbnail). The toolbar slots and callbacks are those of the core's terminal. A Session hébergée relaunched after it ended is connected to anew |
+| `SessionTerminal({ session, zoom?, toolbarIdentity?, toolbarActions?, expanded?, onExpand?, onLiveSocketChange?, onSpectatingChange? })` | The terminal of the session `session` (its tmux session's name: a Session hébergée's `id`, or any session the daemon holds), filling its parent. Its text is the core's size times the session's Zoom du terminal, live, times `zoom`, the factor the host imposes (`1` by default: a surface it scales, a thumbnail). The toolbar slots and callbacks are those of the core's terminal. A Session hébergée is connected to once it is started (until then its screen says « The terminal opens once the session starts »), and anew when it is relaunched after it ended or resumes after it was set aside (until then, « The terminal opens once the session resumes ») |
 | `TerminalZoom({ session })` | The control of the Zoom du terminal: 50, 75, 100, 125, 150 and 200 % between − and +, « same for everyone watching ». A refused change shows an error toast and goes back. Off for a session that carries none |
 | `useTerminalZoom(session)` | `{ zoom, hosted, setZoom }`: the Zoom du terminal in percent (100 for a session that carries none), followed live; `hosted` is `null` until the daemon answered; `setZoom(zoom)` sets it for every Poste and rejects with the refusal |
 
@@ -1605,14 +1611,14 @@ session answers `{"zoom": 100, "hosted": false}`), and every change reaches the 
 A Session hébergée's declared wait is lifted by a person's answer: at least one character typed in
 its terminal (a laid text counts), then Enter. An Enter alone does not lift it.
 
-The test extension's page at `#/ext/test/topbar/end/hosted` opens a shell (`hosted/agent`: an
-agent) and shows it with these exports.
+The test extension's page at `#/ext/test/topbar/end/hosted` opens sessions, with where each works,
+and shows one (`hosted/<key>`) with these exports.
 
 ## The detail of a Session hébergée
 
 Since 0.19 `@pdo/extension-ui` hands out the **bricks** of a Session hébergée's detail: the
 extension lays them out (a drawer, a pane, a page) and adds its own controls around them. Each
-brick takes the session's id (`session.id`, `pdo-hosted-…`), reads it from the daemon and follows it
+brick takes the session's id (`session.id`), reads it from the daemon and follows it
 on `/ws`; every brick of one session shares one subscription. Each gesture is the Opération its
 extension's would be, for the browser's Actor, with the same refusals.
 
@@ -1640,17 +1646,26 @@ import {
 </aside>
 ```
 
+**A session may change its id once.** One that an earlier version opened takes a new `id` when it is
+relaunched (its relaunch opens a Run, see
+[Relaunching](extension-api.md#sessions-hébergées-019)): the bricks, `useHostedSession`,
+`SessionTerminal`, `TerminalZoom` and `useTerminalZoom` follow it from the id they were given, whoever
+relaunched it, while the page is open; a relaunch made while the page had lost the daemon is followed
+once it is back. What you do yourself with an id (a route, a comparison with an
+event) takes `useHostedSession(id).session.id`, or the session read again by its key. Record the
+**key** of a session, never its `id`: the daemon answers `404` for the former one.
+
 | Export | What it does |
 | --- | --- |
 | `useHostedSession(session)` | `{ session, live, events, loading, error, terminate, relaunch, configure }`: the session (`HostedSession` plus `driving`, the Actor of its terminal's Pilote, or of the one Poste that shows it, `null` while none does), its Artefacts live, its journal, live. `error.status` is `403` when the Actor may not read it, `404` when there is no such Session hébergée or it was forgotten. Each gesture resolves to the session as it now stands and rejects with the refusal (its message as the daemon gave it) |
 | `SessionHeader({ session, name?, context?, actions? })` | Its kind's icon, `name` (its key by default), its state (`Running`, `Waiting for you`, `Terminated`…) and its harness (the instance's default when its configuration names none); in mono its kind, how long it has been in that state and `context` (where the host shows it). `actions` at the right of the first line. Its folder, Projet, starter and driver are `SessionInfo`'s |
-| `SessionActions({ session, children? })` | The host's buttons (`children`: « Full screen », a way back to what the session belongs to), then Terminate while it lives, Relaunch once it ended. A refusal shows under the buttons and in an error toast, until the next gesture or another `session` |
-| `SessionWaiting({ session })` | « Waiting for you » and what its agent asked (`pdo wait-user --message`), while it waits; its tooltip says to type an answer then press Enter (an Enter alone does not answer). Nothing otherwise |
+| `SessionActions({ session, children? })` | The host's buttons (`children`: « Full screen », a way back to what the session belongs to), then Terminate while it lives, Relaunch once it ended (not a shell: none is opened any more). A refusal shows under the buttons and in an error toast, until the next gesture or another `session` |
+| `SessionWaiting({ session })` | « Waiting for you » and what its agent asked (`pdo wait-user --message`), while it waits; its tooltip says to type an answer then press Enter (an Enter alone does not answer). Since 1.13, « Waiting for a place » and why, with the way to one when the provider of Runners gives a link, while nothing runs it yet. Nothing otherwise |
 | `SessionTabs({ session, details? })` | Details (`details`, what the host composes there), Events (their count), then the tabs of the [`session/detail`](#sessiondetail) location |
 | `LiveArtifacts({ session })` | Its Artefacts live, live, the newest change in the head: a Markdown file rendered and open, an image or a text file on its name, each with its size and a download |
-| `SessionInfo({ session })` | Its kind, its folder, its Projet, who started it (who opened or last relaunched it: it acts on their behalf) and who drives its terminal |
+| `SessionInfo({ session })` | Its kind, its folder (what it holds when it is one of its own: a copy of a repository, or nothing), its Projet, who started it (who opened or last relaunched it: it acts on their behalf) and who drives its terminal |
 | `SessionConfig({ session })` | The agent (harness, model, effort; a profile is stored as its combination) and the initial prompt of an agent session, « applies at next relaunch »; a prompt typed and not saved is kept for the page's life, the brick unmounted and back; a shell says it has none |
-| `SessionEvents({ session })` | Its journal, newest first: opened, running, waiting for you (and the question), answered, terminated, exited, relaunched, configuration changed; who did it, when |
+| `SessionEvents({ session })` | Its journal, newest first: opened, running, waiting for you (and the question), set aside, resumed, terminated, exited, relaunched, configuration changed; who did it, when |
 
 The bricks reach the daemon through the routes of a Session hébergée by its id, each guarded by
 the Opération on the Ressource `session`, in its Projet; terminating, relaunching and configuring
@@ -1660,6 +1675,7 @@ its sentence, `404` when its refusal is concealed):
 | Route | Opération | Answers |
 | --- | --- | --- |
 | `GET /sessions/<id>/hosted` | `read` | the session and `driving` |
+| `GET /sessions/hosted?extension=<id>&key=<key>` | `read` | the same, for the session that has this key now; a refusal answers `404`, as for a key no session has |
 | `POST /sessions/<id>/terminate` | `terminate` | the session; an ended one as it is |
 | `POST /sessions/<id>/relaunch` | `relaunch` | the session; `409` while it lives |
 | `PUT /sessions/<id>/config` | `configure` | the session; the body is the whole configuration (`{"harness", "model", "effort", "prompt"}`) |
@@ -1672,7 +1688,7 @@ A refused Opération answers `403` with the core's refusal (`{"error": "operatio
 other refusal answers `{"error"}` with its status: `404` no such Session hébergée, `409` not in a
 state for the gesture.
 
-The test extension's page at `#/ext/test/topbar/end/hosted` composes a detail from these bricks,
+The test extension's page at `#/ext/test/topbar/end/hosted/<key>` composes a detail from these bricks,
 and its icon carries a counter: the live sessions the Actor started, in the accent colour while
 one waits.
 

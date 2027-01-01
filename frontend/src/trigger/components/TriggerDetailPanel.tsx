@@ -199,7 +199,9 @@ export default function TriggerDetailPanel({
           <span className="tg-suspended__word">Suspended · does not fire</span>
         </div>
       )}
-      {trigger.last_outcome === "refused" && <LastFireRefused triggerId={trigger.id} refreshKey={refreshKey} />}
+      {trigger.last_outcome === "refused" && (
+        <LastFireRefused triggerId={trigger.id} refreshKey={refreshKey} onEdit={onEdit} whyNotEdit={refused.update} />
+      )}
 
       {tabs.length > 0 && (
         <div className="d-tabs tg-detail__tabs" role="tablist" aria-label="Trigger">
@@ -239,6 +241,7 @@ export default function TriggerDetailPanel({
                 guardCommand={trigger.guard_command}
                 promptRequired={promptRequired}
                 testRefused={refused.testGuard}
+                writeRefused={refused.writeGuard}
               />
             )}
 

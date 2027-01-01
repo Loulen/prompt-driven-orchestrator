@@ -164,6 +164,9 @@ export interface InstanceSettings {
    * manifests name them. An observed fact: no tier stores it.
    */
   sandbox_floor?: SandboxFloor | null;
+  /** Why no Runner gives a Sandbox now, a clause after « This Run asks for a Sandbox, and »:
+   *  a Run that asks for one is refused. `null` (or absent) when one does. */
+  sandbox_unavailable?: string | null;
   /**
    * Every staging profile the instance can serve (#432) — the two virtual defaults ∪ the
    * materialised rows, sorted. **Names only**, by contract: this payload is on the launch

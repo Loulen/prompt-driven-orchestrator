@@ -36,8 +36,11 @@ pub async fn tidy_on_terminal(state: &Runs, run_id: &str) {
         }
     };
     let run_id = run_id.to_string();
+    // The relaunch of a session waits for it: it would stop the new agent.
+    let tidying = state.tidying.of(&run_id).read_owned().await;
     tokio::task::spawn_blocking(move || {
-        runners.end_of_run(&run_id, &dir, RunTidy::Ended, stopping)
+        runners.end_of_run(&run_id, &dir, RunTidy::Ended, stopping);
+        drop(tidying);
     });
 }
 

@@ -20,6 +20,10 @@ impl HostedSessions for ExtensionHostedSessions {
         Box::pin(async move { hosted.open(&extension, &actor, open).await })
     }
 
+    fn path_refused(&self) -> Option<String> {
+        self.0.path_refused()
+    }
+
     fn read(&self, extension: &str, key: &str) -> Option<HostedSession> {
         self.0
             .registry()
@@ -39,6 +43,22 @@ impl HostedSessions for ExtensionHostedSessions {
     fn relaunch(&self, extension: &str, actor: Actor, key: &str) -> HostedGesture {
         let (hosted, extension, key) = (self.0.clone(), extension.to_string(), key.to_string());
         Box::pin(async move { hosted.relaunch(&extension, &actor, &key).await })
+    }
+
+    fn resume(
+        &self,
+        extension: &str,
+        actor: Actor,
+        key: &str,
+        answer: Option<&str>,
+    ) -> HostedGesture {
+        let (hosted, extension, key) = (self.0.clone(), extension.to_string(), key.to_string());
+        let answer = answer.map(str::to_string);
+        Box::pin(async move {
+            hosted
+                .resume_aside(&extension, &actor, &key, answer.as_deref())
+                .await
+        })
     }
 
     fn configure(

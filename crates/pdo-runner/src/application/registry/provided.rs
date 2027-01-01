@@ -4,12 +4,39 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pdo_extension_api::RunnerId;
+use pdo_extension_api::{AssignmentRequest, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
+use super::FormerRunner;
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::{ConversationQuery, DeclaredSession, RunPrepared, Sequenced};
+use crate::domain::resume_point::AsideQuery;
+
+/// Why a provided Runner cannot host a Run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CannotHost {
+    /// A clause that ends « Runner X cannot host this Run: … ».
+    pub why: String,
+    /// It speaks too old a revision: another Runner may take the Run, and
+    /// this one once updated.
+    pub too_old: bool,
+}
+
+impl CannotHost {
+    /// No Runner can: what the Run is made of stops it.
+    pub fn never(why: String) -> Self {
+        Self {
+            why,
+            too_old: false,
+        }
+    }
+
+    /// This Runner is too old for it.
+    pub fn too_old(why: String) -> Self {
+        Self { why, too_old: true }
+    }
+}
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
 /// port, plus what only a Runner outside the daemon has — a cloned workspace
@@ -18,9 +45,10 @@ pub trait ProvidedRunner: Runner {
     /// How its provider names it.
     fn id(&self) -> &RunnerId;
 
-    /// Whether a Run of `repo` can run there: its branch must be pushable.
-    /// `Err` says why not.
-    fn can_host(&self, repo: &Path) -> Result<(), String>;
+    /// Whether the Run of `request` can run there, `root` its root on the
+    /// daemon: the branch of its repository must be pushable; without one,
+    /// the Runner must speak revision 12 (its link is opened to know it).
+    fn can_host(&self, request: &AssignmentRequest, root: &Path) -> Result<(), CannotHost>;
 
     /// Take a Run on: its git operations are made for `owner`. Before any of
     /// its workspace is made.
@@ -86,12 +114,16 @@ pub trait ProvidedRunner: Runner {
 
     /// Take a Run over whose Runner was lost: clone it from its pushed
     /// branch (the daemon's mirror was reset to it), and its secondary
-    /// repositories (`(repository, snapshot, sha)`, daemon paths).
+    /// repositories (`(repository, snapshot, sha)`, daemon paths). `stayed`:
+    /// it is the Runner the Run was on last, so a Run without a repository
+    /// finds the files of its folder there again; it starts from an empty
+    /// folder anywhere else ([`RunPrepared::kept_folder`]).
     fn take_over(
         &self,
         run_id: &str,
         daemon_root: &Path,
         secondaries: &[(PathBuf, PathBuf, String)],
+        stayed: bool,
     ) -> anyhow::Result<()>;
 
     /// Purge the *Caches de build* of a Run's cloned workspace there. Never
@@ -172,15 +204,16 @@ pub trait ProvidedRunner: Runner {
     }
 
     /// Restore into `working_dir`, a path of the daemon's own (the Run went
-    /// back to the embedded Runner after this Runner was lost), the newest of
-    /// the hidden refs `refs` that carries its HEAD, fetched with the Run's
-    /// credentials on this Runner: the commit restored, `None` when none
+    /// back to the embedded Runner after it left this one, `former`), the
+    /// newest of the hidden refs `refs` that carries its HEAD, fetched with the
+    /// Run's credentials on this Runner: the commit restored, `None` when none
     /// applies or the Runner keeps no Point de reprise.
     fn restore_resume_point_on_daemon(
         &self,
         _run_id: &str,
         _working_dir: &Path,
         _refs: &[String],
+        _former: &FormerRunner,
     ) -> anyhow::Result<Option<String>> {
         Ok(None)
     }
@@ -193,9 +226,25 @@ pub trait ProvidedRunner: Runner {
     }
 
     /// Delete the hidden refs of the Run from its remote, from the daemon's
-    /// repository `daemon_root`: how many there were.
-    fn delete_resume_points(&self, _run_id: &str, _daemon_root: &Path) -> anyhow::Result<usize> {
+    /// repository `former` names, for the owner it names: how many there were.
+    fn delete_resume_points(&self, _run_id: &str, _former: &FormerRunner) -> anyhow::Result<usize> {
         Ok(0)
+    }
+
+    /// What the Points de reprise of the Run hold that no branch does, read
+    /// from the daemon's repository `former` names, for the owner it names, for
+    /// the **Travail retenu** of an archive. `Err` says why its remote could
+    /// not be read: never clean.
+    fn work_set_aside(
+        &self,
+        _run_id: &str,
+        _query: &AsideQuery,
+        _former: &FormerRunner,
+    ) -> Result<crate::domain::contract::CloneState, String> {
+        Err(format!(
+            "the Runner `{}` keeps no Point de reprise",
+            self.id().as_str()
+        ))
     }
 
     /// Tell the Runner it is drained (ADR-0133): one that drains on its stop

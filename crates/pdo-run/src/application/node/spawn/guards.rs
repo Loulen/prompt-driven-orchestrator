@@ -165,8 +165,9 @@ pub(super) async fn guard(
 /// Take a session slot, or throttle the node into `waiting`. The guard handed
 /// back holds the admission lock until the reservation event is appended.
 ///
-/// A node of a Run assigned to a provided Runner takes no slot (CORE-527,
-/// [`admission::runs_on_daemon_machine`], read under the lock): the lock is
+/// A node of a Run assigned to a provided Runner takes no slot, nor does the
+/// Agent de support (CORE-527, [`admission::under_the_cap`], read under the
+/// lock): the lock is
 /// still taken, so its reservation stays ordered with every other spawn, but
 /// the cap is not asked.
 pub(super) async fn admit<'a>(
@@ -233,10 +234,11 @@ pub(super) async fn admit<'a>(
         }
     }
 
-    // CORE-527: the cap bounds the daemon's machine only.
+    // CORE-527: the cap bounds the daemon's machine only, and never the Agent
+    // de support.
     if reloaded
         .as_ref()
-        .is_some_and(|(_, run)| !admission::runs_on_daemon_machine(run))
+        .is_some_and(|(_, run)| !admission::under_the_cap(run))
     {
         return Ok(admission_guard);
     }

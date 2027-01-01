@@ -11,7 +11,7 @@ use super::reference::{redact, ReferenceStore, Served};
 use crate::adapters::files;
 use crate::domain::contract::PrepareRun;
 
-/// Clone the Run under `root`: the branch the daemon pushed, checked out as
+/// Clone the Run from `url` under `root`: the branch the daemon pushed, checked out as
 /// the Run's worktree at the same place relative to the clone as the daemon's
 /// is to its repository. An existing clone (a relaunch on the same Runner) is
 /// moved to the pushed branch instead, and reset to the commit the daemon
@@ -23,6 +23,7 @@ pub(super) fn clone_run(
     root: &Path,
     references: &ReferenceStore,
     prepare: &PrepareRun,
+    url: &str,
 ) -> anyhow::Result<(PathBuf, Option<Served>)> {
     let workspace_root = root.join(&prepare.run_id);
     let worktree = pdo_workspace::domain::worktree_layout::worktree_dir_for_run(
@@ -31,12 +32,7 @@ pub(super) fn clone_run(
     );
     let mut served = None;
     if worktree.join(".git").exists() {
-        files::follow_branch(
-            &worktree,
-            &prepare.clone_url,
-            &prepare.branch,
-            &prepare.git_env,
-        )?;
+        files::follow_branch(&worktree, url, &prepare.branch, &prepare.git_env)?;
         if let Some(head) = &prepare.reset_to {
             files::git(&worktree, &["reset", "--hard", "--quiet", head], &[])
                 .context("reset the Run's clone to the last pushed commit")?;
@@ -53,7 +49,8 @@ pub(super) fn clone_run(
         let _ = std::fs::remove_dir_all(&workspace_root);
         // A clone that fails leaves nothing behind: the Run does not exist
         // (CORE-405).
-        match fresh_clone(root, references, &workspace_root, &worktree, prepare) {
+        let (workspace, tree) = (&workspace_root, &worktree);
+        match fresh_clone(root, references, (workspace, tree), prepare, url) {
             Ok(s) => served = s,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&workspace_root);
@@ -70,19 +67,14 @@ pub(super) fn clone_run(
 fn fresh_clone(
     root: &Path,
     references: &ReferenceStore,
-    workspace_root: &Path,
-    worktree: &Path,
+    (workspace_root, worktree): (&Path, &Path),
     prepare: &PrepareRun,
+    url: &str,
 ) -> anyhow::Result<Option<Served>> {
     let check_out = |clone: &Path| check_out_branch(clone, worktree, &prepare.branch);
     if references.enabled() {
         return references
-            .clone_through(
-                &prepare.clone_url,
-                workspace_root,
-                &prepare.git_env,
-                &check_out,
-            )
+            .clone_through(url, workspace_root, &prepare.git_env, &check_out)
             .context("clone the Run's repository")
             .map(Some);
     }
@@ -92,7 +84,7 @@ fn fresh_clone(
             "clone",
             "--quiet",
             "--no-checkout",
-            &prepare.clone_url,
+            url,
             &workspace_root.to_string_lossy(),
         ],
         &prepare.git_env,

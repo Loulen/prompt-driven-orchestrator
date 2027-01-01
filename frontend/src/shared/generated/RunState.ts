@@ -25,18 +25,21 @@ import type { SandboxMode } from "./SandboxMode";
 import type { SandboxPrepState } from "./SandboxPrepState";
 import type { SandboxProfileImage } from "./SandboxProfileImage";
 import type { ScopedProvisioningRules } from "./ScopedProvisioningRules";
+import type { SessionOpener } from "./SessionOpener";
 import type { SetAside } from "./SetAside";
 import type { SkillRef } from "./SkillRef";
 import type { SourceFetchError } from "./SourceFetchError";
 import type { StartNodeInfo } from "./StartNodeInfo";
 import type { SwitchState } from "./SwitchState";
 import type { TreeCost } from "./TreeCost";
+import type { UnreadRemote } from "./UnreadRemote";
+import type { WaitReason } from "./WaitReason";
 
 /**
  * The TypeScript shape of `GET /runs/{id}`: the projected [`RunState`] plus what
  * `get_run` adds to the JSON on the way out (`has_manager`, the entity
  * attributes the extensions stamped on the Run when it carries some, a
- * waiting Run's `queue_rank`, and `never_had_a_runner`).
+ * waiting Run's `queue_rank` and `waiting`, and `never_had_a_runner`).
  */
 export type RunState = { has_manager?: boolean, attributes?: { [key in string]: string }, 
 /**
@@ -44,6 +47,11 @@ export type RunState = { has_manager?: boolean, attributes?: { [key in string]: 
  * leave it; absent for any other Run.
  */
 queue_rank?: number, 
+/**
+ * Why a waiting Run waits, as its Runner provider says it to the reader
+ * (contract 1.10); absent for any other Run, and when it says nothing.
+ */
+waiting?: WaitReason, 
 /**
  * A Run stopped while it waited for a Runner (API 0.46): nothing of it
  * ever started, it cannot be reopened in place; absent for any other Run.
@@ -59,9 +67,8 @@ variables?: { [key in string]: unknown }, started_at: string | null, completed_a
  * Why the Run reached a non-green terminal state — the `reason` of its
  * `RunFailed` / `RunSkipped` / `RunHalted` (#503).
  *
- * Set on the terminal event and cleared by `RunResumed`, mirroring
- * `NodeState::failure_reason`: a Run being driven again must not still show
- * last time's cause.
+ * Set on the terminal event and cleared by `RunResumed`, like `NodeState::failure_reason`:
+ * a Run being driven again must not still show last time's cause.
  */
 failure_reason?: string, 
 /**
@@ -233,14 +240,14 @@ archive_incomplete?: ArchiveIncomplete,
  */
 secrets?: RunSecrets, source_branch?: string, 
 /**
- * Why the **pre-cut fetch** of the Trigger fire that created this Run failed
- * (#804, ADR-0070 §1), frozen from the `RunStarted` payload.
- *
- * Set ONLY on a fired Run whose fetch did not happen: a manual Run's form
- * fetched before, a CLI-created child never does (ADR-0070 §3). **Not** a
- * failure signal: it drives a sentence, never `status` nor liveness.
+ * Why the **pre-cut fetch** failed (#804, ADR-0070 §1), frozen from the
+ * `RunStarted` payload. It drives a sentence, never `status` nor liveness.
  */
 source_fetch_error?: SourceFetchError, 
+/**
+ * The remotes the cut did not need, that could not be read. Frozen too.
+ */
+unread_remotes?: Array<UnreadRemote>, 
 /**
  * The commit `pdo/run-<id>` was cut from at Run start — the run's fork point,
  * FROZEN here from the `RunStarted` payload (#417), same immutability posture as
@@ -298,7 +305,7 @@ skills?: Array<SkillRef>,
  */
 auto_fail?: boolean, 
 /**
- * Provenance: the id of the Trigger that created this Run, if any.
+ * The id of the Trigger that created this Run, if any.
  */
 triggered_by?: string, 
 /**
@@ -332,6 +339,10 @@ parent_run_id?: string,
  */
 parent_node_id?: string, 
 /**
+ * What a Run de session was opened with; on the wire, only its opener.
+ */
+session?: SessionOpener, 
+/**
  * The Projet the Run was launched in (ADR-0087): chosen at launch, or
  * inherited from the parent Run, frozen into `RunStarted` and never
  * recomputed. `None` for a Run launched in no Projet. The Projet of
@@ -353,18 +364,17 @@ pipeline_id?: string,
  */
 pipeline_version?: PipelineVersionRef, 
 /**
- * Cumulative count of `NodeStarted` events for this Run — i.e. how many
- * Claude Code NodeRun sessions it spawned (issue #100). A **raw** count,
- * not deduplicated by `(node, iter)`: a legal re-spawn at the same
- * `(node, iter)` (restart/recovery) counts again, so this is always ≥ the
- * number of distinct iterations shown. The Pipeline Manager emits no
- * `NodeStarted`, so it is excluded by construction.
  * Sent review comments (#750, ADR-0067 §2), in send order, with their
  * replies and resolution state. Folded from `review_comment_*` events; drafts
- * never reach here (browser-only). Empty — and byte-identically absent — for
- * every Run nobody reviewed.
+ * never reach here (browser-only). Absent for every Run nobody reviewed.
  */
-review_comments?: Array<ReviewComment>, sessions_spawned: number, 
+review_comments?: Array<ReviewComment>, 
+/**
+ * How many `NodeStarted` this Run logged (issue #100): a **raw** count, a
+ * re-spawn at the same `(node, iter)` counts again. The Pipeline Manager
+ * emits none.
+ */
+sessions_spawned: number, 
 /**
  * Lines changed for the Run (issue #100). `None` (not `Some(0)`) when the
  * run branch is gone (archived/cleaned) — the UI renders "—" vs "0".
@@ -372,9 +382,8 @@ review_comments?: Array<ReviewComment>, sessions_spawned: number,
  */
 loc?: LocStat, 
 /**
- * Estimated USD cost for the Run (issue #272), `None` without a transcript
- * (UI "—"). Derived on read ([`CostStat`]); archival leaves
- * `~/.claude/projects/` intact, so an archived Run keeps its cost.
+ * Estimated USD cost for the Run (issue #272), `None` without a transcript (UI "—"). Derived
+ * on read ([`CostStat`]); archival leaves `~/.claude/projects/` intact: its cost is kept.
  */
 cost?: CostStat, 
 /**

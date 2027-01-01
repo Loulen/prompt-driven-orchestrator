@@ -9,18 +9,24 @@ use std::pin::Pin;
 use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
 use pdo_session::domain::declared_wait::WaitRefusal;
+use pdo_session::domain::hosted_target::HostedTarget;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
 
 mod projects;
+mod session_records;
 mod source_pipelines;
+mod support_instructions;
 
 pub use projects::Projects;
+pub use session_records::SessionRecords;
 pub use source_pipelines::{ImportRefusal, OverwriteRefusal, SourcePipelines};
+pub use support_instructions::SupportInstructions;
 
 use crate::domain::build_cache::PurgeReport;
 use crate::domain::event::Event;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{CostStat, LoopCost, RunState};
 
 /// The future an async port method returns (the ports are `dyn`, D23).
@@ -36,15 +42,24 @@ pub trait EventStore: Send + Sync {
     /// [`summarize`](crate::domain::run_summary::summarize) of its whole log,
     /// the event included: a refused or failed append changes neither.
     fn append<'a>(&'a self, event: &'a Event) -> BoxFuture<'a, anyhow::Result<()>>;
+    /// [`append`](Self::append), unless the last event of the Run's log is no
+    /// longer `last`, checked in the same step as the write: what `event`
+    /// follows from was read there. Whether it was written.
+    fn append_after<'a>(
+        &'a self,
+        event: &'a Event,
+        last: i64,
+    ) -> BoxFuture<'a, anyhow::Result<bool>>;
     /// Every event of `run_id`, in append order. Empty for an unknown Run.
     fn events<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Event>>>;
-    /// The id of every Run the log holds, newest first.
-    fn run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>>;
+    /// The id of every Run the log holds, newest first, the Runs de session as
+    /// `sessions` says.
+    fn run_ids(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<String>>>;
     /// The id of every live Run ([`RunStatus::is_live`](crate::domain::state::RunStatus::is_live)),
     /// in the order of [`run_ids`](Self::run_ids), read from the Résumés
     /// (ADR-0084): what a pass over the Runs that may hold a session projects,
-    /// instead of the whole log.
-    fn live_run_ids(&self) -> BoxFuture<'_, anyhow::Result<Vec<String>>>;
+    /// instead of the whole log. The Runs de session as `sessions` says.
+    fn live_run_ids(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<String>>>;
     /// Whether `run_id` was forgotten (ADR-0024): its log is gone for good and
     /// every command on it answers `410`.
     fn is_forgotten<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>>;
@@ -65,8 +80,8 @@ pub trait EventStore: Send + Sync {
     fn forget<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
     /// The Résumé of every Run, newest created first: by `started_at`,
     /// then by append order, then by `run_id`; a later event of a Run does not
-    /// move it (ADR-0084).
-    fn summaries(&self) -> BoxFuture<'_, anyhow::Result<Vec<RunSummary>>>;
+    /// move it (ADR-0084). The Runs de session as `sessions` says.
+    fn summaries(&self, sessions: Sessions) -> BoxFuture<'_, anyhow::Result<Vec<RunSummary>>>;
     /// The Résumé of `run_id`; `None` for an unknown Run.
     fn summary<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<Option<RunSummary>>>;
     /// Whether the Résumés are those of the log: written under
@@ -85,6 +100,10 @@ pub trait EventStore: Send + Sync {
 /// A window is `[from, to)` on the event's `ts`; under `completed_only` only
 /// the Runs that reached `RunCompleted` count (#810). A period label is the
 /// event's `ts` formatted with `bucket_format` (a SQLite `strftime` format).
+///
+/// A window says whether it counts the Runs de session
+/// ([`EventWindow::sessions`]); what a Pipeline ran and who orchestrated whom
+/// never do.
 pub trait EventWindows: Send + Sync {
     /// How many events of `kind` fall in each period of the window, periods in
     /// ascending order.
@@ -126,11 +145,13 @@ pub trait EventWindows: Send + Sync {
     /// Every `run_started` of the whole log whose `parent_run_id` names a Run
     /// the log still holds (archived included), oldest first, without period:
     /// the child Runs a tree walk reaches. A child whose parent was forgotten
-    /// is not there — it went back to being a root.
+    /// is not there — it went back to being a root. Neither is one whose parent
+    /// is a Run de session, nor a Run de session: a session orchestrates no
+    /// Pipeline, and what it launched counts for itself.
     fn child_run_starts(&self) -> BoxFuture<'_, anyhow::Result<Vec<RunStart>>>;
     /// Every Run of the whole log (archived included), each with the Projet
     /// its `run_started` recorded (ADR-0087), oldest first: what a read
-    /// filter judges a Run by.
+    /// filter judges a Run by. The Runs de session are among them, said so.
     fn run_projects(&self) -> BoxFuture<'_, anyhow::Result<Vec<RunProject>>>;
 }
 
@@ -139,6 +160,9 @@ pub trait EventWindows: Send + Sync {
 pub struct RunProject {
     pub run_id: String,
     pub project_id: Option<String>,
+    /// What the Operations on its session are asked on, for a Run de session:
+    /// it is read as its session.
+    pub session: Option<HostedTarget>,
 }
 
 /// A `[from, to)` window over the events' `ts`.
@@ -151,6 +175,8 @@ pub struct EventWindow<'a> {
     /// Only the events of these Runs (the ones a caller may read); `None`:
     /// every Run.
     pub runs: Option<&'a BTreeSet<String>>,
+    /// Whether it counts the Runs de session.
+    pub sessions: Sessions,
 }
 
 /// One `run_started` of a window.

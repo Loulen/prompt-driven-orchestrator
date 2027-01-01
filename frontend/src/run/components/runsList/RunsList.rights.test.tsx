@@ -16,7 +16,7 @@ import { resetExtensions } from "../../../shared/extensions/store";
 import { useSelectionStore } from "../../../stores/selectionStore";
 import { useRunsPane } from "../../store/runsList/useRunsPane";
 import { useGestureRightsStore } from "../../store/gestureRightsStore";
-import { NOTHING_REFUSED } from "../../model/runGestures";
+import { NOTHING_REFUSED, whyNotOnRun } from "../../model/runGestures";
 import { resetToasts, useToasts } from "../../../shared/ui/toast";
 import RunRow from "./RunRow";
 import RunsBulkActions from "./RunsBulkActions";
@@ -53,11 +53,11 @@ function answerAsReaderOfTheirs(questions: OperationQuestion[]): Decision[] {
   );
 }
 
-function List() {
-  const pane = useRunsPane({ runs: RUNS, selectedRunId: null, onSelectRun: vi.fn(), projects: [] });
+function List({ runs = RUNS }: { runs?: RunListEntry[] }) {
+  const pane = useRunsPane({ runs, selectedRunId: null, onSelectRun: vi.fn(), projects: [] });
   return (
     <>
-      {RUNS.map((run) => (
+      {runs.map((run) => (
         <div key={run.run_id} data-testid={`row-${run.run_id}`}>
           <RunRow
             node={{ run, children: [], depth: 0, counts: { running: 0, awaiting: 0, done: 0, failed: 0 } } as never}
@@ -74,11 +74,11 @@ function List() {
   );
 }
 
-function renderList() {
+function renderList(runs = RUNS) {
   return render(
     <>
-      <ExtensionContextProvider selectedRun={null} runs={RUNS} projects={[]}>
-        <List />
+      <ExtensionContextProvider selectedRun={null} runs={runs} projects={[]}>
+        <List runs={runs} />
       </ExtensionContextProvider>
     </>,
   );
@@ -133,6 +133,41 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
     expect(targets).toEqual(new Set(["mine", "theirs", "old"]));
   });
 
+  it("asks again about a Run set aside, then back, and about no other", async () => {
+    // A Run de session: its Resume is refused as long as it runs.
+    let aside = false;
+    asked.mockImplementation(async (qs) =>
+      qs.map((q) =>
+        q.target === "mine" && typeof q.verb === "object" && q.verb.action === "resume_run" && !aside
+          ? { decision: "deny", reason: "it runs", sentence: SENTENCE }
+          : { decision: "allow" },
+      ),
+    );
+    const set_aside = { since: "2026-12-31T10:00:00Z", phase: "set_aside" } as RunListEntry["set_aside"];
+    const list = (mine: RunListEntry) => {
+      const runs = [mine, ...RUNS.slice(1)];
+      return (
+        <ExtensionContextProvider selectedRun={null} runs={runs} projects={[]}>
+          <List runs={runs} />
+        </ExtensionContextProvider>
+      );
+    };
+    const whyNotResume = () => whyNotOnRun(useGestureRightsStore.getState().rights, "mine", "resume_run");
+    const { rerender } = render(list(RUNS[0]));
+    await waitFor(() => expect(whyNotResume()).toBe(SENTENCE));
+
+    aside = true;
+    rerender(list({ ...RUNS[0], set_aside }));
+    await waitFor(() => expect(whyNotResume()).toBeUndefined());
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(new Set(asked.mock.calls[1][0].map((q) => q.target))).toEqual(new Set(["mine"]));
+
+    aside = false;
+    rerender(list(RUNS[0]));
+    await waitFor(() => expect(whyNotResume()).toBe(SENTENCE));
+    expect(asked).toHaveBeenCalledTimes(3);
+  });
+
   it("greys on a row and in its menu the gestures refused on its Run, the menu saying why once at its foot", async () => {
     asked.mockImplementation(async (q) => answerAsReaderOfTheirs(q));
     renderList();
@@ -164,6 +199,23 @@ describe("the gestures of the Runs list (CORE-42, CORE-205)", () => {
       items: ["run-menu-rename", "run-menu-pause", "run-menu-copy-id", "run-menu-cleanup"],
       reasons: [],
     });
+  });
+
+  it("greys Open shell on a finished Run of the machine, and not on a sandboxed one (ACD-717)", async () => {
+    asked.mockImplementation(async (questions) =>
+      questions.map((q) =>
+        q.resource === "session" && q.place === "machine"
+          ? { decision: "deny", reason: "the test rules refuse it", sentence: SENTENCE }
+          : { decision: "allow" },
+      ),
+    );
+    renderList([runEntry("bare", "completed"), { ...runEntry("boxed", "completed"), sandboxed: true }]);
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    const bare = await menuOf("bare");
+    expect(bare.items).toContain("run-menu-open-shell (greyed)");
+    expect(bare.reasons).toEqual([SENTENCE]);
+    expect(await menuItems("boxed")).toContain("run-menu-open-shell");
   });
 
   it("greys a bulk action no selected Run allows, and acts only on the Runs that allow it", async () => {

@@ -52,6 +52,7 @@ describe("the Travail retenu as the UI reads it", () => {
     expect(reasonText(repo({ reason: "runner_unreachable", runner: "aws-1" }))).toBe(
       "Runner aws-1 did not answer: its clone could not be checked.",
     );
+    expect(reasonText(repo({ reason: "set_aside" }))).toBe("set aside: only its resume point holds this work");
     expect(lossConsequence([{ run_id: "r", repos: [repo({ reason: "unreadable" })] }])).toBe("Loses an unreadable repository");
   });
 

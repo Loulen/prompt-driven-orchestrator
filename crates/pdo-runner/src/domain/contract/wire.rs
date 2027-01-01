@@ -284,7 +284,8 @@ pub enum RunnerRequest {
 /// What a Runner answers a [`RunnerRequest::PushResumePoint`] (ADR-0133):
 /// the commit pushed, and the annex conversations of the node's
 /// conversation (`claude`'s subagents), relative to its conversation
-/// folder: the live relay of the mirror only follows its transcript.
+/// folder: the live relay of the mirror only follows its transcript. An empty
+/// `commit` for a Run without a repository, which pushes none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushedResumePoint {
     pub commit: String,
@@ -384,18 +385,30 @@ mod tests {
             interactive: false,
             session_env: vec![],
             iterations: crate::domain::contract::Iterations::InSequence,
+            hosted: None,
             unopened: None,
         };
         vec![
             RunnerRequest::Hello(Hello::current()),
             RunnerRequest::PrepareRun(PrepareRun {
                 run_id: "r".into(),
-                clone_url: "/bare.git".into(),
+                clone_url: Some("/bare.git".into()),
                 branch: "pdo/run-r".into(),
                 fork_sha: Some("abc".into()),
                 git_env: vec![("GIT_X".into(), "1".into())],
                 identity: CommitIdentity::default(),
                 reset_to: Some("abc".into()),
+                keep_folder: false,
+            }),
+            RunnerRequest::PrepareRun(PrepareRun {
+                run_id: "r".into(),
+                clone_url: None,
+                branch: String::new(),
+                fork_sha: None,
+                git_env: vec![],
+                identity: CommitIdentity::default(),
+                reset_to: None,
+                keep_folder: true,
             }),
             RunnerRequest::CreateSecondarySnapshot {
                 url: "/s.git".into(),
@@ -502,6 +515,7 @@ mod tests {
                     workspace_root: "/runner/r".into(),
                     took_ms: Some(1200),
                     reference: Some("fetched".into()),
+                    kept_folder: false,
                 }),
             },
             FromRunner::Reply {

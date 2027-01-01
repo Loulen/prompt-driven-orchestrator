@@ -159,6 +159,7 @@ async fn the_dry_run_acts_for_who_asks_it_in_the_projet_it_names() {
     w.triggers
         .test_guard(
             &alice(),
+            ActorHint::Ui,
             GuardTestRequest {
                 guard_command: "gh issue list".into(),
                 target_repo: Some(REPO.into()),
@@ -184,6 +185,7 @@ async fn a_guard_dropped_with_its_request_still_ends_for_the_extensions() {
     let alice = alice();
     let dry_run = w.triggers.test_guard(
         &alice,
+        ActorHint::Ui,
         GuardTestRequest {
             guard_command: "gh issue list".into(),
             target_repo: Some(REPO.into()),
@@ -203,6 +205,7 @@ async fn the_dry_run_is_judged_in_the_projet_it_names() {
     w.triggers
         .test_guard(
             &alice(),
+            ActorHint::Ui,
             GuardTestRequest {
                 guard_command: "true".into(),
                 target_repo: Some(REPO.into()),

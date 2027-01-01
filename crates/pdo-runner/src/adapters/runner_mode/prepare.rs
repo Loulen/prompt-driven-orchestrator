@@ -7,11 +7,21 @@ use super::{ClonedRun, RunnerSide};
 use crate::application::secrets::Secrets;
 use crate::domain::contract::{PrepareRun, Reply, RunPrepared, SecretOp};
 
-/// Clone the Run ([`clone_run`]) and hold it.
+/// Clone the Run ([`clone_run`](super::clone::clone_run)), or make its folder
+/// when it has no repository, and hold it.
 pub(super) fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrepared> {
     let started = std::time::Instant::now();
-    let (workspace_root, served) =
-        super::clone::clone_run(&side.options.root, &side.references, &prepare)?;
+    let root = &side.options.root;
+    let (workspace_root, served, kept_folder) = match &prepare.clone_url {
+        Some(url) => {
+            let (cloned, served) = super::clone::clone_run(root, &side.references, &prepare, url)?;
+            (cloned, served, false)
+        }
+        None => {
+            let (run_dir, kept) = super::no_repository::make_folder(root, &prepare)?;
+            (run_dir, None, kept)
+        }
+    };
     side.embedded.private_dir(&prepare.run_id)?;
     let took = started.elapsed();
     side.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
@@ -23,9 +33,13 @@ pub(super) fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Res
         },
     );
     info!(
-        "run {}: cloned from {} under {} in {:.2} s{}",
+        "run {}: {} under {} in {:.2} s{}",
         prepare.run_id,
-        super::reference::redact(&prepare.clone_url),
+        match &prepare.clone_url {
+            Some(url) => format!("cloned from {}", super::reference::redact(url)),
+            None if kept_folder => "without repository, its folder kept".into(),
+            None => "without repository, its folder made".into(),
+        },
         workspace_root.display(),
         took.as_secs_f64(),
         served.map_or(String::new(), |s| format!(
@@ -37,6 +51,7 @@ pub(super) fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Res
         workspace_root,
         took_ms: Some(took.as_millis() as u64),
         reference: served.map(|s| s.as_str().to_string()),
+        kept_folder,
     })
 }
 

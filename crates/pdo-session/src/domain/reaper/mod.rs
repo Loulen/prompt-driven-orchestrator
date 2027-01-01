@@ -46,9 +46,6 @@ pub struct SweepInput {
     /// Its owner's facts, resolved **after** the inventory. `None` = absent from
     /// the event log.
     pub info: Option<NodeRunInfo>,
-    /// Whether a live Session hébergée of this name is recorded (ADR-0092) —
-    /// filled for [`ParsedSession::Hosted`] only, `false` elsewhere.
-    pub recorded: bool,
 }
 
 /// The TTLs the sweep arbitrates on, by name: a new one lands beside them
@@ -155,15 +152,6 @@ fn decide_one(
             }),
             _ => SweepVerdict::Keep,
         },
-        // ADR-0092: a Session hébergée has no TTL and no owner Run; its record
-        // alone keeps it. The record is written before its tmux session is
-        // created, so a live one is never seen here without it.
-        ParsedSession::Hosted if input.recorded => SweepVerdict::Keep,
-        ParsedSession::Hosted => SweepVerdict::Kill(KillReason::HostedUnregistered {
-            session_name: input.session_name.clone(),
-        }),
-        // An Agent de support owns no Run and has no TTL: its Actor closes it.
-        ParsedSession::Support => SweepVerdict::Keep,
         ParsedSession::NodeRun {
             run_id,
             node_id,
@@ -220,7 +208,6 @@ mod tests {
             session_name: session_name.to_string(),
             parsed: parse_session_name(session_name),
             info,
-            recorded: false,
         }
     }
 
@@ -310,41 +297,6 @@ mod tests {
         );
     }
 
-    /// ADR-0092: a recorded Session hébergée is kept whatever its age or its
-    /// attachment; one with the prefix and no live record is killed, as an
-    /// absence verdict.
-    #[test]
-    fn a_hosted_session_lives_by_its_record_alone() {
-        let name = crate::domain::names::hosted_session_name("1a2b3c");
-        let input = |recorded| SweepInput {
-            session_name: name.clone(),
-            parsed: parse_session_name(&name),
-            info: None,
-            recorded,
-        };
-        let now = at("2026-07-31T15:32:19Z");
-        let decisions = decide_sweep(&[input(true), input(false)], TTLS, now);
-        assert_eq!(decisions[0].verdict, SweepVerdict::Keep);
-        let killed = KillReason::HostedUnregistered {
-            session_name: name.clone(),
-        };
-        assert_eq!(decisions[1].verdict, SweepVerdict::Kill(killed.clone()));
-        assert!(killed.is_absence());
-        assert_eq!(
-            killed.to_string(),
-            format!("Orphan sweep: killing hosted session {name} (no live record)")
-        );
-    }
-
-    /// An Agent de support owns no Run: neither an absent owner nor a long
-    /// detachment reaps it, only its Actor's close.
-    #[test]
-    fn a_support_agent_is_never_swept() {
-        let name = crate::domain::names::support_session_name_of(&pdo_kernel::Actor::LocalOperator);
-        let decisions = decide_sweep(&[input(&name, None)], TTLS, at("2026-07-31T15:32:19Z"));
-        assert_eq!(decisions[0].verdict, SweepVerdict::Keep);
-    }
-
     /// An unparseable name is killed without consulting `info` at all — the same
     /// unconditional arm as before #485. A private socket makes this the right
     /// default (#86); the round-trip test above is what guards against our *own*
@@ -356,7 +308,6 @@ mod tests {
                 session_name: "pdo-ceci-nest-pas-un-nom".into(),
                 parsed: None,
                 info: live(),
-                recorded: false,
             }],
             TTLS,
             at("2026-07-31T15:32:19Z"),

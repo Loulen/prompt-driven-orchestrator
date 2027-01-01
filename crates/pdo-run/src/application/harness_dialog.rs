@@ -20,7 +20,8 @@ use pdo_harness::probes::{DialogMoment, HarnessDialog};
 use pdo_runner::AttemptKey;
 use tracing::{info, warn};
 
-use crate::application::events::{append_event, load_events};
+use crate::application::append_event::Appended;
+use crate::application::events::{append_event_after, load_events};
 use crate::domain::declared_wait::wait_under_dialog;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::harness_dialog::{
@@ -310,33 +311,39 @@ async fn watch_one(runs: &Runs, session: &str, watched: &Watched) {
             covered_wait_is_back(runs, &events, key).await;
         }
     }
-    match next_step(&facts, sight) {
-        DialogStep::Keep => {}
-        DialogStep::Done => watch.forget(session, key),
-        DialogStep::Declare(dialog) => {
-            let event = node_event(key, EventKind::NodeAwaitingUser, awaiting_payload(dialog));
-            match append_event(runs, &event).await {
-                Ok(_) => {
-                    watch.update(session, key, |w| w.declared = true);
-                    info!(
-                        "{key}: its harness asks « {} »: awaiting the user",
-                        dialog.id
-                    );
-                }
-                Err(e) => warn!("{key}: the wait on its harness's dialog was not declared: {e}"),
-            }
-        }
+    // Written on this reading only: a turn end written since says the dialog is
+    // answered, and a lift after it would lose it. Read again at the next tick.
+    let (event, declared) = match next_step(&facts, sight) {
+        DialogStep::Keep => return,
+        DialogStep::Done => return watch.forget(session, key),
+        DialogStep::Declare(dialog) => (
+            node_event(key, EventKind::NodeAwaitingUser, awaiting_payload(dialog)),
+            Some(dialog),
+        ),
         DialogStep::Lift => {
             let payload = serde_json::json!({ "source": SOURCE_DIALOG_ANSWERED });
-            match append_event(runs, &node_event(key, EventKind::NodeResumed, payload)).await {
-                Ok(_) => {
+            (node_event(key, EventKind::NodeResumed, payload), None)
+        }
+    };
+    match append_event_after(runs, &event, &events).await {
+        Ok(Appended::Written) => {
+            watch.update(session, key, |w| w.declared = declared.is_some());
+            match declared {
+                Some(dialog) => info!(
+                    "{key}: its harness asks « {} »: awaiting the user",
+                    dialog.id
+                ),
+                None => {
                     info!("{key}: its harness's dialog is answered: resumed");
-                    watch.update(session, key, |w| w.declared = false);
                     covered_wait_is_back(runs, &events, key).await;
                 }
-                Err(e) => warn!("{key}: the answered dialog did not lift the wait: {e}"),
             }
         }
+        Ok(Appended::NoOp { .. }) => watch.update(session, key, |w| w.read_at = None),
+        Err(e) => match declared {
+            Some(_) => warn!("{key}: the wait on its harness's dialog was not declared: {e}"),
+            None => warn!("{key}: the answered dialog did not lift the wait: {e}"),
+        },
     }
 }
 

@@ -351,12 +351,13 @@ pub(super) async fn parse_multipart_create_run(
         provisioning,
         env,
         extensions,
-        // A multipart `POST /runs` is a manual launch: the form already fetched
-        // before it opened, so nothing is refreshed here (#804, ADR-0070 §3).
+        // Decided at the create boundary, like a JSON `POST /runs`.
         source_fetch_error: None,
+        unread_remotes: Vec::new(),
         created_by: None,
         trigger_editor: None,
         provenance: None,
+        session: None,
     };
     Ok((req, attachments))
 }

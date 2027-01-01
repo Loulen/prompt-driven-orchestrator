@@ -16,29 +16,29 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pdo_extension_api::{AssignmentRefusal, AssignmentRequest, RunnerId};
-use pdo_pipeline::domain::pipeline::PipelineDef;
-use pdo_runner::application::registry::Placed;
+use pdo_extension_api::RunnerId;
 use pdo_runner::application::relay::RunOwner;
 use tracing::{error, info, warn};
 
-use crate::application::create_run::CreateRunRequest;
 use crate::application::events::{append_event, archived_run_ids, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
 use crate::domain::runner_loss::lost_reason;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{LapAtWork, RunState};
 use crate::Runs;
 
 mod declared_stop;
 mod floor;
+mod new_run;
 mod rebinding;
 mod reconnect;
 mod relaunch;
 
 pub(crate) use floor::UnderFloor;
+pub(crate) use new_run::{assign_new_run, would_assign_new_run, Assigned, NewRun};
 pub(crate) use rebinding::Rebinding;
 pub use reconnect::consume_declarations;
 pub use relaunch::Moved;
@@ -53,78 +53,6 @@ pub(crate) fn owner_of(state: &RunState) -> RunOwner {
     RunOwner {
         actor: state.created_by.clone(),
         project: state.project_id.clone(),
-    }
-}
-
-/// What the creation of a Run decided about its Runner.
-#[derive(Default)]
-pub(crate) struct Assigned {
-    pub runner: Option<RunnerId>,
-    /// How its provider names that Runner to people.
-    pub name: Option<String>,
-    /// No Runner has a place for it yet (API 0.46): it is created, and waits.
-    pub waits: bool,
-}
-
-impl Assigned {
-    /// It runs on the embedded Runner, now.
-    pub fn is_embedded(&self) -> bool {
-        self.runner.is_none() && !self.waits
-    }
-}
-
-/// The new Run whose Affectation is asked.
-pub(crate) struct NewRun<'a> {
-    pub run_id: &'a str,
-    /// Its repository; `None` for a Run sans dépôt, which has no git to clone
-    /// and stays on the embedded Runner (CORE-383).
-    pub repo: Option<&'a Path>,
-    pub project: Option<&'a str>,
-    pub req: &'a CreateRunRequest,
-    pub pipeline: &'a PipelineDef,
-    pub sandboxed: bool,
-}
-
-/// Ask the provider (if any) where the new Run runs, under the Plancher
-/// imposé `floor`. Before any of its workspace exists: the registry routes its
-/// creation there. `Err`: the provider refuses the Run (API 0.46), which is
-/// not created.
-pub(crate) async fn assign_new_run(
-    runs: &Runs,
-    new: NewRun<'_>,
-    floor: &UnderFloor,
-) -> Result<Assigned, AssignmentRefusal> {
-    let NewRun { run_id, req, .. } = new;
-    let mut request = AssignmentRequest::new(run_id)
-        .in_project(new.project.map(String::from))
-        .by(req.created_by.clone())
-        .sandboxed(new.sandboxed);
-    if runs.runners().has_provider() && new.repo.is_some() {
-        // CORE-432: the harness its Agent resolves to, the Défaut being its
-        // author's (the Trigger's last editor for a fired Run); CORE-444: and
-        // every harness its nodes resolve to.
-        let harnesses = crate::application::agent_chain::run_harnesses(
-            runs,
-            new.project,
-            req.trigger_editor.as_ref().or(req.created_by.as_ref()),
-            req.agent_choice.as_ref(),
-            req.harness.as_deref(),
-            Some(new.pipeline),
-        )
-        .await;
-        request = harnesses.asked_in(request);
-    }
-    match floor.place(runs.runners(), request, new.repo) {
-        Placed::On(affectation) => Ok(Assigned {
-            runner: affectation.runner,
-            name: affectation.name,
-            waits: false,
-        }),
-        Placed::Waits(_) => Ok(Assigned {
-            waits: true,
-            ..Assigned::default()
-        }),
-        Placed::Refused(refusal) => Err(refusal),
     }
 }
 
@@ -185,7 +113,8 @@ pub(crate) async fn record_assignment_with(
     }
 }
 
-/// The Run creation (from the repository `repo`) failed after its
+/// The Run creation (from its root `repo`: its repository, or its run dir
+/// without one) failed after its
 /// Affectation: the branch pushed for its Runner is deleted from the remote,
 /// the Affectation forgotten, and the provider that assigned it told
 /// ([`RunnerProvider::forget`](pdo_extension_api::RunnerProvider::forget)).
@@ -221,32 +150,31 @@ impl Runs {
 
     async fn restore_assignments(&self) -> anyhow::Result<()> {
         let archived = archived_run_ids(self).await;
-        for run_id in self.store.run_ids().await? {
+        for run_id in self.store.run_ids(Sessions::Shown).await? {
             if archived.contains(&run_id) {
                 continue;
             }
             // A journal that cannot be read: its Run is said live to every
             // Runner, never tidied on a read error (ADR-0136).
-            let Some(state) = load_events(self, &run_id)
-                .await
-                .ok()
-                .and_then(|events| projection::project(&events))
-            else {
+            let events = load_events(self, &run_id).await.unwrap_or_default();
+            let Some(state) = projection::project(&events) else {
                 self.runners().mark_unread(&run_id);
                 continue;
             };
             if state.status == crate::domain::state::RunStatus::Archived {
                 continue;
             }
-            // Set aside (ADR-0133): its workspace stays on the Runner it left.
-            if let Some(left) = state
-                .affectation
-                .set_aside
-                .as_ref()
-                .and_then(|a| a.runner.as_ref())
-            {
-                self.runners()
-                    .set_aside_from(&run_id, &RunnerId::new(left.clone()));
+            // Set aside (ADR-0133), or ended so: its workspace stays on the
+            // Runner it left.
+            let aside = state.affectation.set_aside.as_ref();
+            let left = aside
+                .and_then(|a| a.runner.as_deref())
+                .or_else(|| crate::domain::departure::ended_set_aside_from(&events));
+            if let Some(left) = left {
+                self.runners().set_aside_from(&run_id, &RunnerId::new(left));
+                if state.status.is_terminal() {
+                    self.runners().mark_ended(&run_id);
+                }
             }
             let (Some(runner), Some(workspace)) = (
                 &state.affectation.runner,

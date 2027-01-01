@@ -44,6 +44,8 @@ impl DaemonConfig {
                 .ok()
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from),
+            // Not an env var: `Config::with_sandbox_pdo_bin`.
+            sandbox_pdo_bin: None,
             price_source_url: std::env::var("PDO_PRICE_SOURCE_URL")
                 .ok()
                 .filter(|s| !s.is_empty()),

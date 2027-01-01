@@ -4,6 +4,7 @@ import type { HarnessCatalog, HarnessOption } from "../../harness/model/catalog"
 import {
   agentTag,
   answerSeenKey,
+  asideLine,
   choiceCombination,
   choiceLabel,
   countdown,
@@ -13,7 +14,9 @@ import {
   initialChoice,
   installedCatalog,
   isRunnable,
+  offeredCatalog,
   pipelineDoctorQuestion,
+  refusalBanner,
   runnableProfiles,
 } from "./supportAgent";
 
@@ -111,6 +114,42 @@ describe("the support agent's idleness and answers", () => {
     const agent = { choice: { mode: "custom" as const, harness: "claude" }, label: "Custom", harness: "claude", model: null, effort: null, opened_at: "T1" };
     expect(answerSeenKey({ session: "pdo-support-operator", alive: true, agent })).toBe("pdo-support-operator@T1");
     expect(answerSeenKey({ session: "pdo-support-operator", alive: false, agent: null })).toBeNull();
+  });
+});
+
+describe("with Runners provided", () => {
+  it("offers every harness: a Runner may carry one this machine lacks", () => {
+    const offered = offeredCatalog(catalog, true);
+    const last = { mode: "profile", profile_id: "gpt" } as const;
+    expect(installedCatalog(offered).builtin.map((h) => h.name)).toEqual(["claude", "copilot"]);
+    expect(initialChoice(last, profiles, offered)).toEqual(last);
+    expect(offeredCatalog(catalog, false)).toBe(catalog);
+  });
+});
+
+describe("refusalBanner", () => {
+  const refusal = { code: "no_runner", harness: "claude", reason: "No Runner is connected", remedy: "Connect one." };
+  it("names the harness no Runner carries, else says there is no Runner", () => {
+    expect(refusalBanner(refusal)).toEqual({
+      title: "The support agent has no Runner to run on",
+      text: "No Runner is connected. Connect one.",
+    });
+    expect(refusalBanner({ ...refusal, code: "harness_not_carried" }).title).toBe("No Runner carries claude");
+    expect(refusalBanner({ ...refusal, code: "harness_not_installed" }).title).toBe("claude is not installed on this machine");
+    expect(refusalBanner({ code: "unknown_profile", harness: null, reason: "no agentic profile `x`", remedy: null })).toEqual({
+      title: "This agent cannot open",
+      text: "no agentic profile `x`",
+    });
+  });
+});
+
+describe("asideLine", () => {
+  it("says after how long it was set aside, and where it resumes", () => {
+    const aside = { idle_secs: 1800, resuming: false, refusal: null };
+    expect(asideLine(aside, "aws-1")).toBe("Set aside after 30 min without a question. It keeps its conversation.");
+    expect(asideLine({ ...aside, idle_secs: null }, "aws-1")).toBe("Set aside. It keeps its conversation.");
+    expect(asideLine({ ...aside, resuming: true }, "aws-1")).toBe("Resuming on aws-1…");
+    expect(asideLine({ ...aside, resuming: true }, null)).toBe("Resuming…");
   });
 });
 

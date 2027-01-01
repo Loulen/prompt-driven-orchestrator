@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use ts_rs::TS;
 
-use pdo_kernel::extension_host::GitCredentials;
+use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 
 use super::remote::{remote_host, shown_remote};
 
@@ -111,6 +111,14 @@ pub fn same_remote(a: &str, b: &str) -> bool {
         format!("{}{path}", head.to_ascii_lowercase())
     }
     key(a) == key(b)
+}
+
+/// Whether two addresses are known to name the same repository: written the
+/// same, or led to the same place by this machine's git settings. `false` says
+/// nothing more: without such a setting, the `https` and the `ssh` address of
+/// one repository are not known to be one.
+pub fn same_repository(a: &GitAddress, b: &GitAddress) -> bool {
+    same_remote(&a.written, &b.written) || same_remote(a.reached(), b.reached())
 }
 
 /// Why a full clone did not produce a repository.
@@ -359,6 +367,27 @@ mod tests {
             "git@GitHub.com:acme/App.git",
             "git@github.com:acme/App"
         ));
+    }
+
+    #[test]
+    fn addresses_written_the_same_or_led_to_one_place_are_one_repository() {
+        let mirror = "ssh://git@mirror.test/acme/app.git";
+        let typed = GitAddress::new("https://h/acme/app");
+        let https = GitAddress::new("https://h/acme/app.git").rewritten_to(mirror);
+        let scp = GitAddress::new("git@h:acme/app.git").rewritten_to(mirror);
+        let reached = GitAddress::new(mirror);
+        // Its rewriting sends it elsewhere than the one led to its address.
+        let moved = GitAddress::new(mirror).rewritten_to("https://far.test/acme/app.git");
+        for (a, b, same) in [
+            (&typed, &https, true),
+            (&https, &reached, true),
+            (&https, &scp, true),
+            (&typed, &scp, false),
+            (&https, &moved, false),
+        ] {
+            assert_eq!(same_repository(a, b), same, "{a:?} {b:?}");
+            assert_eq!(same_repository(b, a), same, "{b:?} {a:?}");
+        }
     }
 
     #[test]

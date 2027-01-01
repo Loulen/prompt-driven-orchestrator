@@ -1,5 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from "react";
-import { LoaderCircle, Moon, Zap } from "lucide-react";
+import { Bot, LoaderCircle, Moon, Zap } from "lucide-react";
 import type { ElementMarks } from "../../../hooks/useElementMarks";
 import type { NodeProgress } from "../../../shared/generated/NodeProgress";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
@@ -17,8 +17,9 @@ import type { ChildCounts } from "../../model/orchestration";
 import { useRunCost } from "../../store/runCosts";
 import { waitingLine } from "../../model/runStatus";
 import { preparationFailureLine, preparationLine } from "../../model/runPreparation";
-import { SET_ASIDE_TIP, setAsideListLine } from "../../model/setAside";
+import { setAsideListLine, setAsideTip } from "../../model/setAside";
 import { incompleteRowLine } from "../../model/archiveIncomplete";
+import { openedFrom } from "../../model/listedSessions";
 
 /**
  * CORE-377 — `text` with the letters at `hits` underlined in the ruby accent:
@@ -55,7 +56,8 @@ export function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
  * accent round once ticked.
  */
 /**
- * The start of a row's second line: its pipeline; a waiting Run's place in
+ * The start of a row's second line: its pipeline (what opened it, for a Run de
+ * session, set aside or not: its moon says so); a waiting Run's place in
  * the queue instead (API 0.46); a Run en préparation, where and how far;
  * a Run whose preparation failed, why (CORE-442); a Run set aside, where its
  * Reprise stands (ADR-0133). The full line is its tooltip: the list's width
@@ -81,7 +83,7 @@ export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: num
       </span>
     );
   }
-  if (run.set_aside) {
+  if (run.set_aside && !run.session) {
     const line = setAsideListLine(run.set_aside);
     return (
       <span className="lp-pipe" title={line} data-testid="run-set-aside" data-phase={run.set_aside.phase} {...marks}>
@@ -111,6 +113,17 @@ export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: num
       </span>
     );
   }
+  if (run.session) {
+    const opener = openedFrom(run.session);
+    return (
+      <span className="lp-pipe lp-opener" title={`Session opened from ${opener}`} data-testid="run-session-opener" {...marks}>
+        <Bot size={11} strokeWidth={1.75} aria-hidden />
+        <span className="lp-opener__text">
+          <Highlighted text={opener} hits={hits} />
+        </span>
+      </span>
+    );
+  }
   return (
     <span className="lp-pipe" title={run.pipeline_name} data-testid="run-pipeline-name" {...marks}>
       <Highlighted text={run.pipeline_name} hits={hits} />
@@ -126,7 +139,7 @@ export function SetAsideMark({ run }: { run: RunListEntry }) {
   const phase = run.set_aside?.phase;
   if (phase !== "set_aside" && phase !== "waiting") return null;
   return (
-    <span className="lp-mark" title={SET_ASIDE_TIP} aria-label="Set aside" role="img" data-testid="run-set-aside-mark">
+    <span className="lp-mark" title={setAsideTip(run.set_aside)} aria-label="Set aside" role="img" data-testid="run-set-aside-mark">
       <Moon size={11} strokeWidth={1.75} aria-hidden />
     </span>
   );

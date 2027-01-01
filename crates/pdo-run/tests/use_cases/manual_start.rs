@@ -98,6 +98,7 @@ async fn seeded(setup: &Setup) -> Seeded {
             tmux_cmd_override: None,
             docker_cmd_override: setup.docker.map(Into::into),
             sandbox_home_override: Some(home.path().to_path_buf()),
+            pdo_bin_override: None,
             private_dirs: None,
         },
     ));

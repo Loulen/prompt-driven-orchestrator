@@ -7,12 +7,13 @@ use crate::domain::child_awaiting;
 use crate::domain::projection::project;
 use crate::domain::run_cost::tree::RunTree;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{RunState, RunStatus};
 
 /// Project every Run of `store` and apply the overlay. A Run whose log cannot
 /// be read is left out.
 pub async fn project_all_overlaid(store: &dyn EventStore) -> Vec<RunState> {
-    let Ok(run_ids) = store.run_ids().await else {
+    let Ok(run_ids) = store.run_ids(Sessions::Shown).await else {
         return Vec::new();
     };
     let mut states = project_runs(store, run_ids).await;
@@ -23,7 +24,7 @@ pub async fn project_all_overlaid(store: &dyn EventStore) -> Vec<RunState> {
 /// `run_id` and its descendants, projected without the overlay: what a
 /// gesture on a Run and its children needs, without the rest of the instance.
 pub async fn project_family(store: &dyn EventStore, run_id: &str) -> anyhow::Result<Vec<RunState>> {
-    let family = family_of(run_id, &store.summaries().await?);
+    let family = family_of(run_id, &store.summaries(Sessions::Shown).await?);
     Ok(project_runs(store, family).await)
 }
 
@@ -64,7 +65,7 @@ pub async fn overlay_child_awaiting(store: &dyn EventStore, run: &mut RunState) 
     if !store.has_children(&run.run_id).await {
         return;
     }
-    if let Ok(mut summaries) = store.summaries().await {
+    if let Ok(mut summaries) = store.summaries(Sessions::Shown).await {
         child_awaiting::overlay(&mut summaries);
         let lifted = summaries
             .iter()

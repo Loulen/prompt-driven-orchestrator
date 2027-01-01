@@ -2,6 +2,7 @@
  * The tabs of the editor: loading the list, opening, closing and switching pipelines, the selection.
  */
 
+import { renamesAnswered } from "./pipelineRows";
 import type { StoreApi } from "zustand";
 import type { PipelineScope } from "../model/pipeline";
 import { fetchRunPipeline } from "../../run/api/runPipeline";
@@ -41,6 +42,7 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
   loadPipelines: async () => {
     try {
       const pipelines = await fetchPipelines();
+      await renamesAnswered();
       set({ pipelines, pipelinesRefused: null });
     } catch (error) {
       // A refused read empties the list and says why (CORE-248); anything else keeps it.

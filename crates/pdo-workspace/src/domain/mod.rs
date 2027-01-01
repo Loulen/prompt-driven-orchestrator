@@ -12,5 +12,6 @@ pub mod launch_defaults;
 pub mod project;
 pub mod provisioning;
 pub mod remote;
+pub mod remote_reads;
 pub mod scaffold;
 pub mod worktree_layout;

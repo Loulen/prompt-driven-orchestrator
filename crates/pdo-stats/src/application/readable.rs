@@ -1,6 +1,6 @@
 //! What a reader of the Stats may count: the Runs it may read, with the same
 //! filter as the list of the Runs (`run` × `read` in the Projet recorded at
-//! the Run's launch), and the Triggers it may read (`trigger` × `read` in the
+//! the Run's launch, `session` × `read` for a Run de session), and the Triggers it may read (`trigger` × `read` in the
 //! Projet it launches its Runs in). A Projet's name only shows beside a Run,
 //! so a reader never sees the name of a Projet it reads no Run of.
 //!
@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use pdo_kernel::authorization::authorize_read;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use pdo_run::application::read_access::read_run;
+use pdo_run::application::read_access::read_of;
 
 use super::ports::{RunEvents, TriggerFires};
 
@@ -30,7 +30,7 @@ pub(crate) async fn readable_runs(
     Ok(Some(
         runs.into_iter()
             .filter(|run| {
-                let read = read_run(&run.run_id).in_projects(run.project_id.as_deref());
+                let read = read_of(&run.run_id, run.project_id.as_deref(), run.session.as_ref());
                 authorize_read(host, actor, &read).is_ok()
             })
             .map(|run| run.run_id)

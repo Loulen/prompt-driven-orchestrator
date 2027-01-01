@@ -16,7 +16,7 @@
 //! Nodes are named ([`RunNames`]), read the history of the Runs (the Runs of
 //! a period, [`HistoricRun`], their events, [`RunEvent`], and their Messages
 //! de pilotage, [`NodeSteering`]), and have the core
-//! hold agents and shells outside any Run ([`HostedSession`]), answer a Node
+//! hold agents without a Pipeline of a person ([`HostedSession`]), answer a Node
 //! that waits for a person on behalf of an Actor ([`NodeWrite`]) and lead a
 //! person to a Node ([`node_link`]), and offer Destinations de bug report
 //! that receive the reports people send there ([`BugReportDestination`]),
@@ -52,6 +52,7 @@
 mod actor;
 mod admission;
 mod assignment_refusal;
+mod assignment_request;
 mod authorization;
 mod bug_report;
 mod call;
@@ -66,11 +67,14 @@ mod entity;
 mod event;
 mod extension;
 mod extension_event;
+mod git_address;
 mod git_operation;
 mod harness_versions;
 mod host;
 mod hosted;
+mod hosted_aside;
 mod hosted_event;
+mod hosted_open;
 mod intern;
 mod launch;
 mod manifest;
@@ -88,6 +92,7 @@ mod run_private_dir;
 mod run_view;
 mod runner;
 mod runner_capacity;
+mod runner_link;
 mod runner_mode_args;
 mod sandbox_floor;
 mod session;
@@ -95,11 +100,13 @@ mod session_cap;
 mod set_aside;
 mod skill;
 mod ui;
+mod unfit_runner;
 mod wait_reason;
 
 pub use actor::Actor;
 pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
 pub use assignment_refusal::AssignmentRefusal;
+pub use assignment_request::AssignmentRequest;
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
 pub use call::{
@@ -123,18 +130,20 @@ pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};
 pub use extension::Extension;
 pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
+pub use git_address::GitAddress;
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
 pub use harness_versions::{HarnessVersions, HarnessVersionsRead};
 pub use host::Host;
 pub use hosted::{
-    EndReason, HostedConfig, HostedFolder, HostedGesture, HostedKind, HostedRefusal, HostedSession,
-    HostedState, LiveArtifact, OpenSession, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM,
-    MIN_TERMINAL_ZOOM,
+    EndReason, HostedConfig, HostedGesture, HostedKind, HostedRefusal, HostedSession, HostedState,
+    LiveArtifact, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
+pub use hosted_aside::{HostedAsidePhase, HostedSetAside};
 pub use hosted_event::{
     HostedLiveArtifactsChanged, HostedSessionChanged, HostedSessionForgotten,
     HOSTED_LIVE_ARTIFACTS_CHANGED, HOSTED_SESSION_CHANGED, HOSTED_SESSION_FORGOTTEN,
 };
+pub use hosted_open::{HostedFolder, OpenSession, SessionOrigin};
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
 pub use merge_state::{
@@ -146,7 +155,7 @@ pub use node_write::{
     NODE_NOT_WAITING_MESSAGE, NODE_WRITE_FAILED, NODE_WRITE_INVALID, NODE_WRITE_MAX_BYTES,
     NODE_WRITE_REFUSED, NODE_WRITE_UNAVAILABLE,
 };
-pub use operation::{Operation, ResourceKind, Verb};
+pub use operation::{Operation, Place, ResourceKind, Verb};
 pub use pipeline_harnesses::{
     HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
 };
@@ -163,11 +172,9 @@ pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
-pub use runner::{
-    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
-    RunnerProvider,
-};
+pub use runner::{Assignment, RunnerId, RunnerProvider};
 pub use runner_capacity::{RunnerCapacity, RunnerCapacityLine, RunnerCapacityTone};
+pub use runner_link::{FrameLink, FrameSink, LinkDown, RunnerFrame};
 pub use runner_mode_args::RunnerModeArgs;
 pub use sandbox_floor::SandboxFloor;
 pub use session::{
@@ -187,6 +194,7 @@ pub use ui::{
     UiContribution, UiContributions, UiElement, UiElementKind, UiLocation, UiSlot, When, UI_MODULE,
     UI_MODULE_MAJOR,
 };
+pub use unfit_runner::UnfitRunner;
 pub use wait_reason::WaitReason;
 
 pub use axum;
@@ -263,5 +271,17 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Dossier privé of a Run only added `RUN_PRIVATE_DIR`,
 /// `Extension::runner_private_dirs` and `RunnerPrivateDirs`; the Secrets
 /// confiés only added `RUN_SECRETS_DIR` and the provided methods
-/// `RunnerPrivateDirs::put_secret`, `secret_names` and `remove_secrets`).
+/// `RunnerPrivateDirs::put_secret`, `secret_names` and `remove_secrets`; a
+/// Runner that gives no Sandbox only added `RunnerProvider::no_sandbox` and
+/// `embedded_takes_runs`; the button of a wait's reason only added `WaitReason::link_label`;
+/// a Run without a repository on a provided Runner only added
+/// `AssignmentRequest::without_repository`, `AssignmentRequest::unfit` and
+/// `UnfitRunner`; the sessions executed by a Run only added
+/// `HostedFolder::RepositoryCopy`, `HostedFolder::Empty`,
+/// `Host::hosted_path_refused`, `HostedSession::waiting`, `question_hooks` and
+/// `run_id`, and `AssignmentRequest::session`; a session set aside only added
+/// `HostedSession::set_aside`, `HostedSetAside`, `HostedAsidePhase` and
+/// `Host::resume_session`; the support agent executed by a Run only added
+/// `AssignmentRequest::holds_no_place`, `RunnerProvider::would_assign` and
+/// `AssignmentRefusal::HARNESS_NOT_CARRIED`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

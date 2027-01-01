@@ -1,0 +1,30 @@
+
+ Warning: fd not found. Offline mode enabled, skipping download.
+
+ Warning: tmux extended-keys is off. Modified Enter keys may not work. Add `set -g extended-keys
+ on` to ~/.tmux.conf and restart tmux.
+
+
+ Check every Run
+
+
+ Looking.
+
+ ────────────────────────────────────────────────────────────────────────────────
+
+ Steering: And only
+ ↳ Alt+Up to edit all queued messages
+
+── ⠋ Working ──────────────────────────────── ↑ 3 more ─────────────────────────────────────────────
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 11
+line 12
+───────────────────────────────────────────── ↓ 1 more ─────────────────────────────────────────────
+~/work
+1.0%/128k (auto)                                                                     (demo) scripted

@@ -14,13 +14,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pdo_harness::probes::{question_tool, QuestionAnswer};
-use pdo_kernel::authorization::{authorize, Denied};
+use pdo_kernel::authorization::Denied;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::Actor;
 use tokio::sync::Mutex;
 use tracing::info;
 
-use crate::application::declared_wait::node_target;
+use crate::application::pilot_guard::authorize_text;
 use crate::application::ports::{
     NoRunProjects, NodeQuestions, NodeWaits, QuestionLookup, RunProjects, Tmux,
 };
@@ -155,10 +155,15 @@ impl AnswerQuestion {
             index,
             answers,
         } = command;
-        let operation = Operation::new(ResourceKind::Node, Verb::Action("send_text".into()))
-            .on(node_target(&run_id, &node_id))
-            .in_projects(self.projects.projects_of_run(&run_id).await);
-        authorize(self.host.as_ref(), actor, &operation).map_err(AnswerQuestionError::Refused)?;
+        authorize_text(
+            self.host.as_ref(),
+            self.projects.as_ref(),
+            actor,
+            &run_id,
+            &node_id,
+        )
+        .await
+        .map_err(AnswerQuestionError::Refused)?;
         let _turn = self.one_at_a_time.lock().await;
 
         let facts = self

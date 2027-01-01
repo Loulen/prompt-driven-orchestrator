@@ -7,6 +7,7 @@ use pdo_extension_api::{
 };
 
 use crate::domain::state::{NodeStatus, RunState, RunStatus};
+use pdo_session::domain::names::HOSTED_NODE;
 
 /// Why no node of a Run set aside is launched: only a person resumes it.
 pub const HOLDS_ITS_NODES: &str =
@@ -145,9 +146,9 @@ pub fn check_with(
             return Err(SetAsideRefusal::new(
                 SET_ASIDE_CANNOT_RESUME,
                 format!(
-                    "the node {} cannot resume its conversation (its harness does not resume a \
+                    "{} cannot resume its conversation (its harness does not resume a \
                      session by its identity)",
-                    node.node_id
+                    named(&node.node_id)
                 ),
             )
             .on_node(&node.node_id));
@@ -159,7 +160,7 @@ pub fn check_with(
     {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,
-            format!("the node {} is at work", working.node_id),
+            format!("{} is at work", named(&working.node_id)),
         )
         .on_node(&working.node_id));
     }
@@ -168,10 +169,7 @@ pub fn check_with(
     if let Some(working) = live.iter().find(|node| !cutting && node.background_open) {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,
-            format!(
-                "the node {} has background work still open",
-                working.node_id
-            ),
+            format!("{} has background work still open", named(&working.node_id)),
         )
         .on_node(&working.node_id));
     }
@@ -183,8 +181,8 @@ pub fn check_with(
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,
             format!(
-                "the node {} waits for a session slot to start",
-                throttled.node_id
+                "{} waits for a session slot to start",
+                named(&throttled.node_id)
             ),
         )
         .on_node(&throttled.node_id));
@@ -208,22 +206,125 @@ pub fn check_with(
     Ok(nodes)
 }
 
+/// How people read the node `node_id` in a refusal: the agent of a session has
+/// no name of a node.
+pub fn named(node_id: &str) -> String {
+    match node_id {
+        HOSTED_NODE => "the agent of the session".to_string(),
+        node_id => format!("the node {node_id}"),
+    }
+}
+
+/// Whose agent reads the message of its resume: that of a node knows its Run,
+/// that of a session only its session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    Run,
+    Session,
+}
+
+impl Whose {
+    /// Whose agent the node `node_id` runs.
+    pub fn of_node(node_id: &str) -> Self {
+        match node_id {
+            HOSTED_NODE => Self::Session,
+            _ => Self::Run,
+        }
+    }
+
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Run => "Run",
+            Self::Session => "session",
+        }
+    }
+
+    /// What its agent is told of its `folder` where it resumes.
+    fn folder(self, folder: FolderThere, as_left: &str) -> String {
+        match (folder, self) {
+            (FolderThere::AsLeft, _) => format!(" and your files as they stood {as_left}."),
+            (FolderThere::Empty, Self::Run) => format!(". {FOLDER_EMPTY}"),
+            (FolderThere::Empty, Self::Session) => format!(". {SESSION_FOLDER_EMPTY}"),
+        }
+    }
+}
+
 /// The refusal of a node whose conversation the daemon's mirror lacks.
 pub fn no_conversation(node_id: &str) -> SetAsideRefusal {
     SetAsideRefusal::new(
         SET_ASIDE_NO_CONVERSATION,
-        format!("the conversation of the node {node_id} is not in the daemon's mirror"),
+        format!(
+            "the conversation of {} is not in the daemon's mirror",
+            named(node_id)
+        ),
     )
     .on_node(node_id)
 }
 
+/// What a Run finds of its files where it resumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderThere {
+    /// Its files as it left them: its Point de reprise restored, or, for a
+    /// Run sans dépôt, the folder it left there.
+    AsLeft,
+    /// Nothing: a Run sans dépôt keeps no Point de reprise of its folder.
+    Empty,
+}
+
+/// What an agent whose folder is empty where it resumes is told of it.
+pub const FOLDER_EMPTY: &str =
+    "This Run has no repository, so its working folder did not follow: it is empty now, whatever \
+     you had written there is gone. Your conversation, your inputs and your artifacts (your \
+     outputs, your live artifacts) are there: make again what you still need.";
+
+/// [`FOLDER_EMPTY`], to the agent of a session.
+pub const SESSION_FOLDER_EMPTY: &str =
+    "This session has no repository, so its working folder did not follow: it is empty now, \
+     whatever you had written there is gone. Your conversation and your live artifacts are there: \
+     make again what you still need.";
+
+/// What the agent of a session without a repository reads at its launch where
+/// its place may be given back: only its live artifacts (`live_dir`) follow it.
+pub fn session_folder_may_not_last(live_dir: &str) -> String {
+    format!(
+        "This session has no repository, and it may resume on another machine once it has waited \
+         for a person: its working folder is empty there, only your conversation and your live \
+         artifacts follow. Write whatever matters in your live artifacts folder, `{live_dir}/` \
+         (`PDO_LIVE_DIR`), as you go."
+    )
+}
+
+/// Where a session resumed on another machine finds what its launch prompt
+/// named by absolute path: its `working_dir`, and the folder of `run_id`
+/// (`run_dir`), as its Runner sees them. Its conversation only knows the
+/// former ones.
+pub fn folders_now(run_id: &str, working_dir: &str, run_dir: &str) -> String {
+    format!(
+        "Your working directory is `{working_dir}`. Every absolute path your prompt gave in the \
+         folder of this Run (`.../{run_id}/...`: your inputs, your outputs, your live artifacts) \
+         is now under `{run_dir}/`: read and write there, never at a former path."
+    )
+}
+
+/// [`folders_now`], to the agent of a session: it knows its live artifacts
+/// folder by `PDO_LIVE_DIR`.
+pub fn session_folders_now(working_dir: &str, live_dir: &str) -> String {
+    format!(
+        "Your working directory is `{working_dir}`, your live artifacts folder (`PDO_LIVE_DIR`) \
+         `{live_dir}`: read and write there, never at a former path."
+    )
+}
+
 /// What a session resumed after its Run was set aside reads first: where it
-/// was, where it is, the `news` of the secret it requested, and the person's
-/// answer when there is one (after a blank line, so it reads as the person's
-/// turn).
+/// was, where it is and what is in its `folder`, where its paths are
+/// (`folders`, [`folders_now`]), the `news` of the secret it requested, and
+/// the person's answer when there is one (after a blank line, so it reads as
+/// the person's turn).
 pub fn resumed_message(
+    whose: Whose,
     from: Option<&str>,
     to: &str,
+    (folder, folders): (FolderThere, &str),
     news: Option<&str>,
     answer: Option<&str>,
 ) -> String {
@@ -237,10 +338,12 @@ pub fn resumed_message(
         (None, Some(_)) => "The person's answer follows.".to_string(),
         (None, None) => "Nobody answered yet: wait for the person's answer as before.".to_string(),
     };
+    let files = whose.folder(folder, "at your last turn end");
+    let noun = whose.noun();
     let head = format!(
-        "PDO set this Run aside while it waited for a person: its session was stopped and \
-         {from}it resumes now on Runner `{to}`, with your conversation and your files as they \
-         stood at your last turn end. Your working directory may have changed. {then}"
+        "PDO set this {noun} aside while it waited for a person: its session was stopped and \
+         {from}it resumes now on Runner `{to}`, with your conversation{files} \
+         {folders} {then}"
     );
     let head = pdo_harness::steering::runtime_message(&head);
     match answer {
@@ -250,19 +353,25 @@ pub fn resumed_message(
 }
 
 /// What a session cut at work by the Drain of its Runner reads first when
-/// it resumes (ADR-0133): where it was, where it is, and that its last
-/// command may have been cut.
-pub fn cut_message(from: Option<&str>, to: &str) -> String {
+/// it resumes (ADR-0133): where it was, where it is, where its paths are
+/// (`folders`, [`folders_now`]), and that its last command may have been cut.
+pub fn cut_message(
+    whose: Whose,
+    from: Option<&str>,
+    to: &str,
+    (folder, folders): (FolderThere, &str),
+) -> String {
     let from = match from {
         Some(from) => format!("Runner `{from}`"),
         None => "its Runner".to_string(),
     };
+    let files = whose.folder(folder, "when it was stopped");
+    let noun = whose.noun();
     pdo_harness::steering::runtime_message(&format!(
-        "PDO moved this Run off {from}, which was drained (stopped), while you were at work: \
-         your session was stopped and it resumes now on Runner `{to}`, with your conversation \
-         and your files as they stood when it was stopped. Your last command may have been \
-         cut: check what it did and run it again if needed. Your working directory may have \
-         changed. Carry on with your task."
+        "PDO moved this {noun} off {from}, which was drained (stopped), while you were at work: \
+         your session was stopped and it resumes now on Runner `{to}`, with your \
+         conversation{files} {folders} Your last command may have been cut: check what it did \
+         and run it again if needed. Carry on with your task."
     ))
 }
 
@@ -274,5 +383,7 @@ pub const ANSWER_MARK: &str = "[pdo-answer]";
 mod background_work_tests;
 #[cfg(test)]
 mod collection_tests;
+#[cfg(test)]
+mod message_tests;
 #[cfg(test)]
 mod tests;

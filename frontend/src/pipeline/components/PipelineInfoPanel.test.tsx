@@ -134,6 +134,11 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
     expect(tip).toContain("reference repository fetched");
   });
 
+  it("never says a Run without a repository was cloned", () => {
+    renderPanel(makeRun({ runner: "test-runner", runner_prepared_in_ms: 740, no_repo: true, target_repo: undefined }));
+    expect(screen.getByTestId("run-cloned")).toHaveTextContent("ready in 0.74 s");
+  });
+
   it("says nothing of a clone the Runner did not time", () => {
     renderPanel(makeRun({ runner: "test-runner" }));
     expect(screen.queryByTestId("run-cloned")).toBeNull();
@@ -863,6 +868,21 @@ describe("PipelineInfoPanel — a Run cut after a failed pre-cut fetch (#804)", 
   it("speaks of the source ref when the Run named no branch", () => {
     renderPanel(makeRun({ source_fetch_error: FETCH_ERROR } as Partial<RunState>));
     expect(screen.getByTestId("run-source-fetch-error")).toHaveTextContent("source ref");
+  });
+
+  it("names a remote the cut did not need and that was not read", () => {
+    const second = {
+      remote: "second",
+      url: "https://forge-b/acme/app.git",
+      host: "forge-b",
+      message: "The daemon's git credentials were refused for forge-b",
+    };
+    renderPanel(makeRun({ source_branch: "origin/main", unread_remotes: [second] }));
+    const box = screen.getByTestId("run-unread-remotes");
+    expect(box).toHaveTextContent("Remote not read");
+    expect(box).toHaveTextContent("second (forge-b)");
+    expect(box).toHaveTextContent(second.message);
+    expect(screen.queryByTestId("run-source-fetch-error")).toBeNull();
   });
 
   it("does not turn the Run red — it did not fail", () => {

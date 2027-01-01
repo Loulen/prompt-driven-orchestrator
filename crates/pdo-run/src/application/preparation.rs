@@ -4,18 +4,19 @@
 //!
 //! The Run is `Preparing` from its `RunPreparing` (its Runner, its phase):
 //! its branch is pushed, cloned there with its secondary repositories
-//! (`cloning`), then provisioned there (`provisioning`). Nothing of it
-//! starts meanwhile. Then its `RunAssigned` makes it `Running` and its first
-//! nodes start, as a waiting Run's do when it leaves the queue; or it fails,
-//! its `RunFailed` saying the cause of the clone (a refused one named as
-//! CORE-444 names it), and the provider frees its place. A Run stopped while
-//! it was prepared ends `Halted`, and the Runner frees what it took.
+//! (`cloning`; without a repository, its folder is made there), then
+//! provisioned there (`provisioning`). Nothing of it starts meanwhile. Then
+//! its `RunAssigned` makes it `Running` and its first nodes start, as a
+//! waiting Run's do when it leaves the queue; or it fails, its `RunFailed`
+//! saying the cause of the clone (a refused one named as CORE-444 names it),
+//! and the provider frees its place. A Run stopped while it was prepared ends
+//! `Halted`, and the Runner frees what it took.
 //!
 //! A daemon that restarts with Runs en préparation resumes each one on its
 //! Runner ([`Runs::resume_preparing_runs`]); one that can no longer be
 //! prepared fails with why. None is left `Preparing`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pdo_extension_api::RunnerId;
@@ -27,6 +28,7 @@ use crate::application::paths::effective_repo_root;
 use crate::application::run_queue::{failure_payload, failure_sentence};
 use crate::domain::event::EventKind;
 use crate::domain::projection;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{PreparationPhase, RunState, RunStatus};
 use crate::Runs;
 
@@ -38,40 +40,51 @@ pub const NO_PROVIDER_ANY_MORE: &str =
 
 impl Runs {
     /// The Run `run_id`, just made on the daemon, is prepared on `runner`
-    /// (`name` to people): its `RunPreparing`, then the preparation on a
-    /// detached task. Returns at once.
+    /// (`name` to people), `no_repo` without a repository: its
+    /// `RunPreparing`, then the preparation on a detached task. Returns at
+    /// once.
     pub(crate) async fn begin_preparation(
         self: &Arc<Self>,
         run_id: &str,
         runner: RunnerId,
         name: String,
+        no_repo: bool,
     ) {
-        self.preparing(run_id, &runner, &name, PreparationPhase::Cloning)
+        self.preparing(run_id, (&runner, &name), PreparationPhase::Cloning, no_repo)
             .await;
         info!("Run {run_id} is prepared on Runner `{name}`");
         let (runs, run) = (self.clone(), run_id.to_string());
         tokio::spawn(async move { runs.prepare(&run, runner, name).await });
     }
 
+    /// The Run `run_id`, rooted at `root`, will not be prepared on `runner`,
+    /// which its Affectation gave it: that Runner frees its place. Nothing
+    /// without one.
+    pub(crate) async fn never_prepared(&self, run_id: &str, runner: Option<RunnerId>, root: &Path) {
+        let Some(runner) = runner else {
+            return;
+        };
+        self.runners().record(run_id, Some(runner));
+        crate::application::affectation::forget_assignment(self, run_id, root).await;
+    }
+
     /// Record the phase the preparation of `run_id` on `runner` reached.
     async fn preparing(
         &self,
         run_id: &str,
-        runner: &RunnerId,
-        name: &str,
+        (runner, name): (&RunnerId, &str),
         phase: PreparationPhase,
+        no_repo: bool,
     ) {
-        emit_run_event(
-            self,
-            run_id,
-            EventKind::RunPreparing,
-            Some(serde_json::json!({
-                "runner": runner.as_str(),
-                "runner_name": name,
-                "phase": phase.word(),
-            })),
-        )
-        .await;
+        let mut payload = serde_json::json!({
+            "runner": runner.as_str(),
+            "runner_name": name,
+            "phase": phase.word(),
+        });
+        if no_repo {
+            payload["no_repo"] = true.into();
+        }
+        emit_run_event(self, run_id, EventKind::RunPreparing, Some(payload)).await;
     }
 
     /// Prepare `run_id` on `runner`: cloned, provisioned, then started; or
@@ -92,7 +105,9 @@ impl Runs {
         }
         if Self::provisions(&state) {
             if self.preparing_state(run_id).await.is_some() {
-                self.preparing(run_id, &runner, &name, PreparationPhase::Provisioning)
+                let no_repo = state.place.no_repo;
+                let phase = PreparationPhase::Provisioning;
+                self.preparing(run_id, (&runner, &name), phase, no_repo)
                     .await;
             }
             if let Err(e) = self.provision_on_runner(run_id, &state, repo).await {
@@ -176,7 +191,7 @@ impl Runs {
     /// (on a detached task each), or fails with why it cannot. None is left
     /// `Preparing`.
     pub async fn resume_preparing_runs(self: &Arc<Self>) {
-        let summaries = match self.store().summaries().await {
+        let summaries = match self.store().summaries(Sessions::Shown).await {
             Ok(summaries) => summaries,
             Err(e) => {
                 warn!("the Runs en préparation could not be read: {e:#}");

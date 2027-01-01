@@ -10,6 +10,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 
+use pdo_kernel::{Operation, Place, ResourceKind, Verb};
+
 use crate::domain::declared_wait::WaitFacts;
 use crate::domain::launch::ContainerExec;
 use crate::domain::pane::{PaneTarget, ReattachOutcome};
@@ -188,6 +190,16 @@ pub struct ShellTarget {
     pub sandbox: Option<Box<dyn ContainerExec>>,
 }
 
+impl ShellTarget {
+    /// Where the shell opens.
+    pub fn place(&self) -> Place {
+        match self.sandbox {
+            Some(_) => Place::Container,
+            None => Place::Machine,
+        }
+    }
+}
+
 /// The Runs a shell opens in. Implemented by the `run` side.
 pub trait RunShells: Send + Sync {
     fn shell_target<'a>(&'a self, run_id: &'a str)
@@ -232,10 +244,17 @@ pub trait RunProjects: Send + Sync {
     /// The Projets `run_id` is in; none for an unknown Run.
     fn projects_of_run<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Vec<String>>;
 
-    /// The Projets of the Session hébergée `session`, from its record (never
-    /// from its name); none by default and for a session not recorded.
-    fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
-        Vec::new()
+    /// Where the shell of `run_id` runs: in the Run's container, or on the
+    /// machine. `None` for an unknown Run, and by default.
+    fn shell_place_of_run<'a>(&'a self, _run_id: &'a str) -> BoxFuture<'a, Option<Place>> {
+        Box::pin(async { None })
+    }
+
+    /// `verb` on the Session hébergée `session`, as its record (never its
+    /// name) has it asked; on that name, in no Projet, by default and for a
+    /// session not recorded.
+    fn operation_on_hosted(&self, session: &str, verb: Verb) -> Operation {
+        Operation::new(ResourceKind::Session, verb).on(session)
     }
 
     /// The Garde de pilotage of the Session hébergée `session`, from its
@@ -296,29 +315,50 @@ impl RunProjects for NoRunProjects {
 
 /// The Projets of the session `session`: those of the Run it belongs to (a
 /// node's, a manager's, a run shell's), the one a Session hébergée is
-/// recorded in; none for an Agent de support or a name PDO does not give.
+/// recorded in; none for a name PDO does not give.
 pub async fn projects_of_session(projects: &dyn RunProjects, session: &str) -> Vec<String> {
-    use crate::domain::names::{parse_session_name, ParsedSession};
+    use crate::domain::names::{is_hosted_session, parse_session_name};
     match parse_session_name(session) {
-        Some(ParsedSession::Hosted) => projects.projects_of_hosted(session),
-        Some(parsed) => match parsed.run_id() {
-            Some(run_id) => projects.projects_of_run(run_id).await,
-            None => Vec::new(),
-        },
+        Some(_) if is_hosted_session(session) => {
+            projects.operation_on_hosted(session, Verb::Read).projects
+        }
+        Some(parsed) => projects.projects_of_run(parsed.run_id()).await,
         None => Vec::new(),
     }
 }
 
+/// `verb` on the session `session`, in its Projets, saying where its terminal
+/// runs when it is a run shell.
+pub async fn operation_on_session(
+    projects: &dyn RunProjects,
+    session: &str,
+    verb: Verb,
+) -> Operation {
+    use crate::domain::names::{is_hosted_session, parse_session_name, ParsedSession};
+    if is_hosted_session(session) {
+        return projects.operation_on_hosted(session, verb);
+    }
+    let operation = Operation::new(ResourceKind::Session, verb)
+        .on(session)
+        .in_projects(projects_of_session(projects, session).await);
+    let place = match parse_session_name(session) {
+        Some(ParsedSession::Shell { run_id }) => projects.shell_place_of_run(&run_id).await,
+        _ => None,
+    };
+    match place {
+        Some(place) => operation.in_place(place),
+        None => operation,
+    }
+}
+
 /// The Garde de pilotage of the session `session`: the one a Session
-/// hébergée is recorded with; none for a Run's session, an Agent de support
-/// or a name PDO does not give.
+/// hébergée is recorded with; none for any other session of a Run, or a name
+/// PDO does not give.
 pub fn pilot_guard_of_session(
     projects: &dyn RunProjects,
     session: &str,
 ) -> Option<pdo_kernel::Operation> {
-    use crate::domain::names::{parse_session_name, ParsedSession};
-    match parse_session_name(session) {
-        Some(ParsedSession::Hosted) => projects.pilot_guard_of_hosted(session),
-        _ => None,
-    }
+    crate::domain::names::is_hosted_session(session)
+        .then(|| projects.pilot_guard_of_hosted(session))
+        .flatten()
 }

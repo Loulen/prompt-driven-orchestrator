@@ -8,6 +8,7 @@ use ts_rs::TS;
 use super::views::NodeStateView;
 use super::*;
 use crate::domain::event::{EdgeInfo, NodeDefInfo};
+use crate::domain::session_run::opener;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, rename = "ProjectedRunState")]
@@ -30,9 +31,8 @@ pub struct RunState {
     /// Why the Run reached a non-green terminal state — the `reason` of its
     /// `RunFailed` / `RunSkipped` / `RunHalted` (#503).
     ///
-    /// Set on the terminal event and cleared by `RunResumed`, mirroring
-    /// `NodeState::failure_reason`: a Run being driven again must not still show
-    /// last time's cause.
+    /// Set on the terminal event and cleared by `RunResumed`, like `NodeState::failure_reason`:
+    /// a Run being driven again must not still show last time's cause.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub failure_reason: Option<String>,
@@ -242,15 +242,15 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_branch: Option<String>,
-    /// Why the **pre-cut fetch** of the Trigger fire that created this Run failed
-    /// (#804, ADR-0070 §1), frozen from the `RunStarted` payload.
-    ///
-    /// Set ONLY on a fired Run whose fetch did not happen: a manual Run's form
-    /// fetched before, a CLI-created child never does (ADR-0070 §3). **Not** a
-    /// failure signal: it drives a sentence, never `status` nor liveness.
+    /// Why the **pre-cut fetch** failed (#804, ADR-0070 §1), frozen from the
+    /// `RunStarted` payload. It drives a sentence, never `status` nor liveness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_fetch_error: Option<SourceFetchError>,
+    /// The remotes the cut did not need, that could not be read. Frozen too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<UnreadRemote>>", optional)]
+    pub unread_remotes: Vec<UnreadRemote>,
     /// The commit `pdo/run-<id>` was cut from at Run start — the run's fork point,
     /// FROZEN here from the `RunStarted` payload (#417), same immutability posture as
     /// `source_branch`/`harness`/`RepoPin.sha`. The stable 3-dot base for the LOC stat
@@ -306,7 +306,7 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub auto_fail: Option<bool>,
-    /// Provenance: the id of the Trigger that created this Run, if any.
+    /// The id of the Trigger that created this Run, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub triggered_by: Option<String>,
@@ -340,6 +340,11 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent_node_id: Option<String>,
+    /// What a Run de session was opened with; on the wire, only its opener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "opener::wire")]
+    #[ts(as = "Option<opener::SessionOpener>", optional)]
+    pub session: Option<Box<crate::domain::session_run::SessionRun>>,
     /// The Projet the Run was launched in (ADR-0087): chosen at launch, or
     /// inherited from the parent Run, frozen into `RunStarted` and never
     /// recomputed. `None` for a Run launched in no Projet. The Projet of
@@ -361,18 +366,14 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pipeline_version: Option<pdo_pipeline::domain::version::PipelineVersionRef>,
-    /// Cumulative count of `NodeStarted` events for this Run — i.e. how many
-    /// Claude Code NodeRun sessions it spawned (issue #100). A **raw** count,
-    /// not deduplicated by `(node, iter)`: a legal re-spawn at the same
-    /// `(node, iter)` (restart/recovery) counts again, so this is always ≥ the
-    /// number of distinct iterations shown. The Pipeline Manager emits no
-    /// `NodeStarted`, so it is excluded by construction.
     /// Sent review comments (#750, ADR-0067 §2), in send order, with their
     /// replies and resolution state. Folded from `review_comment_*` events; drafts
-    /// never reach here (browser-only). Empty — and byte-identically absent — for
-    /// every Run nobody reviewed.
+    /// never reach here (browser-only). Absent for every Run nobody reviewed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub review_comments: Vec<crate::domain::review_comment::ReviewComment>,
+    /// How many `NodeStarted` this Run logged (issue #100): a **raw** count, a
+    /// re-spawn at the same `(node, iter)` counts again. The Pipeline Manager
+    /// emits none.
     #[serde(default)]
     pub sessions_spawned: u64,
     /// Lines changed for the Run (issue #100). `None` (not `Some(0)`) when the
@@ -381,9 +382,8 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub loc: Option<LocStat>,
-    /// Estimated USD cost for the Run (issue #272), `None` without a transcript
-    /// (UI "—"). Derived on read ([`CostStat`]); archival leaves
-    /// `~/.claude/projects/` intact, so an archived Run keeps its cost.
+    /// Estimated USD cost for the Run (issue #272), `None` without a transcript (UI "—"). Derived
+    /// on read ([`CostStat`]); archival leaves `~/.claude/projects/` intact: its cost is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cost: Option<CostStat>,

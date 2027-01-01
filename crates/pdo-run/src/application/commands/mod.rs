@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
 use tracing::{error, info, warn};
 
-mod cancel;
+pub(crate) mod cancel;
 mod completion;
 mod conversation;
 mod hand_over;
@@ -32,6 +32,7 @@ mod reeval_pass;
 mod relaunch_dead;
 mod request;
 mod restart;
+mod resume_cut;
 mod resume_elsewhere;
 mod routing;
 mod skip;
@@ -54,7 +55,9 @@ use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, Spawn
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
-use crate::application::rearm_sandbox::{rearm_as, rearm_if, rearm_sandbox, rearm_to_reopen};
+use crate::application::rearm_sandbox::{
+    place_again, rearm_as, rearm_if, rearm_sandbox, rearm_to_reopen,
+};
 use crate::application::reopen::{append_reopen, IssuedCommand, OnEndedRun};
 use crate::application::scheduler::advance as run_advance;
 use crate::application::scheduler::frontmatter::resolve_completed_frontmatter;
@@ -63,6 +66,7 @@ use crate::application::scheduler::frontmatter::resolve_source_frontmatter;
 use crate::application::scheduler::interpreter as scheduler_interpreter;
 use crate::application::scheduler::interpreter::{ActionOutcome, SpawnDedup};
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
+use crate::application::session_run::access::NOT_ENDED;
 use crate::application::start_node::force_spawn_node;
 use crate::domain::loop_region;
 use crate::domain::restart_verdict;
@@ -120,6 +124,12 @@ impl Runs {
 
         if let Some(refusal) = unknown_target(self, &run_id, &cmd).await {
             return refusal;
+        }
+        // An archive stops what runs in its Run; the session of an extension
+        // is terminated by who may, never by its archive.
+        if matches!(cmd, RunCommand::CleanupRun(_)) && self.executes_a_live_session(&run_id) {
+            let body = serde_json::json!({ "error": NOT_ENDED });
+            return (StatusCode::CONFLICT, Json(body)).into_response();
         }
 
         let gesture_run = run_id.clone();

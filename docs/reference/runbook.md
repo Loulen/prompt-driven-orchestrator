@@ -28,6 +28,32 @@ the WAL. To copy the base, use SQLite (`sqlite3 pdo.db ".backup copy.db"`, or
 `VACUUM INTO 'copy.db'`), or stop the daemon and copy the three files together. WAL needs shared
 memory: a `pdo.db` on a network file system (NFS, SMB) is not supported.
 
+## Sessions an earlier version left open
+
+Up to 2.149, the sessions an extension opens and the support agents ran outside any Run, in tmux
+sessions of their own (`pdo-hosted-…`, `pdo-support-…`). Each is now a Run. At its first start, the
+daemon stops the ones still open, before it looks at anything else:
+
+- **An extension's session** is ended, and says so in its events (« Stopped by the update of PDO »). It
+  keeps its key, its Project, its configuration, its zoom and who started it. Relaunched, it opens as
+  a Run with that configuration, in the same folder, with a **new conversation**. Its former live
+  artifacts stay under `~/.pdo/hosted/` until it is relaunched or forgotten. A shell cannot be
+  relaunched, only forgotten.
+- **A support agent** is closed. The last choice of its person is proposed at the next opening.
+- **On the disk**, the folders of `~/.pdo/hosted/` no record names, and what PDO had written in those of
+  `~/.pdo/support/`, are removed. The files an agent or a person left there stay.
+
+Only what an earlier version recorded, or named as its own, is stopped, on the tmux server of this daemon:
+never a node, the shell of a Run, nor a session of another daemon. The next starts find nothing left
+and stop nothing. An agent at work is stopped too: to let one finish, wait for it before you update.
+The journal has a line for each:
+
+```bash
+journalctl --user -u pdo | grep 'earlier version'
+```
+
+A daemon started in a node of a Run stops none of them.
+
 ## Targets, by bounded context
 
 PDO is one crate per bounded context (ADR-0079), and a target starts with the crate:

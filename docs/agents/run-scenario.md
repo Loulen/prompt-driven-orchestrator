@@ -40,7 +40,8 @@ user's ports (5172, 5272, 6160, 6172…) and the caller's own daemon are refused
 ports the browsers block (in that range: 6566, 6665 to 6669, 6679, 6697). The command:
 
 - builds the branch's `pdo` (`cargo build`, incremental: a few seconds when nothing changed), so
-  the binary is never older than the branch;
+  the binary is never older than the branch; a port taken during that build is refused, and
+  the folder of the demo that took it is kept;
 - creates a fresh `HOME` under `/tmp/pdo-demo-<port>/home` (any previous one on that port is wiped)
   and runs the daemon from `~/.pdo/app` there, so its event log, pipelines, profiles and skill bank
   start empty;
@@ -70,7 +71,8 @@ ports the browsers block (in that range: 6566, 6665 to 6669, 6679, 6697). The co
   `PDO_DAEMON_URL=…`, `PDO=…` (the branch's `pdo`, not the one on your `PATH`) and a ready command.
 
 `TEST_EXT=1` starts `crates/pdo/tests/demo_daemon.rs` (the test extension, its routes under
-`/ext/test/…`, `pdo ext test echo`); its knobs are `PDO_*` variables, so they are never inherited:
+`/ext/test/…`, `pdo ext test echo`). It takes `BIND` too, and its containers get the branch's `pdo`,
+so a sandboxed Run completes there as on the bare daemon. Its knobs are `PDO_*` variables, so they are never inherited:
 pass them explicitly with `DEMO_ENV='PDO_TEST_INTEROP=1 PDO_TEST_EXTENSION_REFUSE=none'`.
 Its pipeline library is not the bare daemon's: see § 3, **Filesystem**.
 `DEMO_ENV` works for the bare daemon too; it may not set `HOME`, `PATH`, `PDO_PORT`, `PDO_BIND`,
@@ -108,6 +110,9 @@ own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-r
 Runner) changes where the next relaunch goes while the demo runs (CORE-528);
 `{"resume_to": "test-runner-b"}` where the next Reprise of a Run set aside goes, `null` for the Runner
 it left (CORE-737).
+To set a session of an extension aside (CORE-745), open it at `#/ext/test/topbar/end/hosted` in an empty folder
+or a copy of a repository: the list there sets it aside, says how far its resume went and resumes it
+with an answer or without (`POST /ext/test/sessions/<key>/resume` with `{"answer"?}`).
 `POST /ext/test/runners/relaunch-node` with `{"run_id": "<run>", "node_id": "<node>"}` relaunches a
 node lost with its Runner as the provider does, without a person: it answers
 `{"ok": true, "mechanism": "Resumed"|"Restarted"}`, or the refusal (`error`, `message`), once the
@@ -155,6 +160,13 @@ A **sandboxed** Run's container calls the daemon at `host.docker.internal:<port>
 bridge), which a loopback-only daemon refuses: its node can't `pdo complete` and stays running.
 Start the demo daemon with `BIND=0.0.0.0` (or `BIND_ALL=1`) for any journey that runs a sandbox. It then listens on
 your network too: stop it as soon as the journey ends.
+
+With a **rootless Docker** (`docker info` lists `rootless`), `BIND` is not enough: the host gateway is
+Docker's own network, not the machine, and the preparation fails with « cannot reach the PDO daemon ».
+Relay the port for the journey, from a `--network host` container listening on `172.17.0.1:<port>` to
+`<the machine's address>:<port>`. The container's user cannot write in the target repo either: open
+its rights (`chmod -R a+rwX <repo>`, again once the Run made its worktree). Both are the machine's
+limits, not product findings.
 
 If a precondition the journey lists isn't met, that's a **finding**: report it, don't try to "fix"
 the setup.

@@ -18,6 +18,8 @@ use super::guards::Loaded;
 pub(super) struct Worktree {
     pub(super) working_dir: PathBuf,
     pub(super) has_sub_worktree: bool,
+    /// A Run sans dépôt: `working_dir` is its `work/`.
+    pub(super) no_repo: bool,
     /// What this spawn created, reaped should it abort (#279). `None` on a reuse.
     pub(super) orphan_to_reap: Option<(PathBuf, String)>,
     pub(super) spawn_base_sha: Option<String>,
@@ -26,6 +28,23 @@ pub(super) struct Worktree {
     pub(super) node_provisioning: pdo_workspace::domain::provisioning::ProvisioningRules,
     pub(super) node_provisioning_plan:
         Option<pdo_workspace::domain::provisioning::ProvisioningPlan>,
+}
+
+impl Worktree {
+    /// Where the agent of a Run de session works: `working_dir` as it is.
+    pub(super) fn of_session(working_dir: PathBuf, no_repo: bool) -> Self {
+        Self {
+            working_dir,
+            has_sub_worktree: false,
+            no_repo,
+            orphan_to_reap: None,
+            spawn_base_sha: None,
+            reused_sub_worktree: false,
+            interrupted_git_ops: Vec::new(),
+            node_provisioning: Default::default(),
+            node_provisioning_plan: None,
+        }
+    }
 }
 
 pub(super) async fn prepare(
@@ -195,6 +214,7 @@ pub(super) async fn prepare(
 
     Ok(Worktree {
         working_dir,
+        no_repo,
         has_sub_worktree,
         orphan_to_reap,
         spawn_base_sha,

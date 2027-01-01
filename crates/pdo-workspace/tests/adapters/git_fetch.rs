@@ -1,10 +1,10 @@
 //! The fetch verb and the date it leaves, against a real origin (#802).
 
 use pdo_workspace::adapters::git::branches::list_branches;
-use pdo_workspace::adapters::git::fetch::{
-    fetch_all_remotes, fetch_all_remotes_within, fetch_in_flight,
-};
+use pdo_workspace::adapters::git::fetch::{fetch_in_flight, fetch_remotes};
 use pdo_workspace::adapters::git::fetch_head::last_fetch_at;
+use pdo_workspace::adapters::git::repository::{ref_exists, remotes};
+use pdo_workspace::application::FETCH_TIMEOUT;
 use pdo_workspace::domain::branches::FetchErrorKind;
 
 use std::time::{Duration, Instant};
@@ -84,18 +84,125 @@ async fn fetch_all_remotes_prunes_a_branch_that_vanished_upstream() {
     );
 }
 
-#[tokio::test]
-async fn fetch_all_remotes_names_a_repo_with_no_remote() {
+#[test]
+fn the_remotes_are_listed_origin_first_and_say_which_a_fetch_leaves_out() {
     let tmp = tempfile::tempdir().unwrap();
     init_test_repo(tmp.path());
-    let error = fetch_all_remotes(tmp.path(), &Default::default())
-        .await
-        .expect("a named reason");
+    assert_eq!(remotes(tmp.path()), Ok(vec![]), "a local repo has none");
+
+    run_git(tmp.path(), &["remote", "add", "a.dotted", "/srv/a.git"]);
+    run_git(tmp.path(), &["remote", "add", "origin", "/srv/o.git"]);
+    run_git(tmp.path(), &["config", "remote.a.dotted.skipFetchAll", "1"]);
+    let listed = remotes(tmp.path()).unwrap();
+    let said: Vec<_> = listed
+        .iter()
+        .map(|r| (r.name.as_str(), r.url(), r.skipped))
+        .collect();
     assert_eq!(
-        error.kind,
-        FetchErrorKind::NoRemote,
-        "a purely local repo is a legitimate case with its own name"
+        said,
+        [
+            ("origin", Some("/srv/o.git"), false),
+            ("a.dotted", Some("/srv/a.git"), true)
+        ]
     );
+}
+
+/// `work` with `origin` and `upstream`, both ahead of what it last fetched
+/// and both with the new tag `v1`, and a branch gone from `upstream`.
+fn two_moved_remotes() -> (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir) {
+    let (origin, work) = init_repo_with_remote();
+    let upstream = add_upstream_with_same_branch(work.path());
+    for remote in [&origin, &upstream] {
+        commit_n(remote.path(), 1, "moved");
+        run_git(remote.path(), &["tag", "v1"]);
+    }
+    run_git(upstream.path(), &["branch", "-D", "feature-remote-only"]);
+    (origin, upstream, work)
+}
+
+#[tokio::test]
+async fn several_remotes_are_all_read_and_each_pruned_of_its_own_branches() {
+    let (_origin, _upstream, work) = two_moved_remotes();
+    assert_eq!(
+        fetch_all_remotes(work.path(), &Default::default()).await,
+        None,
+        "the tag they share stops neither"
+    );
+    let has = |branch: &str| ref_exists(work.path(), &format!("refs/remotes/{branch}"));
+    assert!(!has("upstream/feature-remote-only"), "pruned");
+    assert!(
+        has("origin/feature-remote-only"),
+        "another remote's branch stays"
+    );
+    let fetched = std::fs::read_to_string(work.path().join(".git/FETCH_HEAD")).unwrap();
+    assert_eq!(
+        fetched.matches("branch 'main' of").count(),
+        2,
+        "one line per remote, none left from before: {fetched}"
+    );
+}
+
+#[tokio::test]
+async fn a_remote_that_fails_keeps_no_other_from_being_read() {
+    let (_origin, _upstream, work) = two_moved_remotes();
+    let env = Default::default();
+    let both = [remote_fetch("origin", &env), remote_fetch("upstream", &env)];
+    run_git(
+        work.path(),
+        &["remote", "set-url", "upstream", "/nonexistent/repo.git"],
+    );
+    let outcomes = fetch_remotes(work.path(), &both, FETCH_TIMEOUT).await;
+    assert!(
+        outcomes[0].is_none() && outcomes[1].is_some(),
+        "{outcomes:?}"
+    );
+    let main = branch_named(&list_branches(work.path()).unwrap(), "main").clone();
+    assert_eq!(main.behind, Some(1), "origin's new commit is there");
+}
+
+#[tokio::test]
+async fn the_date_stands_when_origin_fails_beside_a_remote_that_answers() {
+    let (_origin, _upstream, work) = two_moved_remotes();
+    run_git(work.path(), &["fetch", "--quiet", "origin"]);
+    let dated_at = last_fetch_at(work.path()).expect("a first successful fetch");
+    run_git(
+        work.path(),
+        &["remote", "set-url", "origin", "/nonexistent/repo.git"],
+    );
+    assert!(fetch_all_remotes(work.path(), &Default::default())
+        .await
+        .is_some());
+    assert_eq!(last_fetch_at(work.path()), Some(dated_at));
+}
+
+#[tokio::test]
+async fn silent_hosts_cost_the_timeout_once_and_leave_the_others_read() {
+    // A host that accepts and never answers: the reads share one deadline.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let (_origin, _upstream, work) = two_moved_remotes();
+    for name in ["mute-a", "mute-b"] {
+        let url = format!("http://127.0.0.1:{port}/{name}.git");
+        run_git(work.path(), &["remote", "add", name, &url]);
+    }
+    let env = crate::git_http::bare_env();
+    let all = ["origin", "mute-a", "mute-b", "upstream"].map(|name| remote_fetch(name, &env));
+    let started = std::time::Instant::now();
+    let within = std::time::Duration::from_secs(5);
+    let outcomes = fetch_remotes(work.path(), &all, within).await;
+    let elapsed = started.elapsed();
+    assert!(elapsed < within * 2, "one timeout for both: {elapsed:?}");
+    assert!(
+        outcomes[0].is_none() && outcomes[3].is_none(),
+        "{outcomes:?}"
+    );
+    for mute in &outcomes[1..3] {
+        assert_eq!(
+            mute.as_ref().map(|e| e.kind),
+            Some(FetchErrorKind::Timeout),
+            "{outcomes:?}"
+        );
+    }
 }
 
 #[tokio::test]

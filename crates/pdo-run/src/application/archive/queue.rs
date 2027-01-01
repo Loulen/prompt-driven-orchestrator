@@ -21,6 +21,7 @@ use super::teardown::{needs_teardown, tear_down};
 use crate::application::events::load_projected;
 use crate::application::paths::run_dir_of_summary;
 use crate::domain::run_summary::RunSummary;
+use crate::domain::session_run::scope::Sessions;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
@@ -204,7 +205,7 @@ pub(crate) fn holds_disk(state: &Runs, summary: &RunSummary) -> bool {
 /// Queue the teardown of every Run archived whose folders are still on the
 /// disk: a daemon stopped during a teardown, or an Archivage incomplet.
 pub async fn resume_teardowns(state: &Arc<Runs>) {
-    let summaries = match state.store().summaries().await {
+    let summaries = match state.store().summaries(Sessions::Shown).await {
         Ok(summaries) => summaries,
         Err(e) => {
             warn!("the teardowns to resume could not be listed: {e:#}");

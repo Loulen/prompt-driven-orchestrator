@@ -358,7 +358,7 @@ describe("ProjectsPanel", () => {
 
   it("refuses a start the daemon refuses, naming why", async () => {
     const refused =
-      "/home/me/pdo/repos/analytics already exists and is not a clone of https://github.com/acme/analytics.git";
+      "/home/me/pdo/repos/analytics already exists and was not cloned from https://github.com/acme/analytics.git";
     api.startClone.mockRejectedValue(new Error(refused));
     renderPanel({ entry: { projectId: "p1" } });
     await addRepository("Clone from a URL…");

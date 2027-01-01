@@ -5,6 +5,7 @@ import { leaveSettingsPage, openPage, usePages } from "../../shared/extensions/d
 import { Breadcrumb } from "../../shared/extensions/ExtensionPageHost";
 import ExtensionIcon from "../../shared/extensions/ExtensionIcon";
 import ExtensionSettingsPage from "../../shared/extensions/ExtensionSettingsPage";
+import SettingsPageMark from "../components/settingsSurface/SettingsPageMark";
 import type { SettingsRailEntry } from "../components/settingsSurface/SettingsRail";
 
 /** The page of `settings/page` the address bar names, if any. */
@@ -97,6 +98,7 @@ export function useSettingsExtensionPages({
             label={page.contribution.label}
           />
         ),
+        mark: <SettingsPageMark page={page} />,
       }),
     ),
     select,

@@ -58,6 +58,10 @@ impl RunnerSide {
         for session in &sessions {
             if let Some(exit) = self.pane_exit(session) {
                 let pane = self.tmux.capture(session);
+                // Launched again since: the dead pane was the earlier one's.
+                if self.launched_since(session, &seen) {
+                    continue;
+                }
                 self.tmux.kill(session);
                 ended.push((session.clone(), Some(exit), pane));
             }
@@ -84,28 +88,54 @@ impl RunnerSide {
             }
         }
         for (session, exit, pane) in ended {
-            let key = tracked.get(&session).and_then(|seen| {
-                let mut tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
-                (tentatives.get(&session) == Some(seen))
-                    .then(|| tentatives.remove(&session))
-                    .flatten()
-            });
-            if let Some(key) = key {
-                let reason =
-                    session_end_reason(&session, &self.options.name, exit, pane.as_deref());
-                info!("{key}: {reason}");
-                self.embedded.emit(RunnerEvent::SessionEnded {
-                    key,
-                    reason,
-                    host: host.clone(),
-                });
-            }
+            self.report_end(&session, (exit, pane), &tracked, &seen, &host);
         }
         self.embedded.emit(RunnerEvent::Heartbeat);
         self.report_sessions(probes, dead, &seen, host);
         if let Some(disk) = self.disk_report() {
             self.embedded.emit(disk);
         }
+    }
+
+    /// Tell the end of `session`, which a beat that looked when the sessions
+    /// were `seen` found dead, `tracked` saying the Tentative each ran. Not
+    /// that of one launched again since: the death is the earlier session's,
+    /// even when both run the same Tentative (a Reprise on the Runner it had
+    /// left). Sent with the sessions held, as [`Self::report_sessions`].
+    fn report_end(
+        &self,
+        session: &str,
+        (exit, pane): (Option<PaneExit>, Option<String>),
+        tracked: &HashMap<String, AttemptKey>,
+        seen: &HashMap<String, u64>,
+        host: &Option<HostDiagnostics>,
+    ) {
+        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        if sessions.launched_since(session, seen) {
+            return;
+        }
+        let key = tracked.get(session).and_then(|seen| {
+            let mut tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
+            (tentatives.get(session) == Some(seen))
+                .then(|| tentatives.remove(session))
+                .flatten()
+        });
+        let Some(key) = key else { return };
+        let reason = session_end_reason(session, &self.options.name, exit, pane.as_deref());
+        info!("{key}: {reason}");
+        self.embedded.emit(RunnerEvent::SessionEnded {
+            key,
+            reason,
+            host: host.clone(),
+        });
+    }
+
+    /// Whether `session` was launched again since the sessions were `seen`.
+    fn launched_since(&self, session: &str, seen: &HashMap<String, u64>) -> bool {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .launched_since(session, seen)
     }
 
     /// Send the `probes` of a beat that looked when the sessions were `seen`.

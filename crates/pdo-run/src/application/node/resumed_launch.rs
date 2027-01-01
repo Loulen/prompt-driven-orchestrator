@@ -1,6 +1,10 @@
 //! What a resumed session is launched with: asked by [`reattach`](super::reattach),
 //! or before it by a resume on another Runner (CORE-528).
 
+use pdo_runner::domain::contract::HostedLaunch;
+
+use crate::application::node::extension_launch::hosted_contribution;
+use crate::application::session_run::book::place_of;
 use crate::domain::state;
 use crate::Runs;
 
@@ -62,6 +66,13 @@ pub(crate) async fn resumed_launch(
     (harness_env, set_env): (Vars<'_>, Vars<'_>),
 ) -> ResumedLaunch {
     use crate::application::node::declared_env::{apply, session_names, DeclaredLayers};
+    if let Some(session) = &run_state.session {
+        // The agent of a session is given no declared variable.
+        return ResumedLaunch {
+            env: hosted_contribution(state, run_state, session, working_dir),
+            declared: Vec::new(),
+        };
+    }
     let mut env = crate::application::node::extension_launch::contribution(
         state,
         run_state,
@@ -76,6 +87,32 @@ pub(crate) async fn resumed_launch(
     let taken = session_names(Some(harness_env), false, set_env);
     let declared = apply(&mut env, &resolved, run_state, &taken);
     ResumedLaunch { env, declared }
+}
+
+/// How the agent of the session `run` executes goes back into its
+/// conversation; `None` for a node's.
+pub(super) fn hosted_again(state: &Runs, run: &state::RunState) -> Option<HostedLaunch> {
+    let place = place_of(&state.repo_root, run)?;
+    Some(HostedLaunch {
+        files_in: crate::application::paths::run_worktree(state, run),
+        live_dir: place.live_dir,
+        resume: true,
+    })
+}
+
+/// Tell the extensions the session `session_name` of `run` started again
+/// (CORE-61), by the Run's creator, or by who started the session it executes.
+pub(super) fn tell_started(state: &Runs, run: &state::RunState, session_name: &str) {
+    match &run.session {
+        Some(session) => state.sessions().started_in(
+            session_name,
+            session.target(&run.run_id).session_ref(),
+            session.starter.clone(),
+        ),
+        None => state
+            .sessions()
+            .started_named(session_name, run.created_by.clone()),
+    }
 }
 
 #[cfg(test)]

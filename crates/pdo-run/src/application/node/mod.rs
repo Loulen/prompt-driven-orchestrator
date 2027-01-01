@@ -20,6 +20,7 @@ pub mod reentry;
 pub mod resumed_launch;
 pub mod spawn;
 pub mod stop_at_work;
+pub(crate) mod support_folder;
 pub mod transcript;
 pub mod transcript_mirror;
 pub mod unopened;

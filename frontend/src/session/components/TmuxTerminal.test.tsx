@@ -234,8 +234,14 @@ vi.mock("../api/sessions", () => ({
   putTerminalZoom: vi.fn(),
 }));
 
+// CORE-744: it asks whether the session is up before it connects.
+vi.mock("../api/hostedSessions", () => ({
+  fetchHostedSession: async (id: string) => ({ id, state: "running" }),
+}));
+
 // The exported terminal follows its zoom on the tab's stream; not opened here.
 vi.mock("../../run/store/useDaemonSocket", () => ({
+  subscribe: () => () => {},
   useDaemonSocket: () => ({ status: "connected", subscribe: stableSubscribe }),
 }));
 const stableSubscribe = () => () => {};
@@ -755,6 +761,42 @@ describe("TmuxTerminal", () => {
   // terminal opened a PTY onto a session the daemon had already reaped, so the
   // browser showed `disconnected` over tmux's `can't find session:` — while
   // `GET …/pane` was serving the snapshot the whole time, to nobody.
+  describe("a session that is not up yet (CORE-744)", () => {
+    it("opens no socket and says it waits, its toolbar in place, then attaches", () => {
+      const onExpand = vi.fn();
+      const { rerender } = render(<TmuxTerminal session="s1" unattached="starting" expanded onExpand={onExpand} />);
+      expect(wsInstances).toHaveLength(0);
+      expect(screen.getByTestId("term-starting")).toHaveTextContent("The terminal opens once the session starts");
+      expect(screen.queryByTestId("term-veil")).toBeNull();
+      expect(screen.getByTestId("term-mode")).toHaveTextContent("starting");
+      expect(screen.queryByTestId("term-detach"), "no session to open in a window").toBeNull();
+      fireEvent.click(screen.getByTestId("term-expand"));
+      expect(onExpand).toHaveBeenCalledTimes(1);
+
+      rerender(<TmuxTerminal session="s1" expanded onExpand={onExpand} />);
+      expect(wsInstances).toHaveLength(1);
+      expect(screen.queryByTestId("term-starting")).toBeNull();
+    });
+
+    it("opens no socket either while its session is set aside, and says what it waits for", () => {
+      const { rerender } = render(<TmuxTerminal session="s1" unattached="set_aside" />);
+      expect(wsInstances).toHaveLength(0);
+      expect(screen.getByTestId("term-starting")).toHaveTextContent("The terminal opens once the session resumes");
+      expect(screen.queryByTestId("term-veil")).toBeNull();
+      expect(screen.getByTestId("term-mode")).toHaveTextContent("set aside");
+      expect(screen.queryByTestId("term-detach")).toBeNull();
+      rerender(<TmuxTerminal session="s1" />);
+      expect(wsInstances).toHaveLength(1);
+      expect(screen.queryByTestId("term-starting")).toBeNull();
+    });
+
+    it("says nothing while its state is asked", () => {
+      render(<TmuxTerminal session="s1" unattached="probing" />);
+      expect(wsInstances).toHaveLength(0);
+      expect(screen.queryByTestId("term-starting")).toBeNull();
+    });
+  });
+
   describe("a connection that falls (ADR-0083 §5)", () => {
     const paneSource = { runId: "run-1", nodeId: "impl", iter: 1 };
     const GRACE = 2_000;

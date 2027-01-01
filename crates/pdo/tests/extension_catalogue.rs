@@ -3,7 +3,7 @@
 //! Projets an Operation is in, as the test extension receives them (its
 //! `GET /ext/test/operations`).
 
-use pdo::extension_api::{core_resources, Actor, Operation, ResourceKind, Verb};
+use pdo::extension_api::{core_resources, Actor, Operation, Place, ResourceKind, Verb};
 use serde_json::{json, Value};
 
 use crate::common::flow::{git_init, wait_node_status, write_pipeline};
@@ -262,6 +262,26 @@ async fn a_runs_node_and_session_operations_are_in_its_projet() {
     for op in after_create {
         assert_eq!(op.projects, vec![projet.clone()], "{op:?}");
     }
+}
+
+#[tokio::test]
+async fn opening_a_runs_shell_says_where_it_would_run() {
+    let (ext, control) = TestExtension::new(Refusal::Nothing);
+    let daemon = TestDaemon::spawn_with_extensions(seed, ext.boxed())
+        .await
+        .unwrap();
+    let (_, run_id) = create_run_on(&daemon, &daemon.target_repo(), None).await;
+    let shell = format!("/sessions/{}/shell", run_id.unwrap());
+
+    control.set(Refusal::parse("session:create#machine").unwrap());
+    let (status, refused) = post(&daemon, &shell, json!({})).await;
+    assert_eq!(status, 403, "{refused}");
+    let (_, asked) = control.seen().pop().unwrap();
+    assert_eq!(asked.place, Some(Place::Machine), "{asked:?}");
+    // Another place refused: the gesture goes on, up to the Run's own state.
+    control.set(Refusal::parse("session:create#container").unwrap());
+    let (status, live) = post(&daemon, &shell, json!({})).await;
+    assert_eq!(status, 409, "{live}");
 }
 
 #[tokio::test]

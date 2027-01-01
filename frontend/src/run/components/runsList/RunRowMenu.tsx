@@ -31,6 +31,7 @@ export interface RunRowRefusals {
   pause?: string;
   resume?: string;
   retryAll?: string;
+  openShell?: string;
 }
 
 /**
@@ -66,18 +67,21 @@ export default function RunRowMenu({
     pane;
   const isArchived = run.status === "archived";
   const label = run.name || run.run_id;
+  const canRename = !isRenaming && !run.session;
+  const canOpenShell = !run.session && isTerminalRun(run.status) && !isArchived;
   const extra = useMemo(() => ({ entity: runEntity(run) }), [run]);
   const reasons = reasonsOf(
-    !isRenaming && refused.rename,
+    canRename && refused.rename,
     canPause && refused.pause,
     canResume && refused.resume,
     canRetryAll && refused.retryAll,
+    canOpenShell && refused.openShell,
     canCleanup && refused.cleanup,
     canForget && refused.forget,
   );
   return (
     <RowMenu label={`More actions for ${label}`} testId="run-row-menu" reasons={reasons}>
-      {!isRenaming && (
+      {canRename && (
         <RowMenuItem data-testid="run-menu-rename" disabledReason={refused.rename} onClick={() => startRename(run)}>
           <Pencil /> Rename
         </RowMenuItem>
@@ -101,8 +105,12 @@ export default function RunRowMenu({
           <RotateCcw /> Retry all
         </RowMenuItem>
       )}
-      {isTerminalRun(run.status) && !isArchived && (
-        <RowMenuItem data-testid="run-menu-open-shell" onClick={() => void runShell.open(run.run_id, run.name)}>
+      {canOpenShell && (
+        <RowMenuItem
+          data-testid="run-menu-open-shell"
+          disabledReason={refused.openShell}
+          onClick={() => void runShell.open(run.run_id, run.name)}
+        >
           <SquareTerminal /> Open shell
         </RowMenuItem>
       )}
@@ -119,7 +127,7 @@ export default function RunRowMenu({
           disabledReason={refused.cleanup}
           onClick={() => setConfirmCleanup({ runId: run.run_id, status: run.status })}
         >
-          <Trash2 /> {isLiveRun(run.status) ? "Stop and archive" : "Cleanup"}
+          <Trash2 /> {isLiveRun(run.status) && !run.session ? "Stop and archive" : "Cleanup"}
         </RowMenuItem>
       )}
       {canForget && (

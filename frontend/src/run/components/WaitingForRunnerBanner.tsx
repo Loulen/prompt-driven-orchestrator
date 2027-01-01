@@ -1,15 +1,17 @@
-import { Hourglass, Square } from "lucide-react";
+import { Hourglass, Server, Square } from "lucide-react";
 import type { RunState } from "../../shared/generated/RunState";
 import { Banner, Button, usePending } from "../../shared/ui/kit";
 import { cancelRun } from "../api/commands";
-import { WAITING_FOR_RUNNER_TEXT, waitingForRunnerTitle } from "../model/runStatus";
+import { followWaitLink } from "../model/waitLink";
+import { waitingForRunnerTitle, waitingText } from "../model/runStatus";
 import { useWhyNotOnRun } from "../store/gestureRightsStore";
 
 /**
  * A Run en attente (API 0.46): created, nothing started until a Runner that
  * can carry it has a free place. Neutral (nobody has to act), the hourglass
  * of a node waiting for a place; Stop ends it without starting anything, and
- * the Runs behind it move up.
+ * the Runs behind it move up. When the Runner provider says why it waits
+ * (contract 1.10), its words replace the banner's, with a button toward its link.
  */
 export default function WaitingForRunnerBanner({ run, onStopped }: { run: RunState | null; onStopped?: () => void }) {
   const whyNot = useWhyNotOnRun(run?.run_id);
@@ -23,6 +25,7 @@ export default function WaitingForRunnerBanner({ run, onStopped }: { run: RunSta
       })
       // The request names its own failure (« Stopping run »).
       .catch(() => {});
+  const link = run.waiting?.link;
   return (
     <div data-testid="run-waiting-for-runner">
       <Banner
@@ -30,19 +33,26 @@ export default function WaitingForRunnerBanner({ run, onStopped }: { run: RunSta
         icon={Hourglass}
         wrap
         title={waitingForRunnerTitle(run.queue_rank)}
-        text={WAITING_FOR_RUNNER_TEXT}
+        text={waitingText(run)}
         actions={
-          <Button
-            size="sm"
-            icon={Square}
-            onClick={onStop}
-            pending={stop.pending && "Stopping…"}
-            disabledReason={whyNot("cancel_run")}
-            title="Ends the Run without starting anything"
-            data-testid="run-waiting-stop"
-          >
-            Stop
-          </Button>
+          <>
+            {link && (
+              <Button size="sm" icon={Server} onClick={() => followWaitLink(link)} data-testid="run-waiting-link">
+                {run.waiting?.link_label || "Open"}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              icon={Square}
+              onClick={onStop}
+              pending={stop.pending && "Stopping…"}
+              disabledReason={whyNot("cancel_run")}
+              title="Ends the Run without starting anything"
+              data-testid="run-waiting-stop"
+            >
+              Stop
+            </Button>
+          </>
         }
       />
     </div>
@@ -53,7 +63,7 @@ export default function WaitingForRunnerBanner({ run, onStopped }: { run: RunSta
 export function WaitingForRunnerLine({ run }: { run: RunState | null }) {
   if (!run || run.status !== "waiting_for_runner") return null;
   return (
-    <div className="cv-line" data-st="skipped" data-testid="run-waiting-for-runner-line" role="status" title={WAITING_FOR_RUNNER_TEXT}>
+    <div className="cv-line" data-st="skipped" data-testid="run-waiting-for-runner-line" role="status" title={waitingText(run)}>
       <Hourglass size={13} strokeWidth={1.5} aria-hidden />
       <span className="cv-line__msg">{waitingForRunnerTitle(run.queue_rank)}</span>
     </div>

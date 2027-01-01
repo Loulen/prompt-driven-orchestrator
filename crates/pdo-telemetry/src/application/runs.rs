@@ -92,22 +92,22 @@ impl RunRecorder {
             }
             return;
         };
+        let run_id = observation.run_id();
+        if self.track(run_id).await.facts.session {
+            if matches!(observation, Observation::RunEnded { .. }) {
+                self.runs.remove(run_id);
+            }
+            return;
+        }
         // Read at each measure: switching it takes effect on the next one.
         let actor = self.telemetry.include_actor();
         match observation {
             Observation::RunLaunched { run_id, at } => {
-                let facts = self.facts.facts(&run_id).await;
-                let attributes = key_values(&facts.attributes(actor));
+                let run = self.track(&run_id).await;
+                let attributes = key_values(&run.facts.attributes(actor));
                 active.instruments.runs_started.add(1, &attributes);
                 let span = start_span(&active, "pdo.run", at, &run_id, None, &attributes, None);
-                self.runs.insert(
-                    run_id,
-                    RunTrack {
-                        facts,
-                        span: Some(span),
-                        nodes: HashMap::new(),
-                    },
-                );
+                run.span = Some(span);
             }
             Observation::NodeStarted {
                 execution,

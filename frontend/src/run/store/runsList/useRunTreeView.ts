@@ -19,7 +19,8 @@ import type { DeletedProject } from "../../../shared/generated/DeletedProject";
  * state and the reveal of the selected run.
  */
 export function useRunTreeView(
-  runs: RunListEntry[],
+  /** The Runs of the app, without the Runs de session. */
+  appRuns: RunListEntry[],
   selectedRunId: string | null,
   projects: Project[] = [],
   /** The deleted Projets the Runs still name (CORE-96). */
@@ -38,8 +39,8 @@ export function useRunTreeView(
   // to the TREE (a non-matching parent is kept as a path to a matching
   // descendant). The archived Runs are not in `runs`: the daemon filters
   // and pages them (`useArchivedRuns`).
-  const filters = useRunListFilter({ runs, triggers, projects, projectOfRun });
-  const { runFilter, attributeFilter, projectFilter, filterActive, search, searching } = filters;
+  const filters = useRunListFilter({ runs: appRuns, triggers, projects, projectOfRun });
+  const { listedRuns: runs, runFilter, attributeFilter, projectFilter, filterActive, search, searching } = filters;
   // A filter or a search opens a kept parent on its matching children.
   const narrowed = filterActive || searching;
 

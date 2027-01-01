@@ -22,14 +22,15 @@ pub struct TemplateFields {
     /// The branch the fired Runs start from.
     #[arg(long)]
     pub source_branch: Option<String>,
-    /// The prompt of the fired Runs (`{{var}}` reads `--var`, the guard's
-    /// output fills `{{guard_output}}`).
+    /// The prompt of the fired Runs, given as it is written. What the guard
+    /// prints, if anything, replaces it whole.
     #[arg(long, conflicts_with = "input_file")]
     pub input: Option<String>,
     /// The prompt, read from a file.
     #[arg(long, value_name = "FILE")]
     pub input_file: Option<String>,
-    /// A variable of the template, `key=value` (repeatable).
+    /// A pipeline variable of the fired Runs, `key=value` (repeatable): their
+    /// agents are told `$key` and its value.
     #[arg(long = "var", value_name = "KEY=VALUE")]
     pub vars: Vec<String>,
     /// A guard command: a due tick fires only when it exits 0.

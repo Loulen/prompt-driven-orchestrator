@@ -6,11 +6,17 @@
 use std::path::{Path, PathBuf};
 
 use pdo_extension_api::{
-    Actor, EndReason, HostedConfig, HostedFolder, HostedSession, HostedState, OpenSession,
-    MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
+    Actor, EndReason, HostedConfig, HostedSession, HostedSetAside, HostedState, OpenSession,
+    WaitReason, MAX_TERMINAL_ZOOM, MIN_TERMINAL_ZOOM,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+pub use super::hosted_relaunch::{relaunch_of, Relaunch, RelaunchHarness};
+use super::hosted_target::HostedTarget;
+
+/// The action of the `session` Operation that forgets a Session hébergée.
+pub const FORGET: &str = "forget";
 
 /// How many entries of its journal a record keeps: the oldest go first.
 pub const JOURNAL_LENGTH: usize = 50;
@@ -24,10 +30,13 @@ pub enum HostedSessionEventKind {
     Opened,
     /// Its process came up.
     Running,
-    /// Its agent declared it waits for a person (`pdo wait-user`).
+    /// Its agent waits for a person: it said so (`pdo wait-user`), or ended
+    /// its turn.
     AwaitingUser,
-    /// A person answered: it runs again.
+    /// It runs again: a person answered, or resumed it once set aside.
     Resumed,
+    /// Its place was given back while it waited for a person.
+    SetAside,
     /// Someone terminated it.
     Terminated,
     /// Its process exited, or was gone when the daemon started.
@@ -50,7 +59,7 @@ pub struct HostedSessionEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub by: Option<Actor>,
-    /// What its agent said it waits for.
+    /// What its agent said it waits for, or why it ended when its Run says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub message: Option<String>,
@@ -71,6 +80,18 @@ pub struct HostedRecord {
     /// Its journal, oldest first, the last [`JOURNAL_LENGTH`].
     #[serde(default)]
     pub journal: Vec<HostedSessionEvent>,
+    /// The Run that executes it, whose log it is read from; `None` for a
+    /// session a daemon before the Runs de session recorded.
+    #[serde(skip)]
+    pub run: Option<HostedRun>,
+}
+
+/// The Run that executes a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostedRun {
+    pub run_id: String,
+    /// The `PDO_LIVE_DIR` of its agent, on the daemon's side.
+    pub live_dir: PathBuf,
 }
 
 impl HostedRecord {
@@ -90,7 +111,25 @@ impl HostedRecord {
             conversation_id: None,
             harness: None,
             journal: Vec::new(),
+            run: None,
         }
+    }
+
+    /// The same record, executed by the Run `run_id`, whose agent publishes
+    /// its Artefacts live in `live_dir`.
+    pub fn executed_by(mut self, run_id: &str, live_dir: PathBuf) -> Self {
+        self.session.run_id = Some(run_id.to_string());
+        self.run = Some(HostedRun {
+            run_id: run_id.to_string(),
+            live_dir,
+        });
+        self
+    }
+
+    /// It waits, before its process starts, for `reason`; `None` once it no
+    /// longer does.
+    pub fn wait_for(&mut self, reason: Option<WaitReason>) {
+        self.session.waiting = reason;
     }
 
     /// `actor` opened it, `now`: its starter, and the first entry of
@@ -124,20 +163,38 @@ impl HostedRecord {
         &self.session.id
     }
 
-    /// Whether it holds a process, hence a slot of the Cap.
+    /// Whether it is not over: it holds a process, waits for one, or is set
+    /// aside.
     pub fn is_live(&self) -> bool {
         self.session.state.is_live()
     }
 
-    /// The Projets its Operations are in.
-    pub fn projects(&self) -> Vec<String> {
-        self.session.project.iter().cloned().collect()
+    /// What its Operations are asked on.
+    pub fn target(&self) -> HostedTarget {
+        let session = &self.session;
+        HostedTarget::new(
+            &session.id,
+            &session.extension,
+            &session.key,
+            session.project.as_deref(),
+        )
     }
 
     /// Its process came up: `starting` becomes `running`. Whether it changed:
     /// a session terminated while it was being launched stays ended.
     pub fn run(&mut self, now: &str) -> bool {
         if self.session.state != HostedState::Starting {
+            return false;
+        }
+        self.set(HostedState::Running, None, now);
+        self.note(HostedSessionEventKind::Running, None, None, now);
+        true
+    }
+
+    /// Its Runner, thought lost, is back with its process: an ended session
+    /// runs again. Whether it changed.
+    pub fn back(&mut self, now: &str) -> bool {
+        if self.is_live() {
             return false;
         }
         self.set(HostedState::Running, None, now);
@@ -154,6 +211,17 @@ impl HostedRecord {
     /// It ended, for `reason`, by the gesture of `by` when someone made it.
     /// Whether it changed, as [`Self::end`].
     pub fn end_by(&mut self, reason: EndReason, by: Option<&Actor>, now: &str) -> bool {
+        self.end_because(reason, by, None, now)
+    }
+
+    /// [`Self::end_by`], its journal saying why (`cause`) when it is known.
+    pub fn end_because(
+        &mut self,
+        reason: EndReason,
+        by: Option<&Actor>,
+        cause: Option<String>,
+        now: &str,
+    ) -> bool {
         if !self.is_live() {
             return false;
         }
@@ -162,7 +230,7 @@ impl HostedRecord {
             EndReason::Terminated => HostedSessionEventKind::Terminated,
             _ => HostedSessionEventKind::Exited,
         };
-        self.note(kind, by, None, now);
+        self.note(kind, by, cause, now);
         true
     }
 
@@ -179,26 +247,56 @@ impl HostedRecord {
     }
 
     /// Its agent declared it waits for a person, saying `message`: a running
-    /// session is `awaiting_user`. `None` when nothing changed (not running,
-    /// or already waiting on the same message).
-    pub fn await_user(&mut self, message: Option<String>, now: &str) -> Option<WaitDeclared> {
-        let declared = match self.session.state {
-            HostedState::Running => WaitDeclared::Declared,
-            HostedState::AwaitingUser if self.session.wait_message != message => {
-                WaitDeclared::Refreshed
-            }
-            _ => return None,
+    /// session is `awaiting_user`. Whether it changed: not when it does not run,
+    /// nor when it waits already on the same message.
+    pub fn await_user(&mut self, message: Option<String>, now: &str) -> bool {
+        let changes = match self.session.state {
+            HostedState::Running => true,
+            HostedState::AwaitingUser => self.session.wait_message != message,
+            _ => false,
         };
+        if !changes {
+            return false;
+        }
         self.set(HostedState::AwaitingUser, None, now);
         self.session.wait_message = message.clone();
         self.note(HostedSessionEventKind::AwaitingUser, None, message, now);
-        Some(declared)
+        true
+    }
+
+    /// Its Run gave its place back: it holds no process until
+    /// [`Self::come_back`], and waits for a person as before. Whether it
+    /// changed.
+    pub fn set_aside(&mut self, aside: HostedSetAside, now: &str) -> bool {
+        if !self.is_live() || self.is_set_aside() {
+            return false;
+        }
+        self.session.set_aside = Some(aside);
+        self.session.updated_at = now.to_string();
+        self.note(HostedSessionEventKind::SetAside, None, None, now);
+        true
+    }
+
+    /// Whether it is set aside: it holds no process.
+    pub fn is_set_aside(&self) -> bool {
+        self.session.set_aside.is_some()
+    }
+
+    /// Set aside, it is back in its conversation on a Runner. Whether it
+    /// changed.
+    pub fn come_back(&mut self, now: &str) -> bool {
+        if !self.is_set_aside() {
+            return false;
+        }
+        self.set(HostedState::Running, None, now);
+        self.note(HostedSessionEventKind::Resumed, None, None, now);
+        true
     }
 
     /// A person answered (Enter on its terminal): an `awaiting_user` session
     /// runs again. Whether it changed.
     pub fn resume(&mut self, now: &str) -> bool {
-        if self.session.state != HostedState::AwaitingUser {
+        if self.session.state != HostedState::AwaitingUser || self.is_set_aside() {
             return false;
         }
         self.set(HostedState::Running, None, now);
@@ -234,6 +332,8 @@ impl HostedRecord {
         self.session.state = state;
         self.session.end_reason = reason;
         self.session.wait_message = None;
+        self.session.waiting = None;
+        self.session.set_aside = None;
         self.session.updated_at = now.to_string();
     }
 }
@@ -261,119 +361,8 @@ pub fn terminal_zoom(zoom: u16) -> Result<u16, ZoomOutOfRange> {
     }
 }
 
-/// What a declared wait did to a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitDeclared {
-    /// It was running: it now waits.
-    Declared,
-    /// It waited already: its message changed.
-    Refreshed,
-}
-
-/// How an agent session relaunches.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Relaunch {
-    /// Back into the conversation pinned at its last launch, by its identity.
-    Resume { conversation_id: String },
-    /// A new conversation, pinned to this identity when the harness pins
-    /// one: the extensions' text and the initial prompt are read again.
-    Fresh { conversation_id: Option<String> },
-}
-
-/// What a relaunch knows of the harness it relaunches on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RelaunchHarness<'a> {
-    pub name: &'a str,
-    /// It re-enters a conversation by its identity.
-    pub resumes_by_id: bool,
-    /// It pins a conversation's identity at launch.
-    pins: bool,
-}
-
-impl<'a> RelaunchHarness<'a> {
-    pub fn new(name: &'a str, resumes_by_id: bool, pins: bool) -> Self {
-        Self {
-            name,
-            resumes_by_id,
-            pins,
-        }
-    }
-}
-
-/// How the agent session `record` relaunches on `harness`: it resumes its
-/// conversation when one was pinned on that same harness (a record that does
-/// not name its harness was launched on it), the harness re-enters a
-/// conversation by its identity, and that conversation was written
-/// (`written`: `Some(false)` when the core saw it was not, an agent nobody
-/// spoke to; `None` when it cannot tell). Otherwise a new conversation
-/// starts, pinned to `new_id` when the harness pins one. Never a blind
-/// continue: in a folder shared with others, it could pick someone else's
-/// conversation.
-pub fn relaunch_of(
-    record: &HostedRecord,
-    harness: RelaunchHarness<'_>,
-    written: Option<bool>,
-    new_id: impl FnOnce() -> String,
-) -> Relaunch {
-    let same_harness = record.harness.as_deref().is_none_or(|h| h == harness.name);
-    match &record.conversation_id {
-        Some(id) if harness.resumes_by_id && same_harness && written != Some(false) => {
-            Relaunch::Resume {
-                conversation_id: id.clone(),
-            }
-        }
-        _ => Relaunch::Fresh {
-            conversation_id: harness.pins.then(new_id),
-        },
-    }
-}
-
-/// Why the folder of a Session hébergée does not resolve.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FolderError {
-    /// A path that is not absolute.
-    Relative(String),
-    /// The primary repository of a Projet was asked for, with no Projet.
-    NoProject,
-}
-
-/// What the folder `folder` needs resolved: a path as it is, the primary
-/// repository of the Projet `project`, or the home folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FolderLookup {
-    Path(PathBuf),
-    ProjectRepo(String),
-    Home,
-}
-
-/// Read `folder` (in the Projet `project`) as what is left to look up.
-pub fn folder_lookup(
-    folder: &HostedFolder,
-    project: Option<&str>,
-) -> Result<FolderLookup, FolderError> {
-    match folder {
-        HostedFolder::Path { path } => {
-            let path = PathBuf::from(path);
-            if path.is_absolute() {
-                Ok(FolderLookup::Path(path))
-            } else {
-                Err(FolderError::Relative(path.to_string_lossy().into_owned()))
-            }
-        }
-        HostedFolder::ProjectRepo => project
-            .map(|p| FolderLookup::ProjectRepo(p.to_string()))
-            .ok_or(FolderError::NoProject),
-        _ => Ok(FolderLookup::Home),
-    }
-}
-
-/// The file the agent of a session reads first, in its state folder.
-pub fn primer_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("primer.md")
-}
-
-/// The `PDO_LIVE_DIR` of a session, in its state folder: its Artefacts live,
-/// kept from one relaunch to the next.
+/// The `PDO_LIVE_DIR` of a session recorded before the Runs de session, in its
+/// state folder.
 pub fn live_dir(state_dir: &Path) -> PathBuf {
     state_dir.join("live")
 }
@@ -413,7 +402,10 @@ mod tests {
         assert_eq!(record.session.kind, HostedKind::Agent);
         assert_eq!(record.session.cwd, "/w");
         assert_eq!(record.session.config.model.as_deref(), Some("opus"));
-        assert_eq!(record.projects(), ["p1"]);
+        assert_eq!(
+            record.target().operation(pdo_kernel::Verb::Read).projects,
+            ["p1"]
+        );
         assert!(record.is_live());
         assert!(record.run("t1"));
         assert_eq!(record.session.state, HostedState::Running);
@@ -496,22 +488,45 @@ mod tests {
             Path::new("/w"),
             "t0",
         );
-        assert_eq!(record.await_user(None, "t1"), None, "not running yet");
+        assert!(!record.await_user(None, "t1"), "not running yet");
         record.run("t1");
-        assert_eq!(
-            record.await_user(Some("Which DB?".into()), "t2"),
-            Some(WaitDeclared::Declared)
-        );
+        assert!(record.await_user(Some("Which DB?".into()), "t2"));
         assert_eq!(record.session.state, HostedState::AwaitingUser);
         assert_eq!(record.session.wait_message.as_deref(), Some("Which DB?"));
-        assert_eq!(record.await_user(Some("Which DB?".into()), "t3"), None);
-        assert_eq!(record.await_user(None, "t3"), Some(WaitDeclared::Refreshed));
+        assert!(!record.await_user(Some("Which DB?".into()), "t3"));
+        assert!(record.await_user(None, "t3"), "its message changed");
         assert!(record.resume("t4"));
         assert_eq!(record.session.state, HostedState::Running);
         assert!(!record.resume("t5"), "it runs already");
         record.await_user(Some("again".into()), "t6");
         record.end(EndReason::Exited, "t7");
         assert_eq!(record.session.wait_message, None, "an end clears the wait");
+    }
+
+    #[test]
+    fn a_record_set_aside_still_waits_and_only_comes_back_from_there() {
+        let open = OpenSession::agent("k");
+        let mut record =
+            HostedRecord::opening("pdo-hosted-1", "test", &open, Path::new("/w"), "t0");
+        record.run("t1");
+        record.await_user(None, "t2");
+        assert!(!record.come_back("t3"), "it left nowhere");
+        assert!(record.set_aside(HostedSetAside::new("t3"), "t3"));
+        assert!(!record.set_aside(HostedSetAside::new("t4"), "t4"), "once");
+        assert_eq!(record.session.state, HostedState::AwaitingUser);
+        assert!(record.is_live(), "it is not over");
+        assert!(!record.resume("t4"), "an Enter reaches no terminal");
+        assert!(record.come_back("t5"));
+        assert_eq!(record.session.state, HostedState::Running);
+        assert!(!record.is_set_aside());
+        use HostedSessionEventKind::*;
+        let kinds: Vec<_> = record.journal.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds[kinds.len() - 3..], [AwaitingUser, SetAside, Resumed]);
+
+        record.set_aside(HostedSetAside::new("t6"), "t6");
+        record.end(EndReason::Terminated, "t7");
+        assert!(!record.is_set_aside(), "an end clears it");
+        assert!(!record.set_aside(HostedSetAside::new("t8"), "t8"), "over");
     }
 
     #[test]
@@ -702,34 +717,5 @@ mod tests {
         assert_eq!(record.zoom(50, "t4"), Ok(true));
         assert_eq!(record.zoom(200, "t5"), Ok(true));
         assert_eq!(record.session.terminal_zoom, 200);
-    }
-
-    #[test]
-    fn a_folder_resolves_to_a_path_a_projet_or_the_home() {
-        let path = HostedFolder::Path {
-            path: "/srv/x".into(),
-        };
-        assert_eq!(
-            folder_lookup(&path, None),
-            Ok(FolderLookup::Path("/srv/x".into()))
-        );
-        let relative = HostedFolder::Path { path: "x".into() };
-        assert_eq!(
-            folder_lookup(&relative, None),
-            Err(FolderError::Relative("x".into()))
-        );
-        assert_eq!(
-            folder_lookup(&HostedFolder::ProjectRepo, Some("p1")),
-            Ok(FolderLookup::ProjectRepo("p1".into()))
-        );
-        assert_eq!(
-            folder_lookup(&HostedFolder::ProjectRepo, None),
-            Err(FolderError::NoProject)
-        );
-        assert_eq!(
-            folder_lookup(&HostedFolder::Home, Some("p1")),
-            Ok(FolderLookup::Home)
-        );
-        assert_eq!(primer_path(Path::new("/s")), PathBuf::from("/s/primer.md"));
     }
 }

@@ -1,9 +1,9 @@
 //! Lay a text in the input of a Session hébergée, set its Zoom du terminal,
 //! and forget an ended one (ADR-0092).
 
-use pdo_extension_api::{HostedRefusal, HostedSession, HostedSessionForgotten, HostedState};
+use pdo_extension_api::{HostedRefusal, HostedSession, HostedState};
 use pdo_kernel::authorization::{authorize, authorize_entity_read, Denied, EntityRead};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 use tracing::info;
 
 use super::Hosted;
@@ -13,8 +13,7 @@ use crate::domain::hosted::{terminal_zoom, ZoomOutOfRange};
 /// Session hébergée.
 pub const TYPE: &str = "type";
 
-/// The action of the `session` Operation that forgets a Session hébergée.
-pub const FORGET: &str = "forget";
+pub use crate::domain::hosted::FORGET;
 
 /// The action of the `session` Operation that sets the Zoom du terminal of a
 /// Session hébergée.
@@ -28,6 +27,8 @@ pub enum HostedZoomError {
     OutOfRange(ZoomOutOfRange),
     /// The Operation `session` × `zoom` was refused.
     Refused(Denied),
+    /// Its Run did not record it.
+    Failed(HostedRefusal),
 }
 
 impl HostedZoomError {
@@ -37,6 +38,7 @@ impl HostedZoomError {
             Self::NotFound(_) => 404,
             Self::OutOfRange(_) => 400,
             Self::Refused(_) => 403,
+            Self::Failed(refusal) => refusal.status,
         }
     }
 }
@@ -47,6 +49,7 @@ impl std::fmt::Display for HostedZoomError {
             Self::NotFound(id) => write!(f, "no hosted session `{id}`"),
             Self::OutOfRange(e) => e.fmt(f),
             Self::Refused(denied) => denied.fmt(f),
+            Self::Failed(refusal) => refusal.message.fmt(f),
         }
     }
 }
@@ -69,6 +72,12 @@ impl Hosted {
         }
         let record = self.recorded(extension, key)?;
         self.authorize(actor, TYPE, &record)?;
+        if record.is_set_aside() {
+            return Err(HostedRefusal::new(
+                409,
+                format!("the hosted session `{key}` is set aside: resume it, with your answer"),
+            ));
+        }
         if !matches!(
             record.session.state,
             HostedState::Running | HostedState::AwaitingUser
@@ -103,8 +112,10 @@ impl Hosted {
     ) -> Result<HostedSession, HostedRefusal> {
         let record = self.recorded(extension, key)?;
         self.zoom_by_id(actor, record.id(), zoom)
+            .await
             .map_err(|e| match e {
                 HostedZoomError::Refused(denied) => HostedRefusal::refused(denied),
+                HostedZoomError::Failed(refusal) => refusal,
                 other => HostedRefusal::new(other.status(), other.to_string()),
             })
     }
@@ -116,19 +127,26 @@ impl Hosted {
     /// `NotFound` and a zoom out of range `OutOfRange`; otherwise its Zoom du
     /// terminal is `zoom` percent, recorded and published: every terminal on
     /// it follows. Live or ended, agent or shell.
-    pub fn zoom_by_id(
+    pub async fn zoom_by_id(
         &self,
         actor: &Actor,
         id: &str,
         zoom: u16,
     ) -> Result<HostedSession, HostedZoomError> {
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(ZOOM.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self.registry.operation_on(id, Verb::Action(ZOOM.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedZoomError::Refused)?;
         let not_found = || HostedZoomError::NotFound(id.to_string());
-        self.registry.by_id(id).ok_or_else(not_found)?;
+        let record = self.registry.by_id(id).ok_or_else(not_found)?;
         terminal_zoom(zoom).map_err(HostedZoomError::OutOfRange)?;
+        if let Some(run) = &record.run {
+            if record.session.terminal_zoom != zoom {
+                self.runs
+                    .zoom(&run.run_id, actor, zoom)
+                    .await
+                    .map_err(HostedZoomError::Failed)?;
+            }
+            return self.standing(id).map_err(|_| not_found());
+        }
         let now = pdo_kernel::clock::now_iso();
         // Forgotten in between: there is nothing left to zoom.
         let (record, _) = self
@@ -146,9 +164,7 @@ impl Hosted {
         let Some(record) = self.registry.by_id(id) else {
             return Ok(None);
         };
-        let read = Operation::new(ResourceKind::Session, Verb::Read)
-            .on(record.id())
-            .in_projects(record.projects());
+        let read = record.target().operation(Verb::Read);
         match authorize_entity_read(self.host.as_ref(), actor, &read)? {
             EntityRead::Shown => Ok(Some(record.session.terminal_zoom)),
             EntityRead::AsUnknown => Ok(None),
@@ -157,7 +173,7 @@ impl Hosted {
 
     /// Forget the ended session `key` of `extension` on behalf of `actor`:
     /// the Operation `session` × `forget` on it, in its Projet, then its
-    /// record and its state folder (its primer, its Artefacts live) are
+    /// Run (its log, its files, its Artefacts live) is
     /// erased, and the forgetting published. Its key is free again.
     pub async fn forget(
         &self,
@@ -167,18 +183,28 @@ impl Hosted {
     ) -> Result<HostedSession, HostedRefusal> {
         let record = self.recorded(extension, key)?;
         self.authorize(actor, FORGET, &record)?;
-        // Ended under the registry's lock: a relaunch in between keeps it.
-        if !self.registry.forget_ended(record.id()) {
-            return Err(HostedRefusal::new(
+        let not_ended = || {
+            HostedRefusal::new(
                 409,
                 format!("the hosted session `{key}` is not ended: terminate it first"),
-            ));
+            )
+        };
+        if record.is_live() {
+            return Err(not_ended());
+        }
+        match &record.run {
+            // The Run refuses one relaunched in between.
+            Some(run) => {
+                self.runs.forget(&run.run_id).await?;
+                self.registry.forget(record.id());
+            }
+            // Taken under the registry's lock: a relaunch in between keeps it.
+            None => {
+                let ended = self.registry.take_ended(record.id());
+                self.registry.gone(ended.ok_or_else(not_ended)?);
+            }
         }
         self.forget_live(record.id());
-        self.registry.announce(
-            &record,
-            HostedSessionForgotten::new(record.session.clone()).to_event(),
-        );
         info!("Forgot hosted session {}", record.id());
         Ok(record.session)
     }

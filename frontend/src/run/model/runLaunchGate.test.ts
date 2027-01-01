@@ -27,6 +27,7 @@ const ok: RunLaunchGateInput = {
   hasRequiredPrompt: true,
   missingProfile: false,
   sandboxDoomed: false,
+  sandboxRefusal: null,
   secondariesReady: true,
   provisioningValid: true,
   envValid: true,
@@ -39,6 +40,11 @@ describe("runLaunchGate", () => {
     const outside = runLaunchGate({ ...ok, primaryInProject: false, targetRepo: " /code/other " });
     expect(outside.canLaunch).toBe(false);
     expect(outside.launchBlockReason).toBe("/code/other is not a repository of Shop.");
+  });
+
+  it("blocks a Run its Sandbox would have refused, and says why", () => {
+    const gate = runLaunchGate({ ...ok, sandboxRefusal: "No Runner here gives one" });
+    expect(gate).toMatchObject({ canLaunch: false, launchBlockReason: "No Runner here gives one" });
   });
 
   it("gives the provisioning's reason when it alone blocks", () => {

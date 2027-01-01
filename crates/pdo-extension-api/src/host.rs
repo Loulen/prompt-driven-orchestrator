@@ -42,10 +42,9 @@ pub trait Host: Send + Sync {
     /// for an extension.
     fn applied(&self, applied: OperationApplied);
 
-    /// The attributes the **other** extensions stamp on `entity`, which
-    /// `actor` just created, each key prefixed with its extension's id
-    /// (`<id>/<key>`). The extension stores them and returns them with the entity; the core keeps
-    /// none of them. A panicking extension stamps nothing.
+    /// The attributes the **other** extensions stamp on `entity`, which `actor` just created, each
+    /// key prefixed with its extension's id (`<id>/<key>`). The extension stores them and returns
+    /// them with the entity; the core keeps none of them. A panicking extension stamps nothing.
     fn on_create(&self, actor: &Actor, entity: &EntityRef) -> Attributes;
 
     /// How `actor` shows to a person: the first
@@ -56,8 +55,8 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// The catalogue of the Ressources: the core's, then those each registered extension declares
-    /// in its [`Manifest`](crate::Manifest), in registration order. By default, the core's alone.
+    /// The Ressources of the core, then those each registered extension declares in its
+    /// [`Manifest`](crate::Manifest), in registration order. By default, the core's alone.
     fn catalogue(&self) -> Vec<Resource> {
         crate::core_resources()
     }
@@ -70,8 +69,7 @@ pub trait Host: Send + Sync {
     ///
     /// The Run is a root Run (no node session), created by `actor` (`created_by`). Never call it
     /// from a hook of the creation it starts (`authorize`, `validate_create`, `on_create*`): those
-    /// are asked again, without end. By default (and with the [`NeutralHost`]), `503`: no Run is
-    /// created.
+    /// are asked again, without end. By default (and with the [`NeutralHost`]), `503`.
     fn create_run(&self, _actor: &Actor, _run: NewRun) -> RunCreation {
         Box::pin(std::future::ready(Err(RunNotCreated::unavailable(
             "this host cannot create a Run",
@@ -161,14 +159,13 @@ pub trait Host: Send + Sync {
         crate::run_history::no_history()
     }
 
-    /// The Messages de pilotage of each attempt of an agent Node of the Run
-    /// `run_id`, one [`NodeSteering`](crate::NodeSteering) per
-    /// `NodeStarted`, in start order (a script Node has none, a re-attach that
-    /// resumes the same session is one): read from the harness's transcript as Stats › Performance
-    /// reads them. An attempt whose harness has no steering source, or whose transcript cannot be
-    /// read, says so (`messages: None` and the reason), never `0`. `404` for a Run the core does
-    /// not know and for one `actor` may not read. Reads the transcripts on disk: await it from a
-    /// route or a task. By default, `503`.
+    /// The Messages de pilotage of each attempt of an agent Node of the Run `run_id`, one
+    /// [`NodeSteering`](crate::NodeSteering) per `NodeStarted`, in start order (a script Node has
+    /// none, a re-attach that resumes the same session is one): read from the harness's transcript
+    /// as Stats › Performance reads them. An attempt whose harness has no steering source, or whose
+    /// transcript cannot be read, says so (`messages: None` and the reason), never `0`. `404` for a
+    /// Run the core does not know and for one `actor` may not read. Reads the transcripts on disk:
+    /// await it from a route or a task. By default, `503`.
     fn run_steering(&self, _actor: &Actor, _run_id: &str) -> RunSteeringRead {
         crate::run_history::no_history()
     }
@@ -207,21 +204,26 @@ pub trait Host: Send + Sync {
         Box::pin(std::future::ready(DEFAULT_PUBLIC_URL.to_string()))
     }
 
-    /// Have the core open the Session hébergée `open` on behalf of `actor` (API 0.19, ADR-0092 of
-    /// the core): an agent or a shell, outside any Run, in the folder it names, which the core
-    /// never writes into. The Operation `session` × `open` (in its Projet) is asked first, then the
-    /// Cap de sessions concurrentes: a full Cap refuses at once (`409`), nothing waits. The
-    /// Contribution au lancement of every extension is asked with `actor` as who starts it, for an
-    /// agent and a shell alike; the agent reads it, then the initial prompt, and nothing of the
-    /// core. Its environment holds `PDO_SESSION_ID` and `PDO_DAEMON_URL`.
+    /// Have the core open the Session hébergée `open` on behalf of `actor` (API 0.19): an agent, run
+    /// by a Run of its own, where [`HostedFolder`](crate::HostedFolder) says. The Operation
+    /// `session` × `open` (in its Projet) is asked first. The Contribution au lancement of every
+    /// extension is asked with `actor` as who starts it; the agent reads it, then the initial
+    /// prompt, and nothing of the core. Its environment holds `PDO_SESSION_ID` and `PDO_DAEMON_URL`.
     ///
-    /// Answers the session, `running`; `409` for a key the extension already gave, `400` for a
-    /// folder that does not resolve or a harness the core does not know, `403` for a refused
-    /// Operation. Each change of its state is published
-    /// ([`HostedSessionChanged`](crate::HostedSessionChanged)). By default (and with the
-    /// [`NeutralHost`]), `503`: nothing is opened.
+    /// Answers the session, `running`, or `starting` while it waits for a place or its Runner is
+    /// prepared ([`HostedSession::waiting`] says why); `409` for a key already given, `400` for a
+    /// shell, a folder that does not resolve or is not allowed, a harness the core does not know,
+    /// `403` for a refused Operation. Each change of its state is published
+    /// ([`HostedSessionChanged`](crate::HostedSessionChanged)). `503` by default.
     fn open_session(&self, _actor: &Actor, _open: OpenSession) -> HostedGesture {
         crate::hosted::no_hosted_session()
+    }
+
+    /// Why a session cannot be opened in a folder of the daemon's machine
+    /// ([`HostedFolder::Path`](crate::HostedFolder::Path)) now, in a sentence a person reads;
+    /// `None` when it can (contract 1.13), and by default. Synchronous and quick.
+    fn hosted_path_refused(&self) -> Option<String> {
+        None
     }
 
     /// The Session hébergée the calling extension opened under `key` (API 0.19), ended ones
@@ -230,8 +232,7 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// Every Session hébergée the calling extension opened (API 0.19), in
-    /// the order they were opened, ended ones included. Empty by default.
+    /// Every one the calling extension opened, in order, ended ones included. Empty by default.
     fn hosted_sessions(&self) -> Vec<HostedSession> {
         Vec::new()
     }
@@ -239,34 +240,38 @@ pub trait Host: Send + Sync {
     /// Terminate the Session hébergée `key` of the calling extension on behalf of `actor` (API
     /// 0.19): the Operation `session` × `terminate` (on the session, in its Projet) is asked first,
     /// then its process is killed and it ends (`terminated`). Its record stays. An ended session is
-    /// answered as it is; `404` for a key it never gave. By default,
-    /// `503`.
+    /// answered as it is; `404` for a key it never gave. `503` by default.
     fn terminate_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
 
     /// Relaunch the ended Session hébergée `key` of the calling extension on behalf of `actor` (API
-    /// 0.19), who becomes who started it: the Operation `session` × `relaunch` first, then the Cap
-    /// (a full Cap refuses at once, `409`), then the Contribution au lancement asked anew. An agent
-    /// resumes its conversation when its harness re-enters one by the identity pinned at its launch
-    /// and its harness did not change; otherwise it starts a new one, reading the extensions' text
-    /// and its initial prompt. A shell starts anew. It runs on its configuration as it now stands
-    /// ([`Host::configure_session`]); its Artefacts live stay.
-    ///
-    /// Answers the session, `running`; `409` for a session that is not
-    /// `ended`, `404` for a key it never gave. By default, `503`.
+    /// 0.19), who becomes who started it: the Operation `session` × `relaunch` first, then the
+    /// Contribution au lancement asked anew. Its agent resumes its conversation when its harness
+    /// re-enters one by its identity and did not change; otherwise it starts a new one. It runs on
+    /// its configuration as it now stands ([`Host::configure_session`]); its Artefacts live stay.
+    /// Answers as [`Host::open_session`]; `409` for a session that is not `ended`, `404` for a key
+    /// it never gave. `503` by default.
     fn relaunch_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
 
-    /// Change the configuration (harness, model, effort, initial prompt) of
-    /// the agent session `key` of the calling extension on behalf of `actor`
-    /// (API 0.19): the Operation `session` × `configure` first. `config`
-    /// replaces the whole configuration. A running agent keeps the one it was
-    /// launched with: the new one applies at its next relaunch, its initial
-    /// prompt only when that relaunch starts a new conversation. Answers the session with its new configuration; `400`
-    /// for a shell or a harness the core does not know, `404` for a key it
-    /// never gave. By default, `503`.
+    /// Resume the Session hébergée `key` of the calling extension, set aside
+    /// ([`HostedSession::set_aside`]), on behalf of `actor` (contract 1.17): the Operation `session`
+    /// × `resume` first. Its agent reads `answer` first, kept while no Runner has a place. Answers
+    /// the session as it stands; `409` when not set aside or refused, `404` for a key it never
+    /// gave. `503` by default.
+    fn resume_session(&self, _actor: &Actor, _key: &str, _answer: Option<&str>) -> HostedGesture {
+        crate::hosted::no_hosted_session()
+    }
+
+    /// Change the configuration (harness, model, effort, initial prompt) of the agent session `key`
+    /// of the calling extension on behalf of `actor` (API 0.19): the Operation `session` ×
+    /// `configure` first. `config` replaces the whole configuration. A running agent keeps the one
+    /// it was launched with: the new one applies at its next relaunch, its initial prompt only when
+    /// that relaunch starts a new conversation. Answers the session with its new configuration;
+    /// `400` for a shell or a harness the core does not know, `404` for a key it never gave. `503`
+    /// by default.
     fn configure_session(
         &self,
         _actor: &Actor,
@@ -276,24 +281,22 @@ pub trait Host: Send + Sync {
         crate::hosted::no_hosted_session()
     }
 
-    /// Set the Zoom du terminal of the Session hébergée `key` of the calling
-    /// extension on behalf of `actor` (API 0.19): the Operation `session` ×
-    /// `zoom` first. `zoom` is in percent, from
+    /// Set the Zoom du terminal of the Session hébergée `key` of the calling extension on behalf of
+    /// `actor` (API 0.19): the Operation `session` × `zoom` first. `zoom` is in percent, from
     /// [`MIN_TERMINAL_ZOOM`](crate::MIN_TERMINAL_ZOOM) to
     /// [`MAX_TERMINAL_ZOOM`](crate::MAX_TERMINAL_ZOOM); it is recorded, published at once and
     /// applies to its terminal on every Poste, live or ended, agent or shell. Answers the session
-    /// with its new zoom; `400` for a zoom out of that range, `404` for a key it never gave. By
-    /// default, `503`.
+    /// with its new zoom; `400` for a zoom out of that range, `404` for a key it never gave. `503`
+    /// by default.
     fn zoom_session(&self, _actor: &Actor, _key: &str, _zoom: u16) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
 
-    /// Lay `text` in the input of the live Session hébergée `key` of the
-    /// calling extension on behalf of `actor` (API 0.19), as a paste,
-    /// **without** submitting it: it waits for a person to complete it and
-    /// press Enter. The Operation `session` × `type` first. Answers the session; `400` for an empty
-    /// text, `409` for a session that is not running, `404` for a key it never gave. By default,
-    /// `503`.
+    /// Lay `text` in the input of the live Session hébergée `key` of the calling extension on
+    /// behalf of `actor` (API 0.19), as a paste, **without** submitting it: it waits for a person to
+    /// complete it and press Enter. The Operation `session` × `type` first. Answers the session;
+    /// `400` for an empty text, `409` for a session not running or set aside, `404` for a key it
+    /// never gave. `503` by default.
     fn type_in_session(&self, _actor: &Actor, _key: &str, _text: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
@@ -301,24 +304,21 @@ pub trait Host: Send + Sync {
     /// Forget the ended Session hébergée `key` of the calling extension on behalf of `actor` (API
     /// 0.19): the Operation `session` × `forget` first, then its record and its state folder (its
     /// Artefacts live included) are erased, and its key is free again. Answers the session as it
-    /// was last recorded; `409` for a session that is not `ended`,
-    /// `404` for a key it never gave. By default, `503`.
+    /// was last recorded; `409` when not `ended`, `404` for a key it never gave. `503` by default.
     fn forget_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
 
-    /// The Artefacts live of the Session hébergée `key` of the calling
-    /// extension (API 0.19): the files its agent wrote in its
-    /// `PDO_LIVE_DIR`, by path. `404` for a key it never gave. By default,
-    /// `503`. Synchronous and quick.
+    /// The Artefacts live of the Session hébergée `key` of the calling extension (API 0.19): the
+    /// files its agent wrote in its `PDO_LIVE_DIR`, by path. `404` for a key it never gave. `503`
+    /// by default. Synchronous and quick.
     fn live_artifacts(&self, _key: &str) -> Result<Vec<LiveArtifact>, HostedRefusal> {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
 
     /// The content of the Artefact live `path` (as [`Host::live_artifacts`] names it) of the
-    /// Session hébergée `key` of the calling extension (API 0.19). `404` for a key it never gave or
-    /// a file that is not there, `400` for a path that leaves `PDO_LIVE_DIR`. By default, `503`.
-    /// Synchronous.
+    /// Session hébergée `key` (API 0.19). `404` for a key it never gave or a file that is not
+    /// there, `400` for a path that leaves `PDO_LIVE_DIR`. `503` by default. Synchronous.
     fn live_artifact(&self, _key: &str, _path: &str) -> Result<Vec<u8>, HostedRefusal> {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
@@ -510,6 +510,7 @@ mod tests {
         assert_eq!(refused.status, 503);
         for gesture in [
             NeutralHost.relaunch_session(&Actor::LocalOperator, "s"),
+            NeutralHost.resume_session(&Actor::LocalOperator, "s", Some("yes")),
             NeutralHost.configure_session(
                 &Actor::LocalOperator,
                 "s",

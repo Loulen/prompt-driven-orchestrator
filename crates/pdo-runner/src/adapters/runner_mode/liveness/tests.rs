@@ -64,6 +64,7 @@ impl Rig {
             session_env: vec![],
             iterations: Iterations::InSequence,
             hosted: None,
+            unopened: None,
         }
     }
 

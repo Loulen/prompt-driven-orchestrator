@@ -1,14 +1,10 @@
 //! The launch of a reserved NodeRun: its tmux session (the agent's or the
-//! script's tail, in the Run's container when sandboxed), and the benign loser
-//! of a duplicate told apart from a genuine failure.
+//! script's tail, in the Run's container when sandboxed).
 
-use pdo_runner::application::LaunchError;
 use pdo_runner::domain::contract::{AttemptKey, Iterations, NodeCommand, NodeTail, SandboxSpec};
 use pdo_session::domain::launch::SCRIPT_TIMEOUT_SECS;
 use pdo_session::domain::names::node_session_name;
-use tracing::warn;
 
-use super::interrupts::*;
 use super::warnings::*;
 use super::*;
 use crate::application::settings::stored_autocomplete_turn_end;
@@ -131,6 +127,10 @@ pub(super) async fn launch(
         session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
         iterations: plan.iterations,
         hosted: plan.hosted.clone(),
+        unopened: Some(crate::application::node::unopened::mark_path(
+            spawn_ctx.run_dir(),
+            &session_name,
+        )),
     };
     let launched = deps.runner.launch_node(&command);
     // The `NodeLaunched` reply is applied as it arrives: acknowledged. A
@@ -149,65 +149,8 @@ pub(super) async fn launch(
         }
     }
     if let Err(e) = launched {
-        // #785 / ADR-0050 §2: `duplicate session` while the session of this very
-        // `(run, node, iter)` is alive means a WINNER already runs this iteration —
-        // this spawn is the benign loser, never a failure. The Runner tells it
-        // apart (its launch guard, or tmux's duplicate session on a live one).
-        // No `NodeInterrupted`, no `RunInterrupted`: parking the run
-        // `spawn_aborted` over a healthy winner is exactly what the ADR forbids.
-        // The redundant `NodeStarted` this loser appended is harmless to the
-        // projection: `upsert_iteration` keeps ONE iteration row per `(node,
-        // iter)`. Nothing is reaped either — the sub-worktree, if any, is the
-        // winner's.
-        let e = match e {
-            LaunchError::AlreadyLaunched { reason } => {
-                let reason = format!("node {} iter {iter}: {reason}", node.id);
-                warn!("Run {run_id}: {reason}");
-                return Err(SpawnOutcome::Refused { reason });
-            }
-            // The Runner has no binary for the harness: the fix is the
-            // Runner's, said under its own code, as a sandbox image without it.
-            LaunchError::HarnessMissing { reason } => {
-                let reason = format!("node {}: {reason}", node.id);
-                interrupt_spawn_after_start(
-                    deps,
-                    spawn_ctx.repo_root,
-                    run_id,
-                    &node.id,
-                    iter,
-                    orphan_to_reap.as_ref(),
-                    HARNESS_BINARY_MISSING_CODE,
-                    &reason,
-                )
-                .await;
-                return Err(SpawnOutcome::Failed { reason });
-            }
-            LaunchError::Failed(e) => e,
-        };
-        // #508: the tmux spawn itself failed *after* `NodeStarted` is durable. It
-        // used to be swallowed (`error!` + fall through), leaving the node
-        // projected `Running` with NO session — the liveness sweep then rewrote it
-        // `Failed` ~30s later with a false `session_died` cause, and `restart_node`
-        // answered a lying `200 {spawned}`. Fail loud right here instead: append
-        // `NodeFailed` (legal now that the iteration is `Running`) → reap only what
-        // this spawn created → `RunFailed`, then return `Failed`. This lands BEFORE
-        // the `Spawned` return below. (ADR-0037 §1/§3.)
-        let reason = format!(
-            "failed to spawn tmux session {session_name} for node {}: {e}",
-            node.id
-        );
-        interrupt_spawn_after_start(
-            deps,
-            spawn_ctx.repo_root,
-            run_id,
-            &node.id,
-            iter,
-            orphan_to_reap.as_ref(),
-            code_of(&e),
-            &reason,
-        )
-        .await;
-        return Err(SpawnOutcome::Failed { reason });
+        let orphan = orphan_to_reap.as_ref();
+        return Err(launch_failed(deps, &command, orphan, e).await);
     }
 
     // CORE-400: a harness that may block on a dialog is watched for it.

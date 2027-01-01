@@ -6,8 +6,10 @@
 //! A list may cross a launch on the link (the daemon wrote it before it
 //! assigned a Run, the Runner reads it after that Run's clone began): a Run
 //! whose launch reached the Runner after the list is spared by it
-//! ([`Entrusting`]); the next list names it. A Run may come back while its
-//! earlier stay is tidied: [`entrusting`] orders the two.
+//! ([`Entrusting`]); the next list names it. It is asked again right before
+//! each Run is stopped: the tidy of the Runs before it takes ten seconds each
+//! when a process of theirs resists. A Run may come back while its earlier
+//! stay is tidied: [`entrusting`] orders the two.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,6 +26,7 @@ use crate::domain::end_of_run::{tidy_plan, EntrustedRun, RunTidy};
 mod entrusting;
 
 pub(crate) use entrusting::Entrusting;
+use entrusting::InHand;
 
 impl RunnerSide {
     /// The daemon told the Runs it entrusts: tidied off the loop, on a
@@ -46,15 +49,16 @@ impl RunnerSide {
             self.entrusting.spares(run, list)
         });
         for (run_id, tidy) in plan {
-            // Decided again for each: the ones before it took their time.
-            let Some(_in_hand) = self.entrusting.take_for(&run_id, list, tidy) else {
+            // Asked again: the Runs before it may have taken long to stop.
+            let Some(in_hand) = self.entrusting.take_for(&run_id, list, tidy) else {
+                info!("run {run_id}: launched again since the list of the Runs, not tidied");
                 continue;
             };
             // Before its processes are given time to end.
             if let Err(e) = self.embedded.remove_secrets(&run_id) {
                 warn!("run {run_id}: {e:#}");
             }
-            self.tidy_run(&run_id, tidy);
+            self.tidy_run(&run_id, tidy, in_hand);
         }
     }
 
@@ -67,36 +71,44 @@ impl RunnerSide {
         let Some(run_id) = entrusting::launched_run(request) else {
             return;
         };
-        let _in_hand = self.entrusting.take(run_id);
+        let in_hand = self.entrusting.take(run_id);
         let left = self.entrusting.no_longer_left(run_id);
         if left && matches!(request, RunnerRequest::PrepareRun(_)) {
             info!("run {run_id}: back here, its earlier stay tidied first");
-            self.tidy_run(run_id, RunTidy::Gone);
+            self.tidy_run(run_id, RunTidy::Gone, in_hand);
         }
     }
 
     /// The daemon forgot `run_id`: nothing of it stays.
     pub(super) fn tidy_forgotten(&self, run_id: &str) {
-        let _in_hand = self.entrusting.take(run_id);
+        let in_hand = self.entrusting.take(run_id);
         self.entrusting.forget(run_id);
-        self.tidy_run(run_id, RunTidy::Gone);
+        self.tidy_run(run_id, RunTidy::Gone, in_hand);
     }
 
     /// Stop what `tidy` stops of `run_id`; for a Run gone, forget it and
     /// remove its Dossier privé, then its workspace. One whose Dossier privé
     /// is still there keeps its workspace, so the next list tidies it again.
-    /// Its caller holds the Run in hand ([`entrusting::InHand`]).
-    fn tidy_run(&self, run_id: &str, tidy: RunTidy) {
+    /// The launches of the Run wait for `in_hand`: until what stops is
+    /// signalled for a Run ended, until its workspace is gone for a Run gone.
+    fn tidy_run(&self, run_id: &str, tidy: RunTidy, in_hand: InHand<'_>) {
         let workspace = self.clone_of(run_id);
         if tidy == RunTidy::Gone {
             self.embedded.forget_run(run_id);
             self.transcripts.unfollow_run(run_id);
         }
         let dirs: Vec<PathBuf> = workspace.iter().cloned().collect();
-        let stopped = Tidier::new(self.tmux.as_ref()).tidy(run_id, &dirs, tidy, &|session| {
-            self.forget_session(session);
-            self.tmux.kill(session);
-        });
+        let mut in_hand = Some(in_hand);
+        let stopped = Tidier::new(self.tmux.as_ref()).tidy(
+            run_id,
+            &dirs,
+            tidy,
+            &|session| {
+                self.forget_session(session);
+                self.tmux.kill(session);
+            },
+            || drop(in_hand.take_if(|_| tidy == RunTidy::Ended)),
+        );
         log_stopped(run_id, tidy, &stopped);
         if tidy == RunTidy::Ended {
             return;

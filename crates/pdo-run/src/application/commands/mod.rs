@@ -32,6 +32,7 @@ mod reeval_pass;
 mod relaunch_dead;
 mod request;
 mod restart;
+mod resume_cut;
 mod resume_elsewhere;
 mod routing;
 mod skip;

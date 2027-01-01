@@ -198,6 +198,10 @@ pub async fn serve_with_config(
         let run = run.clone();
         tokio::spawn(async move { pdo_run::application::archive::resume_teardowns(&run).await });
     }
+    // CORE-776: the Runs whose creation the stop cut before their first node
+    // start now. After the pass above, which launches nothing, and before
+    // anything is served; on a nested daemon too, it cleans nothing.
+    run.resume_cut_creations().await;
     // API 0.46: the Runs that waited for a Runner when the daemon stopped
     // still wait; their Affectation is asked again now, in order of creation.
     {

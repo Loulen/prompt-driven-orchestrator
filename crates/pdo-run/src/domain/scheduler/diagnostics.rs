@@ -132,7 +132,7 @@ pub(super) fn unrouted_by_pruning(pruned: &[String]) -> SchedulerAction {
 ///
 /// Reads the loops' exits directly, never the whole end of the Run
 /// ([`end_reached_action`]): that one replays the routing, which asks this.
-pub(super) fn end_is_dead(
+pub fn end_is_dead(
     pipeline: &PipelineDef,
     run_state: &RunState,
     frontmatter_by_node: &HashMap<String, HashMap<String, serde_yaml::Value>>,

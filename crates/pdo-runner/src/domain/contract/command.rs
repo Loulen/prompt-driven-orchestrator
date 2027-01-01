@@ -61,6 +61,11 @@ pub struct NodeCommand {
     /// carries no identity of a Run, and nothing is written where it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosted: Option<HostedLaunch>,
+    /// The file that says this session never opened, on the daemon's disk:
+    /// the session deletes it before anything else. Never sent to a provided
+    /// Runner, whose answer deletes it.
+    #[serde(skip)]
+    pub unopened: Option<PathBuf>,
 }
 
 /// How the agent of a session an extension opened is launched, beyond what a
@@ -211,6 +216,7 @@ mod tests {
                 live_dir: "/repo/.pdo/runs/r/worktree/.pdo/artifacts/n/iter-1/live".into(),
                 resume: true,
             }),
+            unopened: None,
         }
     }
 

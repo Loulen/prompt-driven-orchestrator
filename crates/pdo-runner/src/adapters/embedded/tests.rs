@@ -30,6 +30,7 @@ fn command(dir: &std::path::Path, attempt: u32) -> NodeCommand {
         session_env: vec![],
         iterations: crate::domain::contract::Iterations::InSequence,
         hosted: None,
+        unopened: None,
     }
 }
 

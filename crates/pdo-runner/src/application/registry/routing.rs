@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use super::RunnerRegistry;
 use crate::application::sessions::Sessions;
-use crate::application::{LaunchError, Runner};
+use crate::application::{LaunchError, Runner, Stopping};
 use crate::domain::contract::{
     AttemptKey, EventSeq, Hello, HostDiagnostics, LiveAttempt, NodeCommand, ProtocolMismatch,
     ResumeCommand, Sequenced, Welcome,
@@ -102,8 +102,8 @@ impl Runner for RunnerRegistry {
         self.run_gone(run_id, runner.as_ref());
     }
 
-    fn end_of_run(&self, run_id: &str, run_dir: &Path, tidy: RunTidy) {
-        self.tidy_run(run_id, run_dir, tidy);
+    fn end_of_run(&self, run_id: &str, run_dir: &Path, tidy: RunTidy, stopping: Stopping) {
+        self.tidy_run(run_id, run_dir, tidy, stopping);
     }
 
     fn unacknowledged(&self) -> Vec<Sequenced> {

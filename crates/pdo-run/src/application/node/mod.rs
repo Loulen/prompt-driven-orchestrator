@@ -23,4 +23,5 @@ pub mod stop_at_work;
 pub(crate) mod support_folder;
 pub mod transcript;
 pub mod transcript_mirror;
+pub mod unopened;
 pub(crate) mod wait_again;

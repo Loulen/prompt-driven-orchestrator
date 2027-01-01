@@ -101,7 +101,9 @@ pub trait RunnerProvider: Send + Sync {
     /// executed), once per relaunch after its Runner was lost, once per
     /// Reprise of a Run set aside ([`AssignmentRequest::previous_runner`]),
     /// and again for a Run that waits ([`AssignmentRequest::waiting`]) each time the core
-    /// walks the waiting Runs. Keep it quick: it is on the creation's path.
+    /// walks the waiting Runs. Asked again, as at the creation, when the daemon
+    /// stopped before it recorded the answer and the Run's first Node had not
+    /// started. Keep it quick: it is on the creation's path.
     /// A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
 

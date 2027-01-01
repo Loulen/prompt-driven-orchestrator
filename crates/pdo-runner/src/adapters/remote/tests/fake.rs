@@ -290,6 +290,7 @@ pub(super) fn command(run: &str, working_dir: PathBuf, prompt: String) -> NodeCo
         session_env: vec![],
         iterations: crate::domain::contract::Iterations::InSequence,
         hosted: None,
+        unopened: None,
     }
 }
 

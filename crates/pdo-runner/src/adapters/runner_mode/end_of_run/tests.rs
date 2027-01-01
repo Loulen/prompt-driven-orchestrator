@@ -234,3 +234,129 @@ async fn told_its_runs_the_runner_tidies_every_other_one_from_its_disk() {
     }
     assert!(!alive(pids[2]), "a stopping Runner stops what ran there");
 }
+
+const FIRST: &str = "20261231-000001-aaa0001";
+const SECOND: &str = "20261231-000002-aaa0002";
+
+/// A Runner that holds the workspaces of [`FIRST`] and [`SECOND`], over a tmux
+/// that has a session of each.
+struct Holding {
+    root: tempfile::TempDir,
+    tmux: Arc<crate::adapters::embedded::testing::FakeTmux>,
+    side: Arc<RunnerSide>,
+}
+
+fn holding() -> Holding {
+    let root = tempfile::tempdir().unwrap();
+    let tmux = Arc::new(crate::adapters::embedded::testing::FakeTmux::default());
+    for run in [FIRST, SECOND] {
+        std::fs::create_dir_all(root.path().join(run).join(".git")).unwrap();
+        tmux.sessions.lock().unwrap().insert(session(run, 1));
+    }
+    let sent = Arc::new(crate::application::transport::Discard);
+    let side = super::super::tests::side_over(root.path(), tmux.clone(), sent);
+    Holding { root, tmux, side }
+}
+
+fn session(run: &str, iter: i64) -> String {
+    pdo_session::domain::names::node_session_name(run, "w", iter)
+}
+
+impl Holding {
+    fn has(&self, session: &str) -> bool {
+        self.tmux.sessions.lock().unwrap().contains(session)
+    }
+
+    /// The daemon asks for lap 2 of the node of `run`.
+    fn launch_again(&self, run: &str) {
+        let mut harness = pdo_harness::registry::claude();
+        // A resume is refused without its harness: one every machine has.
+        harness.binary = "sh".into();
+        let command = crate::domain::contract::ResumeCommand {
+            key: crate::domain::contract::AttemptKey::new(run, "w", 2, 1),
+            session: session(run, 2),
+            working_dir: self.root.path().join(run),
+            harness: Box::new(harness),
+            effort: None,
+            session_id: None,
+            sandbox: None,
+            turn_end_hook: false,
+            interactive: false,
+            session_env: vec![],
+            message: None,
+            model: None,
+            hosted: None,
+        };
+        let request = Box::new(RunnerRequest::ResumeNode(command));
+        let asked = crate::domain::contract::ToRunner::Request { id: 1, request };
+        super::super::handle::dispatch(&self.side, asked);
+    }
+}
+
+async fn until(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+/// Both Runs ended, and a process of the first takes its time to end. Launched
+/// again meanwhile, neither loses its new session, nor waits for that process.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_launched_again_while_the_ended_runs_are_tidied_keeps_its_session() {
+    let h = holding();
+    let first = h.root.path().join(FIRST);
+    // Ends once it is told to: well before it would be killed.
+    let resists = "trap \"touch asked\" TERM; touch up; while [ ! -e done ]; do sleep 0.05; done";
+    std::process::Command::new("bash")
+        .args([
+            "-c",
+            &format!("setsid bash -c '{resists}' >/dev/null 2>&1 &"),
+        ])
+        .current_dir(&first)
+        .status()
+        .unwrap();
+    until("the process runs", || first.join("up").exists()).await;
+
+    h.side.entrusted(vec![
+        EntrustedRun::ended(FIRST),
+        EntrustedRun::ended(SECOND),
+    ]);
+    until("the first Run is tidied", || first.join("asked").exists()).await;
+    h.launch_again(FIRST);
+    h.launch_again(SECOND);
+    until("both are launched", || {
+        h.has(&session(FIRST, 2)) && h.has(&session(SECOND, 2))
+    })
+    .await;
+    std::fs::write(first.join("done"), "").unwrap();
+
+    // The next list waits for this one: once it stopped a third Run, entrusted
+    // no more, both are over.
+    let gone = "20261231-000003-aaa0003";
+    h.tmux.sessions.lock().unwrap().insert(session(gone, 1));
+    std::fs::create_dir_all(h.root.path().join(gone).join(".git")).unwrap();
+    h.side
+        .entrusted(vec![EntrustedRun::live(FIRST), EntrustedRun::live(SECOND)]);
+    until("the next list is tidied", || !h.has(&session(gone, 1))).await;
+    assert!(!h.has(&session(FIRST, 1)), "what ran at its end stopped");
+    assert!(h.has(&session(FIRST, 2)), "launched during its own tidy");
+    assert!(h.has(&session(SECOND, 2)), "launched before its tidy");
+}
+
+/// No launch slips between the check that a Run was not launched again and the
+/// stop of its sessions.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launch_waits_while_its_run_is_being_stopped() {
+    let h = holding();
+    let stopping = h.side.entrusting.take(FIRST);
+    h.launch_again(FIRST);
+    h.launch_again(SECOND);
+    until("the other Run is launched", || h.has(&session(SECOND, 2))).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!h.has(&session(FIRST, 2)), "its Run is being stopped");
+    drop(stopping);
+    until("the launch goes on", || h.has(&session(FIRST, 2))).await;
+}

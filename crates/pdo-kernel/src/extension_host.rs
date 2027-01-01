@@ -14,7 +14,7 @@ use pdo_extension_api::{
 use serde_json::Value;
 
 use crate::actor::actor_from_headers;
-use crate::attributes::{AttributeStore, NoAttributes};
+use crate::attributes::{AttributeStore, BoxFuture, NoAttributes};
 use crate::delivery::Delivery;
 use crate::event_bus::{unguarded, EventBus};
 use crate::project_names::ProjectNames;
@@ -43,6 +43,7 @@ mod runners;
 mod sandbox_floor;
 mod session_cap;
 mod skills;
+mod starting;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
 pub use git::{actor_in_sentence, GitCredentials, GitRefusal, ProvidedFor, CORE_GIT_VARIABLES};
@@ -67,6 +68,7 @@ pub use runners::{embedded_takes_runs, no_sandbox, RunnerSignals};
 pub use sandbox_floor::{ImposedSandbox, ImposingExtension};
 pub use session_cap::SessionCaps;
 pub use skills::ProvidedSkills;
+pub use starting::ExtensionsStarting;
 
 /// What a panic said, when it said it with a string.
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
@@ -266,6 +268,10 @@ impl ExtensionHost for Extensions {
 
     fn allows_everything(&self) -> bool {
         self.is_empty()
+    }
+
+    fn started(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.all_started())
     }
 
     /// The JSON of `/ws`: a guarded message reaches the extensions without

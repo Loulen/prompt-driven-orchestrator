@@ -21,6 +21,7 @@ use tracing::{info, warn};
 
 use crate::application::affectation::{record_assignment, Assigned};
 use crate::application::create_run::freeze;
+use crate::application::cut_creation::Starting;
 use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
@@ -256,7 +257,7 @@ impl Runs {
     /// to there): it is `Running` again. `false`, nothing recorded, when it was
     /// stopped meanwhile: it never went there. Its end is held back from the
     /// read to the write.
-    async fn leave_queue(
+    pub(crate) async fn leave_queue(
         &self,
         run_id: &str,
         assigned: &Assigned,
@@ -289,6 +290,16 @@ impl Runs {
     /// Start the Run that left the queue, as its creation would have.
     /// `false` when it is no longer `Running` (stopped meanwhile).
     pub(crate) async fn start_after_wait(self: &Arc<Self>, run_id: &str) -> bool {
+        self.start_placed(run_id, None).await
+    }
+
+    /// [`Self::start_after_wait`], `starting` held until its first nodes are
+    /// launched.
+    pub(crate) async fn start_placed(
+        self: &Arc<Self>,
+        run_id: &str,
+        starting: Option<Starting>,
+    ) -> bool {
         let Some(state) = load_events(self, run_id)
             .await
             .ok()
@@ -313,6 +324,7 @@ impl Runs {
             !state.sandbox.is_off(),
             crate::application::manager::name_hint_of(&state),
             manager_enabled,
+            starting,
         )
         .await;
         true

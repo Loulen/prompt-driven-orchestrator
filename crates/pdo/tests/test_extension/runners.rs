@@ -201,8 +201,8 @@ pub struct RunnerSetup {
 }
 
 /// The gate of a Runner's links, at the daemon's end (CORE-737): the reports
-/// of its sessions held back, and the socket of the last one, closed as the
-/// process of the daemon that held it ends.
+/// of its sessions held back, and the last one, which ends with the process of
+/// the daemon that held it.
 #[derive(Debug, Default)]
 pub struct LinkGate {
     /// The `SessionsProbe`s are dropped; the heartbeats still come.
@@ -210,7 +210,15 @@ pub struct LinkGate {
     /// How many reports the daemon got, and how many were held.
     passed: std::sync::atomic::AtomicUsize,
     held: std::sync::atomic::AtomicUsize,
-    socket: Mutex<Option<TcpStream>>,
+    last: Mutex<Option<DaemonEnd>>,
+}
+
+/// The daemon's end of a link: its socket, and whether its daemon's process
+/// ended ([`Runners::daemon_ended`]).
+#[derive(Debug)]
+struct DaemonEnd {
+    socket: TcpStream,
+    ended: Arc<AtomicBool>,
 }
 
 impl LinkGate {
@@ -612,13 +620,17 @@ impl Runners {
     /// The process of the daemon that held the link of `runner` ended: its
     /// socket closes, the Runner's process, its sessions and its clones live
     /// on, no loss is declared, and the next `open_link` (the next daemon's)
-    /// takes the link that process opens again.
+    /// takes the link that process opens again. The daemon, which lives on in
+    /// the test's process, is told nothing, not even that its link closed:
+    /// what it asked the Runner stays unanswered, as in a dead process.
     pub fn daemon_ended(&self, runner: &str) {
         if let Some(spawned) = self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
             spawned.presumed_lost = true;
         }
-        if let Some(socket) = self.gate().socket.lock().unwrap().take() {
-            let _ = socket.shutdown(std::net::Shutdown::Both);
+        if let Some(end) = self.gate().last.lock().unwrap().take() {
+            // Before the socket closes: its reader ends on it.
+            end.ended.store(true, Ordering::SeqCst);
+            let _ = end.socket.shutdown(std::net::Shutdown::Both);
         }
     }
 
@@ -1093,8 +1105,10 @@ fn link_over(
         declares_nothing: setup.declares_nothing,
         says_revision: setup.says_revision,
     };
-    *setup.gate.socket.lock().unwrap() = stream.try_clone().ok();
+    let socket = stream.try_clone().map_err(|e| e.to_string())?;
     let link = TcpLink::over(stream, inbound, cut, older, setup.gate.clone())?;
+    let ended = link.ended.clone();
+    *setup.gate.last.lock().unwrap() = Some(DaemonEnd { socket, ended });
     Ok(if setup.writer_task {
         Box::new(TaskLink::over(link)?)
     } else {
@@ -1810,6 +1824,8 @@ impl Older {
 struct TcpLink {
     writer: Mutex<TcpStream>,
     cut: Arc<AtomicBool>,
+    /// Its process is no more: nothing reaches it, nothing leaves it.
+    ended: Arc<AtomicBool>,
 }
 
 impl TcpLink {
@@ -1823,6 +1839,8 @@ impl TcpLink {
     ) -> Result<Self, String> {
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let cut_in = cut.clone();
+        let ended = Arc::new(AtomicBool::new(false));
+        let ended_in = ended.clone();
         let shut = stream.try_clone().map_err(|e| e.to_string())?;
         std::thread::spawn(move || {
             for line in BufReader::new(reader).lines() {
@@ -1837,7 +1855,7 @@ impl TcpLink {
                     ));
                     return;
                 }
-                if cut_in.load(Ordering::SeqCst) {
+                if cut_in.load(Ordering::SeqCst) || ended_in.load(Ordering::SeqCst) {
                     continue;
                 }
                 if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
@@ -1848,18 +1866,21 @@ impl TcpLink {
                     inbound.frame(frame);
                 }
             }
-            inbound.closed("the socket closed");
+            if !ended_in.load(Ordering::SeqCst) {
+                inbound.closed("the socket closed");
+            }
         });
         Ok(Self {
             writer: Mutex::new(stream),
             cut,
+            ended,
         })
     }
 }
 
 impl FrameLink for TcpLink {
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
-        if self.cut.load(Ordering::SeqCst) {
+        if self.cut.load(Ordering::SeqCst) || self.ended.load(Ordering::SeqCst) {
             return Ok(());
         }
         let mut line = serde_json::to_string(&frame).map_err(|e| LinkDown(e.to_string()))?;

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use pdo_extension_api::RunnerId;
 
 use super::{ProvidedRunner, RunnerRegistry};
+use crate::application::{LaunchGate, Stopping};
 use crate::domain::end_of_run::{EntrustedRun, RunTidy};
 
 /// What the registry keeps of the Ménage de fin de Run.
@@ -33,6 +34,8 @@ pub(super) struct Entrusting {
     /// workspace stays there for a Reprise on the same Runner, so every
     /// list to that Runner says it live until it runs again or is gone.
     aside: std::sync::Mutex<std::collections::HashMap<String, RunnerId>>,
+    /// Keeps the tidy of a Run that ended off the Run launched again since.
+    gate: LaunchGate,
 }
 
 impl Entrusting {
@@ -43,13 +46,21 @@ impl Entrusting {
 }
 
 impl RunnerRegistry {
+    /// Where the end of a Run takes its [`Stopping`]: refused once the Run
+    /// launched something after its end was read.
+    pub fn launch_gate(&self) -> &LaunchGate {
+        &self.entrusting.gate
+    }
+
     /// `run_id` ended or is gone: tidied on the embedded Runner, or its
     /// provided Runner told what it is entrusted now. So is the one it was
     /// set aside from before it resumed elsewhere: what it still holds of the
     /// Run, its Secrets confiés included, does not outlive it there.
-    pub(super) fn tidy_run(&self, run_id: &str, run_dir: &Path, tidy: RunTidy) {
+    /// `stopping` is held until they are told: a launch of the Run follows
+    /// the list on the link, and its Runner spares it.
+    pub(super) fn tidy_run(&self, run_id: &str, run_dir: &Path, tidy: RunTidy, stopping: Stopping) {
         let Some(runner) = self.runner_of(run_id).or_else(|| self.left_by(run_id)) else {
-            self.embedded.end_of_run(run_id, run_dir, tidy);
+            self.embedded.end_of_run(run_id, run_dir, tidy, stopping);
             return;
         };
         let left = self.aside_runs().get(run_id).cloned();
@@ -68,6 +79,7 @@ impl RunnerRegistry {
             self.aside_runs().remove(run_id);
             self.entrust(&left);
         }
+        drop(stopping);
     }
 
     /// `run_id` left `runner` (archived, forgotten): it is not ended any
@@ -118,8 +130,11 @@ impl RunnerRegistry {
     }
 
     /// A node or the Pipeline Manager of `run_id` launches: the Run lives
-    /// again (a reopen, a resume), whatever it was.
+    /// again (a reopen, a resume), whatever it was. Blocks while its end is
+    /// being tidied.
     pub(super) fn revived(&self, run_id: &str) {
+        self.launch_gate().launching(run_id);
+        self.launch_gate().wait(run_id);
         let _held = self.entrusting.hold();
         self.ended_runs().remove(run_id);
     }

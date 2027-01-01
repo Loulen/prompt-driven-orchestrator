@@ -146,7 +146,12 @@ impl Runs {
 
     /// Stamp the extensions' attributes on the Run `run_id`, which `actor` just
     /// created, each extension handed its value of `data`. Returns them.
-    async fn stamp_run(&self, actor: &Actor, run_id: &str, data: &ExtensionData) -> Attributes {
+    pub(crate) async fn stamp_run(
+        &self,
+        actor: &Actor,
+        run_id: &str,
+        data: &ExtensionData,
+    ) -> Attributes {
         let entity = EntityRef::new(ResourceKind::Run, run_id);
         attributes::stamp_with(self.extensions(), actor, entity, data).await
     }
@@ -196,6 +201,8 @@ impl Runs {
         };
 
         let run_id = generate_run_id();
+        // Until its first nodes are launched, nothing else starts or parks it.
+        let starting = self.starts.hold(&run_id);
         let fork_sha = target
             .as_ref()
             .and_then(|target| target::fork_sha(self, target, &run_id));
@@ -273,6 +280,7 @@ impl Runs {
                 provisioning_plan: &provisioning.plan,
                 input: &req.input,
                 attachments: &attachments,
+                env,
             },
         )
         .await
@@ -283,23 +291,6 @@ impl Runs {
                 return Err(refusal);
             }
         };
-        // The Run layer is stored once the Run exists, before any of its
-        // sessions can launch: a refused creation leaves no secret behind.
-        if !env.is_empty() {
-            let saved = self.projects.save_run_env(&run_id, env).await;
-            if saved.is_err() {
-                let runner = prepared_on.clone();
-                self.never_prepared(&run_id, runner, &root).await;
-            }
-            saved.map_err(|e| {
-                tracing::error!("failed to store the variables of run {run_id}: {e}");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    serde_json::json!({ "error": "variables store unavailable" }),
-                )
-            })?;
-        }
-
         // Manager on demand: the automatic spawn is GATED on the instance
         // setting (`stored → env PDO_MANAGER_ENABLED → false`), read FRESH at the
         // edge like every instance knob. It is NOT a permission — the Manager
@@ -359,6 +350,7 @@ impl Runs {
                 !sandbox.mode.is_off(),
                 started.name_hint,
                 manager_enabled,
+                starting,
             )
             .await;
         }

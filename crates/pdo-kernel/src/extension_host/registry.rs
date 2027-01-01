@@ -67,6 +67,8 @@ pub(super) struct Registry {
     /// What learns that a provided Runner is lost, for `Host::runner_lost`
     /// (API 0.41), once the daemon wired its contexts.
     pub(super) runner_signals: OnceLock<Arc<dyn RunnerSignals>>,
+    /// How many hold back [`super::ExtensionHost::started`].
+    pub(super) starting: tokio::sync::watch::Sender<usize>,
     /// The Plancher imposé each extension poses (`Host::impose_sandbox`).
     pub(super) sandbox_floors: Mutex<BTreeMap<String, SandboxFloor>>,
 }

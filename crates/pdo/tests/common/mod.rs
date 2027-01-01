@@ -289,25 +289,7 @@ impl TestDaemon {
         repo_root: &Path,
         extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
     ) -> Result<Self> {
-        let tempdir = tempfile::tempdir()?;
-        let mut config = DaemonConfig {
-            tmux_cmd_override: Some("exec sleep 600".to_string()),
-            sandbox_home_override: Some(tempdir.path().join("home")),
-            ..DaemonConfig::default()
-        };
-        pdo::compose(&mut config, extensions, None)?;
-        scrub_host_env();
-        let handle = serve_with_config(
-            SocketAddr::from(([127, 0, 0, 1], 0)),
-            repo_root.to_path_buf(),
-            config,
-        )
-        .await?;
-        Ok(Self {
-            addr: handle.addr,
-            tempdir,
-            handle: Some(handle),
-        })
+        Self::spawn_at_configured(repo_root, extensions, |_| {}).await
     }
 
     /// [`TestDaemon::spawn_at_with_extensions`] whose sandbox wiring runs
@@ -318,13 +300,25 @@ impl TestDaemon {
         extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
         docker_cmd: String,
     ) -> Result<Self> {
+        Self::spawn_at_configured(repo_root, extensions, |config| {
+            config.docker_cmd_override = Some(docker_cmd);
+        })
+        .await
+    }
+
+    /// [`TestDaemon::spawn_at_with_extensions`], its knobs set by `configure`.
+    pub async fn spawn_at_configured(
+        repo_root: &Path,
+        extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
+        configure: impl FnOnce(&mut DaemonConfig),
+    ) -> Result<Self> {
         let tempdir = tempfile::tempdir()?;
         let mut config = DaemonConfig {
             tmux_cmd_override: Some("exec sleep 600".to_string()),
             sandbox_home_override: Some(tempdir.path().join("home")),
-            docker_cmd_override: Some(docker_cmd),
             ..DaemonConfig::default()
         };
+        configure(&mut config);
         pdo::compose(&mut config, extensions, None)?;
         scrub_host_env();
         let handle = serve_with_config(

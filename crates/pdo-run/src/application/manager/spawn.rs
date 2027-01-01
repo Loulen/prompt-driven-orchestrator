@@ -187,6 +187,7 @@ pub async fn spawn_manager_session(
         // One session, never a lap of a collection.
         iterations: pdo_runner::domain::contract::Iterations::InSequence,
         hosted: None,
+        unopened: None,
     };
     if let Err(e) = state.runner().launch_infra_session(&command) {
         error!("failed to spawn manager tmux session: {e}");

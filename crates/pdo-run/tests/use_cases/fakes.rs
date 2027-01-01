@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Authorization, RequestParts};
 use pdo_harness::agent_choice::ResolvedCombo;
+use pdo_kernel::attributes::{Attributes, EntityRef, ExtensionData};
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
@@ -25,6 +26,7 @@ use pdo_sandbox::domain::profile::ProfileDiff;
 use pdo_session::application::ports::Tmux;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::ActiveSkill;
+use pdo_workspace::domain::declared_env::DeclaredVar;
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ProvisioningScope, ScopedRules};
 use tokio::sync::{broadcast, mpsc::UnboundedSender, oneshot};
@@ -443,6 +445,10 @@ pub struct FakeTmux {
     pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
     /// What the terminal of a session shows, while it is live.
     pub panes: Mutex<std::collections::HashMap<String, String>>,
+    /// Every session is refused: what failed, then its cause.
+    pub refusal: Mutex<Option<(&'static str, &'static str)>>,
+    /// Runs once, as the next session opens: how long its launch takes.
+    pub on_opening: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Tmux for FakeTmux {
@@ -459,6 +465,13 @@ impl Tmux for FakeTmux {
         script: &str,
         _what: Option<&str>,
     ) -> anyhow::Result<()> {
+        let opening = self.on_opening.lock().unwrap().take();
+        if let Some(meanwhile) = opening {
+            meanwhile();
+        }
+        if let Some((what, cause)) = *self.refusal.lock().unwrap() {
+            return Err(anyhow::anyhow!(cause).context(what));
+        }
         self.live.lock().unwrap().insert(name.to_string());
         self.opened.lock().unwrap().push((
             name.to_string(),
@@ -599,6 +612,8 @@ pub struct FakeProjects(
     pub Mutex<Vec<Project>>,
     pub Mutex<bool>,
     pub Mutex<Vec<Option<String>>>,
+    /// The variables stored for each Run.
+    pub Mutex<BTreeMap<String, Vec<DeclaredVar>>>,
 );
 
 impl Projects for FakeProjects {
@@ -646,6 +661,15 @@ impl Projects for FakeProjects {
                 rules: run,
             }])
         })
+    }
+
+    fn save_run_env<'a>(
+        &'a self,
+        run_id: &'a str,
+        vars: Vec<DeclaredVar>,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        self.3.lock().unwrap().insert(run_id.to_string(), vars);
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -954,6 +978,10 @@ pub struct Host {
     pub refuse_disk: Mutex<bool>,
     pub refuse_admin: Mutex<bool>,
     pub asked: Mutex<Vec<(Actor, Operation)>>,
+    /// Each creation told, with its data.
+    pub told: Mutex<Vec<(EntityRef, ExtensionData)>>,
+    /// Extensions still starting: `started` waits for a notification.
+    pub starting: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl ExtensionHost for Host {
@@ -991,6 +1019,24 @@ impl ExtensionHost for Host {
         }
     }
     fn publish(&self, _event: &serde_json::Value) {}
+    fn on_create_with_data(
+        &self,
+        _actor: &Actor,
+        entity: &EntityRef,
+        data: &ExtensionData,
+    ) -> Attributes {
+        let told = (entity.clone(), data.clone());
+        self.told.lock().unwrap().push(told);
+        Attributes::new()
+    }
+    fn started(&self) -> pdo_kernel::attributes::BoxFuture<'_, ()> {
+        let starting = self.starting.lock().unwrap().clone();
+        Box::pin(async move {
+            if let Some(starting) = starting {
+                starting.notified().await;
+            }
+        })
+    }
 }
 
 /// The context over fresh fakes, and the fakes.

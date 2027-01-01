@@ -86,6 +86,10 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
     );
 
     for run_id in &run_ids {
+        // CORE-776: its first sessions are being opened, or about to be.
+        if state.starts.contains(run_id) {
+            continue;
+        }
         let events = match load_events(state, run_id).await {
             Ok(e) => e,
             Err(_) => continue,

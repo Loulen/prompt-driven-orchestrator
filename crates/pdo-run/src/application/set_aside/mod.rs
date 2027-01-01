@@ -3,7 +3,8 @@
 //! its sessions (its nodes', its Pipeline Manager's) stopped, its
 //! Affectation given back. Its nodes still wait for a person, marked set
 //! aside. A person (`pdo run set-aside`, its route) or a Runner provider
-//! (`Host::set_aside_run`) asks for it; the core never decides it alone.
+//! (`Host::set_aside_run`) asks for it; the core decides it alone only for an
+//! idle Agent de support ([`session_run`](crate::application::session_run)).
 //!
 //! Its **Reprise** is in [`resume`]; the Runs that wait for a Runner to
 //! resume go ahead of the new Runs ([`queue`]).

@@ -30,6 +30,7 @@ pub mod repos;
 pub mod request;
 mod response;
 mod session;
+mod support;
 pub mod target;
 
 use std::sync::Arc;

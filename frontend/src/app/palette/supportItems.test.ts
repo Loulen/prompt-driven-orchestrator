@@ -1,19 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
 import { buildSections } from "./paletteModel";
 import { GROUP_ICONS } from "./paletteItems";
+import { asideSupportAgent, liveSupportAgent as live, noSupportAgent as closed } from "../../test/fixtures/supportStatus";
 import { supportItems } from "./supportItems";
-
-const live: SupportStatusResponse = {
-  session: "pdo-support-operator",
-  alive: true,
-  agent: { choice: { mode: "profile", profile_id: "default" }, label: "Default", harness: "claude", model: "opus", effort: null, opened_at: "" },
-  last_choice: null,
-  last_input_at: null,
-  last_output_at: null,
-  still_there: null,
-};
-const closed: SupportStatusResponse = { ...live, alive: false, agent: null };
 
 const gestures = () => ({ showDialog: vi.fn(), ask: vi.fn(), expand: vi.fn() });
 
@@ -62,5 +51,10 @@ describe("the Support group of the palette", () => {
     });
     expect(sections.map((s) => s.key)).toEqual(["runs", "support"]);
     expect(sections[1].title).toBe("Support");
+  });
+
+  it("says the open agent is set aside", () => {
+    const [show] = supportItems("", asideSupportAgent, gestures());
+    expect(show.hint).toBe("claude · opus · set aside");
   });
 });

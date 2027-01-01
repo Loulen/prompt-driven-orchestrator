@@ -5,6 +5,7 @@ mod answer_question;
 mod attach;
 mod declared_wait;
 mod fake_runs;
+mod fake_support;
 mod fakes;
 mod hosted;
 mod ledger;

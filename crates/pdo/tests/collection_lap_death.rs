@@ -51,7 +51,7 @@ fn two_and_solo(repo: &std::path::Path) -> anyhow::Result<()> {
     two(repo)
 }
 
-fn three(repo: &std::path::Path) -> anyhow::Result<()> {
+pub(crate) fn three(repo: &std::path::Path) -> anyhow::Result<()> {
     seed(repo, "alpha, beta, gamma")
 }
 

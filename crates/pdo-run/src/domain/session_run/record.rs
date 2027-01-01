@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(record.session.run_id.as_deref(), Some("r1"));
         assert_eq!(record.session.state, HostedState::Starting);
         assert_eq!(record.session.started_by, Some(alice()));
-        assert_eq!(record.projects(), ["p1"]);
+        assert_eq!(record.session.project.as_deref(), Some("p1"));
         assert_eq!(record.session.cwd, "/tree");
 
         log.started();

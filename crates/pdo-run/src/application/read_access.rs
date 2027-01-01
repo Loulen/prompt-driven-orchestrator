@@ -12,8 +12,8 @@
 
 use pdo_kernel::authorization::{authorize_read, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_session::domain::hosted_target::HostedTarget;
 
-use crate::application::session_run::access::read_session;
 use crate::domain::run_summary::RunSummary;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -24,11 +24,11 @@ pub fn read_run(run_id: &str) -> Operation {
 }
 
 /// The read of the Run `run_id`, launched in `project`: the one of its session
-/// when it executes one.
-pub fn read_of(run_id: &str, project: Option<&str>, executes_a_session: bool) -> Operation {
-    match executes_a_session {
-        true => read_session(run_id, project),
-        false => read_run(run_id).in_projects(project),
+/// (`session`) when it executes one.
+pub fn read_of(run_id: &str, project: Option<&str>, session: Option<&HostedTarget>) -> Operation {
+    match session {
+        Some(session) => session.operation(Verb::Read),
+        None => read_run(run_id).in_projects(project),
     }
 }
 
@@ -61,7 +61,7 @@ impl ReadableRuns<'_> {
         if host.allows_everything() {
             return true;
         }
-        let operation = read_of(run.run_id(), run.project_id(), run.executes_a_session());
+        let operation = read_of(run.run_id(), run.project_id(), run.session().as_ref());
         authorize_read(host, self.actor, &operation).is_ok()
     }
 
@@ -83,8 +83,8 @@ pub trait ListedRun {
     fn run_id(&self) -> &str;
     /// The Projet recorded on the Run (ADR-0087).
     fn project_id(&self) -> Option<&str>;
-    /// Whether it is a Run de session, read as its session.
-    fn executes_a_session(&self) -> bool;
+    /// What its session is asked on, for a Run de session: it is read as it.
+    fn session(&self) -> Option<HostedTarget>;
 }
 
 impl ListedRun for RunState {
@@ -94,8 +94,9 @@ impl ListedRun for RunState {
     fn project_id(&self) -> Option<&str> {
         self.project_id.as_deref()
     }
-    fn executes_a_session(&self) -> bool {
-        self.session.is_some()
+    fn session(&self) -> Option<HostedTarget> {
+        let session = self.session.as_ref()?;
+        Some(session.target(&self.run_id))
     }
 }
 
@@ -106,7 +107,7 @@ impl ListedRun for RunSummary {
     fn project_id(&self) -> Option<&str> {
         self.project_id.as_deref()
     }
-    fn executes_a_session(&self) -> bool {
-        self.session.is_some()
+    fn session(&self) -> Option<HostedTarget> {
+        self.session_target()
     }
 }

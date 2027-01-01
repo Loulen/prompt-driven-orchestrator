@@ -4,9 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use pdo_extension_api::{
-    EndReason, HostedRefusal, HostedSession, HostedState, SessionKind, SessionRef,
-};
+use pdo_extension_api::{EndReason, HostedRefusal, HostedSession, HostedState};
 use pdo_kernel::Actor;
 use tracing::{info, warn};
 
@@ -94,8 +92,10 @@ impl Hosted {
             }
             if self.tmux.session_exists(record.id()) {
                 self.registry.update(record.id(), |r| r.run(&now));
-                self.ledger
-                    .adopt(session_ref(&record), record.session.started_by.clone());
+                self.ledger.adopt(
+                    record.target().session_ref(),
+                    record.session.started_by.clone(),
+                );
             } else {
                 warn!(
                     "hosted session {} was gone when the daemon started",
@@ -177,10 +177,4 @@ impl Hosted {
             .filter_map(|record| record.run.map(|run| run.run_id))
             .collect()
     }
-}
-
-/// The session `record` is, as the extensions see it.
-fn session_ref(record: &HostedRecord) -> SessionRef {
-    SessionRef::new(record.id(), SessionKind::Hosted)
-        .hosted_by(&record.session.extension, &record.session.key)
 }

@@ -58,6 +58,7 @@ pub(super) fn session(
                 runs: runs.clone(),
                 db: r.db.clone(),
             }),
+            support_runs: Arc::new(HostedSide { runs: runs.clone() }),
             events: r.bus.clone(),
             // The skills PDO manages, from the bank; the core's repository,
             // read at this binary's tag.
@@ -75,8 +76,8 @@ pub(super) fn session(
             daemon_port: r.port,
             tmux_cmd_override: r.tmux_cmd_override.clone(),
             allowed_ws_origins: r.allowed_ws_origins.clone(),
-            // One folder per Actor, under the daemon's `~/.pdo/`, like the
-            // Sessions hébergées'.
+            // What is remembered of each Actor's agent, under the daemon's
+            // `~/.pdo/`, like the Sessions hébergées.
             support_root: pdo_home.join(".pdo").join("support"),
             // The clones of the core, cloned at the first demand.
             core_source_root: pdo_home.join(".pdo").join("core-source"),

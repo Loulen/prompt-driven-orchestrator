@@ -661,6 +661,18 @@ pub struct FakeSkills {
     pub withdrawn: Mutex<Vec<(PathBuf, String)>>,
 }
 
+/// An Agent de support's instructions, in one line.
+pub struct PlainInstructions;
+impl SupportInstructions for PlainInstructions {
+    fn instructions<'a>(
+        &'a self,
+        _dir: &'a Path,
+        _away: bool,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async { Ok("You are the support agent.".to_string()) })
+    }
+}
+
 impl NodeSkills for FakeSkills {
     fn bank_names(&self) -> BoxFuture<'_, BTreeMap<String, String>> {
         Box::pin(async move { self.bank.lock().unwrap().clone() })
@@ -1066,6 +1078,7 @@ fn world_built(
             waits: waits.clone(),
             projects: projects.clone(),
             skills: skills.clone(),
+            support: Arc::new(PlainInstructions),
             sandbox_profiles: Arc::new(NoProfiles),
             settings: settings.clone(),
             bank: Arc::new(NoBank),

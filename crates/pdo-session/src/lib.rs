@@ -18,9 +18,9 @@
 //! - **Sessions hébergées**: the agent of an extension the core holds in a Run
 //!   of its own (ADR-0092): opened, relaunched, configured, typed into,
 //!   forgotten, their declared wait and their Artefacts live.
-//! - **Agent de support**: one interactive agent per Actor, outside any Run,
-//!   with the rights of its Actor, opened on a choice of agent and asked
-//!   questions while it lives.
+//! - **Agent de support**: one interactive agent per Actor, in a Run of its own
+//!   that holds no place, with the rights of its Actor, opened on a choice of
+//!   agent and asked questions while it lives.
 //!
 //! Hexagonal inside: `domain/` holds the pure rules, `application/` the ports
 //! (tmux behind the one [`Tmux`](application::ports::Tmux) port) and one use case
@@ -50,7 +50,7 @@ use application::reply::Reply;
 use application::session_ledger::SessionLedger;
 use application::shared_terminal::SharedTerminalRegistry;
 use application::status::ReadStatus;
-use application::support::{Support, SupportLaunch, SupportSources};
+use application::support::{Support, SupportSessions, SupportSources};
 use application::sweep::{ReaperGauge, SweepOrphans};
 use application::terminal::Terminals;
 use application::terminal_text::SendTerminalText;
@@ -101,10 +101,12 @@ impl Session {
             projects,
             hosted,
             support,
+            support_runs,
             events,
             support_skills,
             core_repository,
         } = ports;
+        let support_waits = waits.clone();
         let typed = Arc::new(TypedInput::default());
         let typing = Arc::new(application::agent_input::TypingLocks::default());
         let shared_terminals = Arc::new(SharedTerminalRegistry::default());
@@ -203,16 +205,16 @@ impl Session {
             attach: AttachTerminal::new(tmux.clone(), terminal_window, extensions.clone())
                 .with_projects(projects),
             support: Support::new(
-                tmux.clone(),
+                SupportSessions {
+                    tmux: tmux.clone(),
+                    runs: support_runs,
+                    records: hosted.registry().clone(),
+                    waits: support_waits,
+                },
                 support,
                 extensions,
-                SupportLaunch {
-                    root: options.support_root.clone(),
-                    daemon_port: options.daemon_port,
-                    tmux_cmd_override: options.tmux_cmd_override.clone(),
-                },
+                options.support_root.clone(),
             )
-            .with_ledger(ledger.clone())
             .with_events(events)
             .with_sources(Arc::new(SupportSources::new(
                 support_skills,

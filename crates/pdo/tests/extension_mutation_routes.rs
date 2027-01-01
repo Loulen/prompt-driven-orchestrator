@@ -607,6 +607,18 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "POST",
+            "/sessions/support/check",
+            "/sessions/support/check".into(),
+            Some(json!({ "choice": { "mode": "custom", "harness": "claude" } })),
+        ),
+        call(
+            "POST",
+            "/sessions/support/resume",
+            "/sessions/support/resume".into(),
+            None,
+        ),
+        call(
+            "POST",
             "/sessions/support/ask",
             "/sessions/support/ask".into(),
             Some(json!({ "question": "how?" })),

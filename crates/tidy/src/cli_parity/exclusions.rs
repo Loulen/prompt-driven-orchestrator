@@ -98,7 +98,7 @@ pub const EXCLUDED: &[Excluded] = &[
     Excluded {
         reason: "the question a UI asks before showing a gesture. A command asks by \
                  making the gesture, and prints the refusal",
-        routes: &[("POST", "/authorize")],
+        routes: &[("POST", "/authorize"), ("POST", "/sessions/support/check")],
     },
     Excluded {
         reason: "the Prometheus exposition, read by a scraper",

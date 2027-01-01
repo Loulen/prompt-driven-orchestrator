@@ -34,7 +34,7 @@ mod options;
 mod ports;
 mod prepare;
 mod probed;
-mod reference;
+pub(crate) mod reference;
 mod relay;
 mod resume_point;
 mod seed;
@@ -63,7 +63,6 @@ use drain::{Drain, Next};
 pub(crate) use link::CurrentLink;
 use link::{reconnect, Inbound, LinkSink};
 pub use options::RunnerModeOptions;
-pub(crate) use reference::redact;
 
 /// One Run the Runner holds.
 #[derive(Debug, Clone)]

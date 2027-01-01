@@ -80,7 +80,8 @@ pub fn parse_cap(raw: &str) -> Option<usize> {
 ///
 /// The cap bounds the **daemon's machine** (CORE-527): the nodes of a Run
 /// assigned to a provided Runner run elsewhere, bounded by their provider, and
-/// are not counted ([`runs_on_daemon_machine`]).
+/// are not counted ([`runs_on_daemon_machine`]); neither is the Agent de
+/// support ([`under_the_cap`]).
 pub fn count_live_node_sessions<'a>(runs: impl IntoIterator<Item = &'a RunState>) -> usize {
     count_live_node_sessions_excluding(runs, None)
 }
@@ -114,7 +115,7 @@ pub fn count_live_node_sessions_excluding<'a>(
         })
     };
     runs.into_iter()
-        .filter(|run| run.status.is_live() && runs_on_daemon_machine(run))
+        .filter(|run| run.status.is_live() && under_the_cap(run))
         .map(|run| {
             let nodes = run.nodes.values();
             nodes
@@ -133,6 +134,13 @@ pub fn count_live_node_sessions_excluding<'a>(
 /// does not — its provider bounds that machine itself.
 pub fn runs_on_daemon_machine(run: &RunState) -> bool {
     run.affectation.runner.is_none()
+}
+
+/// Whether the node sessions of `run` count for the session cap, and wait for
+/// a slot of it: those of the daemon's machine, but the Agent de support, which
+/// holds no place anywhere and opens on a full instance.
+pub fn under_the_cap(run: &RunState) -> bool {
+    runs_on_daemon_machine(run) && !run.holds_no_place()
 }
 
 /// Whether a node in the given status is currently holding a NodeRun tmux

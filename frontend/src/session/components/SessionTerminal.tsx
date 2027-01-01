@@ -11,6 +11,9 @@ export interface SessionTerminalProps {
   /** The session's id: its tmux session's name (a Session hébergée's `id`,
    *  or any other session the daemon holds). */
   session: string;
+  /** The name its toolbar shows in place of the session's. The core's own (the
+   *  support agent): not in the extensions' contract. */
+  sessionLabel?: string;
   /** A zoom the host imposes, as a factor (`1`: none), multiplied with the
    *  session's Zoom du terminal. */
   zoom?: number;
@@ -21,8 +24,8 @@ export interface SessionTerminalProps {
   /** At the very end of the toolbar, after a separator. The core's own (the
    *  support agent's « End session »): not in the extensions' contract. */
   toolbarEnd?: ReactNode;
-  /** `false`: the caller knows it is no Session hébergée (the support agent),
-   *  so its state is not asked. The core's own as well. */
+  /** `false`: the caller knows it is no Session hébergée, so its state is not
+   *  asked. The core's own as well. */
   hosted?: boolean;
   /** Shows the « collapse » button instead of « expand ». */
   expanded?: boolean;

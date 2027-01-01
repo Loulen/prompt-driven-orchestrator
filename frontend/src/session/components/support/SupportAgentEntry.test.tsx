@@ -1,27 +1,18 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SupportStatusResponse } from "../../../shared/generated/SupportStatusResponse";
+import { asideSupportAgent, liveSupportAgent, noSupportAgent as closed, preparingSupportAgent } from "../../../test/fixtures/supportStatus";
 import SupportAgentEntry from "./SupportAgentEntry";
 import { useSupportAgent } from "../../store/supportAgentStore";
 
-const closed: SupportStatusResponse = {
-  session: "pdo-support-operator",
-  alive: false,
-  agent: null,
-  last_choice: null,
-  last_input_at: null,
-  last_output_at: null,
-  still_there: null,
-};
 const live: SupportStatusResponse = {
-  ...closed,
-  alive: true,
-  agent: { choice: { mode: "profile", profile_id: "deep" }, label: "Deep", harness: "claude", model: "opus", effort: null, opened_at: "2027-01-15T08:00:00.000Z" },
+  ...liveSupportAgent,
+  agent: { ...liveSupportAgent.agent!, opened_at: "2027-01-15T08:00:00.000Z" },
   last_output_at: "2027-01-15T08:00:05.000Z",
 };
 
 beforeEach(() => {
-  useSupportAgent.setState({ status: null, dialog: null, expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
+  useSupportAgent.setState({ status: null, dialog: null, opening: null, expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
 });
 
 describe("the support agent's entry in the status bar", () => {
@@ -56,5 +47,32 @@ describe("the support agent's entry in the status bar", () => {
     expect(screen.getByTestId("support-agent-entry")).toHaveAttribute("aria-label", "Support agent: new answer");
     act(() => useSupportAgent.getState().expand());
     expect(screen.queryByTestId("support-agent-unread")).toBeNull();
+  });
+
+  it("a ring while it is opened, prepared or resumed, which brings its window back", () => {
+    useSupportAgent.setState({ status: closed, opening: { agent: { harness: "claude", model: null }, runner: null, question: "" } });
+    render(<SupportAgentEntry />);
+    const entry = screen.getByTestId("support-agent-entry");
+    const spins = () => entry.querySelector("svg.d-spin") !== null && entry.querySelector("[data-harness-logo]") === null;
+    expect(spins()).toBe(true);
+    expect(entry).toHaveAttribute("aria-label", "Support agent: preparing");
+    fireEvent.click(entry);
+    expect(useSupportAgent.getState()).toMatchObject({ expanded: true, dialog: null });
+    act(() => useSupportAgent.setState({ opening: null, status: preparingSupportAgent }));
+    expect(spins()).toBe(true);
+    act(() => useSupportAgent.setState({ status: { ...asideSupportAgent, set_aside: { ...asideSupportAgent.set_aside!, resuming: true } } }));
+    expect(spins()).toBe(true);
+    expect(entry).toHaveAttribute("aria-label", "Support agent: resuming");
+  });
+
+  it("a moon on the logo of the one set aside", () => {
+    useSupportAgent.setState({ status: live });
+    render(<SupportAgentEntry />);
+    expect(screen.queryByTestId("support-agent-moon")).toBeNull();
+    act(() => useSupportAgent.setState({ status: asideSupportAgent }));
+    const entry = screen.getByTestId("support-agent-entry");
+    expect(entry.querySelector('[data-harness-logo="claude"]')).not.toBeNull();
+    expect(screen.getByTestId("support-agent-moon")).toBeInTheDocument();
+    expect(entry).toHaveAttribute("aria-label", "Support agent: set aside");
   });
 });

@@ -9,7 +9,9 @@ mod runs;
 mod support;
 
 pub(crate) use hosted::{HostedSide, RecordsOfRuns};
-pub(crate) use support::{GitCoreRepository, ManagedSkills, SupportSide, CORE_REPOSITORY_URL};
+pub(crate) use support::{
+    clone_core_at, GitCoreRepository, ManagedSkills, SupportSide, CORE_REPOSITORY_URL,
+};
 
 use std::sync::Arc;
 

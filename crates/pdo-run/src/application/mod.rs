@@ -101,6 +101,7 @@ pub mod run_summary;
 pub mod run_worktrees;
 pub mod runner_events;
 pub mod runs;
+mod runs_options;
 pub mod sandbox;
 pub mod sandbox_prep;
 pub mod scheduler;

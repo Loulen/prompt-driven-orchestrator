@@ -914,7 +914,7 @@ Chaque NodeRun = **une session tmux détachée** créée par le daemon, contenan
 - NodeRun : `pdo-<run-id>-<node-id>-iter-<N>`.
 - Manager : `pdo-mgr-<run-id>`.
 - Shell de run : `pdo-shell-<run-id>`.
-- Agent de support : un par Acteur ; `pdo-support-operator` pour l'opérateur local, `pdo-support-a<empreinte de l'Acteur>` pour tout autre.
+- Run de session (Session hébergée, Agent de support) : celui de son seul NodeRun, `pdo-<run-id>-__session__-iter-1`. L'Agent de support garde un nom à lui, un par Acteur, qui n'est pas celui d'une session tmux : `pdo-support-operator` pour l'opérateur local, `pdo-support-a<empreinte de l'Acteur>` pour tout autre ; c'est la cible de ses Opérations et le nom que lisent les extensions.
 
 Les sessions sont invisibles par défaut, survivent au crash de l'UI ou du daemon (récupération au redémarrage).
 
@@ -949,7 +949,7 @@ Borne, sur la **machine du daemon**, du nombre de **sessions NodeRun et Sessions
 - **« Session vivante »** (#215) : une itération `Running`/`AwaitingUser` d'un nœud, dans un **Run lui-même vivant** : une collection en compte une par item au travail (CORE-675). Un nœud session-holding dans un Run terminal est un artefact de projection, pas une session.
 - **Admission par spawn de nœud**, pas par Run : au cap, le nœud passe **`waiting`** jusqu'à libération d'un slot. Le Run est admis immédiatement ; ce sont les nœuds qui s'étranglent.
 - **Dans une collection, chaque item attend son propre slot** (CORE-675) : son itération se lit `waiting`, les items au travail se complètent sans l'attendre, et il part quand un slot se libère, dans l'ordre de la liste. Le nœud ne se lit `waiting` que si aucun item ne travaille ni n'a fini sans résultat.
-- **Les sessions Manager ne comptent pas** (légères ; les compter risquerait un soft-deadlock).
+- **Les sessions Manager ne comptent pas** (légères ; les compter risquerait un soft-deadlock). **L'Agent de support non plus** : il s'ouvre au cap. Un Run de session qu'une Extension ouvre compte une fois, par son nœud.
 - **Configurable** (Configuration d'instance), gauge dans la status-bar (ambre à l'approche du cap) quand aucun fournisseur de Runners ne donne sa Capacité ; sinon la **Jauge de capacité** prend sa place et le Cap se lit dans son infobulle — à ne pas confondre avec la stat cumulative « sessions lancées » d'un Run.
 - **Un nœud `waiting` ne se complète pas par un agent** : il ne tient pas de session, donc `pdo complete`, la complétion automatique et une complétion relayée par un Runner sont refusées ; une personne ou le Manager peut encore le marquer terminé. La ligne d'itération qu'un Restart bridé laisse `running` n'y change rien (CORE-346).
 - **Admission atomique** (check-and-reserve sous verrou, #213), et **le slot qu'un spawn reprend ne compte pas contre lui** (ADR-0037 §7 — sinon un `restart_node` à cap plein se throttlait contre lui-même, gel définitif). Libérer un slot (`kill_node`) réveille les `waiting`.

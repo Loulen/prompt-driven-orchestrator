@@ -17,6 +17,7 @@ use crate::application::node::reentry::reentered_payload;
 use crate::application::node::resumed_launch::{
     hosted_again, resumed_launch, tell_started, ResumedLaunch,
 };
+use crate::application::node::support_folder;
 use crate::application::reopen::IssuedCommand;
 use crate::application::sandbox as run_sandbox;
 use crate::application::settings::stored_autocomplete_turn_end;
@@ -190,6 +191,11 @@ pub async fn reattach_node_session(
         Ok(key) => key,
         Err(refused) => return refused,
     };
+    // What an Agent de support reads in its folder, which this Runner may not
+    // have.
+    if let Err(error) = support_folder::write(state, run_state, &working_dir, &launch.env).await {
+        return ReattachOutcome::ResumeFailed { error };
+    }
     // CORE-497: the turn end's wait is re-armed as the iteration was launched
     // (ADR-0007: never the current YAML); a payload without it reads not interactive.
     let launched = find_launch_node_started_payload(events, node_id, iter).unwrap_or_default();
@@ -302,9 +308,9 @@ pub(crate) async fn enter_tentative(
     };
     let _admission = state.admission_lock.lock().await;
     // CORE-527: the cap bounds the daemon's machine only.
-    let on_daemon_machine = crate::domain::projection::project(events)
-        .is_none_or(|run| admission::runs_on_daemon_machine(&run));
-    if on_daemon_machine {
+    let counted =
+        crate::domain::projection::project(events).is_none_or(|run| admission::under_the_cap(&run));
+    if counted {
         let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
         let live = count_global_live_sessions_excluding(
             state,

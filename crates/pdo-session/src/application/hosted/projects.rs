@@ -1,9 +1,9 @@
-//! The Projets a session's Operations are in: a Run's, and those of a Session
-//! hébergée by its record, with its Garde de pilotage.
+//! What a session's Operations are asked on: in the Projets of its Run, or as
+//! the record of a Session hébergée says, with its Garde de pilotage.
 
 use std::sync::Arc;
 
-use pdo_kernel::Place;
+use pdo_kernel::{Operation, Place, Verb};
 
 use super::HostedRegistry;
 use crate::application::ports::{BoxFuture, RunProjects};
@@ -24,11 +24,11 @@ impl RunProjects for WithHosted {
         self.runs.shell_place_of_run(run_id)
     }
 
-    fn projects_of_hosted(&self, session: &str) -> Vec<String> {
-        self.hosted.projects_of(session)
+    fn operation_on_hosted(&self, session: &str, verb: Verb) -> Operation {
+        self.hosted.operation_on(session, verb)
     }
 
-    fn pilot_guard_of_hosted(&self, session: &str) -> Option<pdo_kernel::Operation> {
+    fn pilot_guard_of_hosted(&self, session: &str) -> Option<Operation> {
         self.hosted.pilot_guard_of(session)
     }
 }

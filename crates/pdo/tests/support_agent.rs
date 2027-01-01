@@ -1,5 +1,5 @@
 //! The Agent de support over HTTP, on a real daemon with the test extension
-//! and a real tmux: one per Actor, opened on a choice of agent with the rights
+//! and a real tmux, its Run on the daemon's machine: one per Actor, opened on a choice of agent with the rights
 //! of its Actor (what the test extension gives the launch of who starts it),
 //! asked while it lives, refused on a harness that is not installed, read and
 //! closed. The agent is the daemon's harmless tail, which writes its
@@ -15,7 +15,7 @@ use crate::test_extension::{Control, Refusal, TestExtension, ACTOR_HEADER};
 
 /// Two harnesses declared on disk: `fake`, whose binary (`sh`) is installed
 /// everywhere, and `ghost`, whose binary is installed nowhere.
-const DESCRIPTORS: &str = r#"harnesses:
+pub(crate) const DESCRIPTORS: &str = r#"harnesses:
   fake:
     binary: sh
     launch: ["exec", "sh", "{prompt}"]
@@ -26,7 +26,7 @@ const DESCRIPTORS: &str = r#"harnesses:
 
 /// A daemon with the test extension, its home holding [`DESCRIPTORS`], whose
 /// every session writes its environment to `<envs>/<session name>.env`.
-async fn daemon(envs: &Path) -> (TestDaemon, Control) {
+pub(crate) async fn daemon(envs: &Path) -> (TestDaemon, Control) {
     let tail = format!(
         "env > '{}'/\"$(tmux display-message -p '#S')\".env; exec sleep 600",
         envs.display()
@@ -52,7 +52,7 @@ async fn daemon(envs: &Path) -> (TestDaemon, Control) {
     (daemon, control)
 }
 
-async fn call_as(
+pub(crate) async fn call_as(
     daemon: &TestDaemon,
     method: reqwest::Method,
     path: &str,
@@ -70,11 +70,11 @@ async fn call_as(
     (status, resp.json().await.unwrap_or(Value::Null))
 }
 
-fn fake() -> Value {
+pub(crate) fn fake() -> Value {
     json!({ "mode": "custom", "harness": "fake", "model": "m1" })
 }
 
-async fn env_of(envs: &Path, name: &str) -> String {
+pub(crate) async fn env_of(envs: &Path, name: &str) -> String {
     let file: PathBuf = envs.join(format!("{name}.env"));
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -125,11 +125,15 @@ async fn an_actor_opens_asks_and_closes_its_own_support_agent() {
     assert_eq!(opened["last_choice"], fake());
     let session = opened["session"].as_str().unwrap().to_string();
     assert!(session.starts_with("pdo-support-"), "{session}");
+    assert_eq!(opened["phase"], "ready");
+    assert_eq!(opened["last_question"], "which Runs failed?");
+    assert_eq!(opened["runner"], Value::Null, "{opened}");
+    let terminal = opened["terminal"].as_str().unwrap().to_string();
 
     // The session carries what the extension gives its Actor.
-    let env = env_of(envs.path(), &session).await;
+    let env = env_of(envs.path(), &terminal).await;
     assert!(env.contains("TEST_STARTED_BY=alice"), "{env}");
-    assert!(env.contains(&format!("PDO_SESSION_ID={session}")), "{env}");
+    assert!(env.contains(&format!("PDO_SESSION_ID={terminal}")), "{env}");
     assert!(!env.contains("PDO_RUN_ID="), "{env}");
     let launch = control
         .launch
@@ -140,17 +144,23 @@ async fn an_actor_opens_asks_and_closes_its_own_support_agent() {
     assert_eq!(launch["launch"]["session"]["kind"], "support_agent");
     // Its folder holds the embedded prompt, as its instructions, and the
     // first question.
-    let dir = daemon.repo_root().join("home/.pdo/support").join(&session);
     // The extensions see the folder the agent runs in (CORE-323).
-    assert_eq!(launch["launch"]["working_dir"], dir.to_str().unwrap());
+    let dir = PathBuf::from(launch["launch"]["working_dir"].as_str().unwrap());
     assert!(
         env.contains(&format!("PWD={}\n", dir.display())),
         "the agent runs in it: {env}"
     );
     let instructions = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert!(instructions.contains("pdo help"), "{instructions}");
-    let question = std::fs::read_to_string(dir.join("question.md")).unwrap();
-    assert_eq!(question.trim_end(), "which Runs failed?");
+    assert!(
+        !instructions.contains("which Runs failed?"),
+        "{instructions}"
+    );
+    let run = daemon
+        .get_json(&format!("/runs/{}", opened["run_id"].as_str().unwrap()))
+        .await;
+    assert_eq!(run["project_id"], Value::Null, "{run:#}");
+    assert_eq!(run["session"]["kind"], "Support agent", "{run:#}");
 
     // One per Actor: a second open is refused while it lives.
     let (status, again) = call_as(
@@ -196,7 +206,7 @@ async fn an_actor_opens_asks_and_closes_its_own_support_agent() {
     )
     .await;
     assert_eq!(read["alive"], true);
-    assert!(crate::common::tmux(&daemon.tmux_socket()).session_exists(&session));
+    assert!(crate::common::tmux(&daemon.tmux_socket()).session_exists(&terminal));
 
     let (status, closed) = call_as(
         &daemon,
@@ -213,7 +223,7 @@ async fn an_actor_opens_asks_and_closes_its_own_support_agent() {
         fake(),
         "the last choice is remembered"
     );
-    assert!(!crate::common::tmux(&daemon.tmux_socket()).session_exists(&session));
+    assert!(!crate::common::tmux(&daemon.tmux_socket()).session_exists(&terminal));
 }
 
 #[tokio::test]
@@ -342,6 +352,11 @@ async fn the_cli_opens_reads_asks_and_closes_the_support_agent() {
     )
     .await;
     assert_eq!(asked.json()["alive"], true);
+    let resumed = pdo(&daemon, &["support", "resume"]).await;
+    assert!(
+        resumed.ok().starts_with("resumed: "),
+        "it was not set aside"
+    );
     let kept = pdo(&daemon, &["support", "keep", "--json"]).await;
     assert_eq!(kept.json()["still_there"], Value::Null);
     assert_eq!(

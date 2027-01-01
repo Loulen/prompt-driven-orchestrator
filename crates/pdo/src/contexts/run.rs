@@ -15,7 +15,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_pipeline::adapters::skill_bank::BankOfSkills;
 use pdo_pipeline::Pipelines;
 use pdo_platform::Platform;
-use pdo_run::adapters::contexts::{ContextSkills, SessionWaits, WorkspaceProjects};
+use pdo_run::adapters::contexts::{ContextSkills, SessionSupport, SessionWaits, WorkspaceProjects};
 use pdo_run::adapters::disk_live_facts::DiskLiveFacts;
 use pdo_run::adapters::manager_sessions::RunnerManagerSessions;
 use pdo_run::adapters::sqlite_event_store::SqliteEventStore;
@@ -115,6 +115,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             waits: Arc::new(SessionWaits(w.session.clone())),
             projects: Arc::new(WorkspaceProjects(w.workspace.clone())),
             skills: Arc::new(ContextSkills(w.skills.clone())),
+            support: Arc::new(SessionSupport(w.session.clone())),
             sandbox_profiles: Arc::new(SqliteProfiles::new(r.db.clone())),
             settings: Arc::new(RunInstanceSettings {
                 config: w.stored.config.clone(),

@@ -5,6 +5,8 @@ import { useEditStore } from "../pipeline/store/editStore";
 import { archivedSinceLoad, resetArchivedSinceLoad } from "../run/store/runsList/archivedSinceLoad";
 import type { DaemonEvent } from "../shared/generated/DaemonEvent";
 import type { WsMessage } from "../run/model/liveStream";
+import { useSupportAgent } from "../session/store/supportAgentStore";
+import { liveSupportAgent } from "../test/fixtures/supportStatus";
 
 describe("useDaemonEvents", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -55,6 +57,25 @@ describe("useDaemonEvents", () => {
     emit({ type: "event", event: event("run_archived", "r2") });
     expect(archivedSinceLoad()).toEqual(["r2"]);
     resetArchivedSinceLoad();
+  });
+
+  it("reads the support agent again when the Run of the caller's moves on, not for another session", () => {
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const before = useSupportAgent.getState();
+    useSupportAgent.setState({ status: liveSupportAgent, refresh });
+    try {
+      const { targets, emit } = mount();
+      emit({ type: "hosted_session_changed", session: { id: "other", key: "other" } });
+      vi.advanceTimersByTime(300);
+      expect(refresh).not.toHaveBeenCalled();
+      const session = { id: liveSupportAgent.terminal!, key: liveSupportAgent.session };
+      for (let i = 0; i < 5; i++) emit({ type: "hosted_session_changed", session });
+      vi.advanceTimersByTime(300);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(targets.refreshSessions).toHaveBeenCalled();
+    } finally {
+      useSupportAgent.setState(before);
+    }
   });
 
   it("reads every Trigger again on a trigger_updated, with or without its id", () => {

@@ -9,16 +9,19 @@ use std::pin::Pin;
 use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
 use pdo_session::domain::declared_wait::WaitRefusal;
+use pdo_session::domain::hosted_target::HostedTarget;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
 
 mod projects;
 mod session_records;
 mod source_pipelines;
+mod support_instructions;
 
 pub use projects::Projects;
 pub use session_records::SessionRecords;
 pub use source_pipelines::{ImportRefusal, OverwriteRefusal, SourcePipelines};
+pub use support_instructions::SupportInstructions;
 
 use crate::domain::build_cache::PurgeReport;
 use crate::domain::event::Event;
@@ -157,8 +160,9 @@ pub trait EventWindows: Send + Sync {
 pub struct RunProject {
     pub run_id: String,
     pub project_id: Option<String>,
-    /// Whether it is a Run de session, read as its session.
-    pub session: bool,
+    /// What the Operations on its session are asked on, for a Run de session:
+    /// it is read as its session.
+    pub session: Option<HostedTarget>,
 }
 
 /// A `[from, to)` window over the events' `ts`.

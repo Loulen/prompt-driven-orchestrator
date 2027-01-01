@@ -452,9 +452,13 @@ mod session_set_aside;
 #[path = "hosted_pilot_guard.rs"]
 mod hosted_pilot_guard;
 
-// The Agent de support: one per Actor, outside any Run, with its Actor's rights.
+// The Agent de support: one per Actor, a Run without a place, with its Actor's rights.
 #[path = "support_agent.rs"]
 mod support_agent;
+#[path = "support_agent_on_runner.rs"]
+mod support_agent_on_runner;
+#[path = "support_agent_places.rs"]
+mod support_agent_places;
 #[path = "support_agent_sources.rs"]
 mod support_agent_sources;
 

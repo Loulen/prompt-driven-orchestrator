@@ -10,7 +10,7 @@ use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 use pdo_workspace::adapters::git::addresses::{reached_by_url, remote_address};
 use tracing::warn;
 
-use crate::adapters::runner_mode::redact;
+use crate::adapters::runner_mode::reference::redact;
 
 /// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr,
 /// in English: the daemon reads a refusal in it. An error names a repository

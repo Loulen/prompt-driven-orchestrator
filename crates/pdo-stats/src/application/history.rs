@@ -15,8 +15,8 @@ use pdo_kernel::Actor;
 use pdo_run::application::ports::EventWindow;
 use pdo_run::application::read_access::read_of;
 use pdo_run::domain::event::Event;
-use pdo_run::domain::session_run::opener::SessionOpener;
 use pdo_run::domain::session_run::scope::Sessions;
+use pdo_run::domain::session_run::SessionRun;
 use pdo_workspace::domain::worktree_layout::node_tree_in;
 
 use super::absorptions::load_resolver;
@@ -134,8 +134,9 @@ impl ReadHistory {
         let Some(project) = started_project(&events) else {
             return Err(HistoryUnread::not_found(run_id));
         };
-        let session = SessionOpener::of_started(&started_payload(&events)).is_some();
-        let read = read_of(run_id, project.as_deref(), session);
+        let session = SessionRun::of_started(&started_payload(&events));
+        let session = session.map(|session| session.target(run_id));
+        let read = read_of(run_id, project.as_deref(), session.as_ref());
         if authorize_read(self.extensions.as_ref(), actor, &read).is_err() {
             return Err(HistoryUnread::not_found(run_id));
         }

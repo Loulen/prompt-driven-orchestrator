@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use pdo_extension_api::WaitReason;
 use pdo_runner::application::RunnerRegistry;
 use pdo_session::domain::hosted::HostedRecord;
+use pdo_session::domain::hosted_target::HostedTarget;
 use pdo_session::domain::names::{session_run_session_name, HOSTED_NODE};
 use tracing::warn;
 
@@ -20,7 +21,7 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::project;
 use crate::domain::run_summary::RunSummary;
 use crate::domain::session_run::record::{record_of, Place};
-use crate::domain::session_run::{working_dir, SESSION};
+use crate::domain::session_run::{working_dir, SessionRun};
 use crate::domain::state::{RunState, RunStatus, SetAsidePhase};
 use crate::RunsOptions;
 
@@ -38,8 +39,9 @@ pub(crate) fn place_of(daemon_root: &Path, run: &RunState) -> Option<Place> {
 /// Keeps each session of an extension at its Run's last event, and the Runs
 /// that execute one, archived or not.
 pub struct SessionBook {
-    /// Every Run de session, by its id, with the Projet recorded at its launch.
-    runs: Mutex<HashMap<String, Option<String>>>,
+    /// Every Run de session, by its id, with what the Operations on its
+    /// session are asked on.
+    runs: Mutex<HashMap<String, HostedTarget>>,
     store: Arc<dyn EventStore>,
     pub(super) records: Arc<dyn SessionRecords>,
     runners: Arc<RunnerRegistry>,
@@ -66,11 +68,10 @@ impl SessionBook {
         }
     }
 
-    /// The Projets of the session the Run `run_id` executes, whatever became of
-    /// it; `None` for any other Run.
-    pub(crate) fn projects_of(&self, run_id: &str) -> Option<Vec<String>> {
-        let project = self.known().get(run_id)?.clone();
-        Some(project.into_iter().collect())
+    /// What the Operations on the session the Run `run_id` executes are asked
+    /// on, whatever became of it; `None` for any other Run.
+    pub(crate) fn target_of(&self, run_id: &str) -> Option<HostedTarget> {
+        self.known().get(run_id).cloned()
     }
 
     /// The Run `run_id` is erased.
@@ -78,7 +79,7 @@ impl SessionBook {
         self.known().remove(run_id);
     }
 
-    fn known(&self) -> MutexGuard<'_, HashMap<String, Option<String>>> {
+    fn known(&self) -> MutexGuard<'_, HashMap<String, HostedTarget>> {
         self.runs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -86,14 +87,13 @@ impl SessionBook {
     /// An archived one is let go: nothing relaunches it, and its extension may
     /// open another under its key.
     pub(crate) async fn note(&self, event: &Event) {
-        let opens = event.kind == EventKind::RunStarted
-            && event.payload.as_ref().is_some_and(|p| {
-                let session = p.get(SESSION);
-                session.is_some_and(|s| !s.is_null())
-            });
-        if opens {
-            let project = event.started_project_id().map(str::to_string);
-            self.known().insert(event.run_id.clone(), project);
+        let opened = (event.kind == EventKind::RunStarted)
+            .then(|| SessionRun::of_started(event.payload.as_ref()?))
+            .flatten();
+        let opens = opened.is_some();
+        if let Some(session) = opened {
+            let target = session.target(&event.run_id);
+            self.known().insert(event.run_id.clone(), target);
         }
         if event.kind == EventKind::RunArchived {
             return self
@@ -120,9 +120,11 @@ impl SessionBook {
     /// The sessions of `summaries`, as this daemon starts.
     pub(crate) async fn load(&self, summaries: &[RunSummary]) {
         let mut followed = Vec::new();
-        for summary in summaries.iter().filter(|s| s.session.is_some()) {
-            self.known()
-                .insert(summary.run_id.clone(), summary.project_id.clone());
+        for summary in summaries {
+            let Some(target) = summary.session_target() else {
+                continue;
+            };
+            self.known().insert(summary.run_id.clone(), target);
             if summary.status != RunStatus::Archived {
                 followed.extend(self.read(&summary.run_id).await);
             }

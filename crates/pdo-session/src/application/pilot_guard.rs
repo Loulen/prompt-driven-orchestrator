@@ -64,9 +64,7 @@ pub async fn authorize_text(
     let operation = if node_id == HOSTED_NODE {
         let session = session_run_session_name(run_id);
         authorize_pilot(host, projects, actor, &session)?;
-        Operation::new(ResourceKind::Session, Verb::Action(TYPE.into()))
-            .on(session.as_str())
-            .in_projects(projects.projects_of_hosted(&session))
+        projects.operation_on_hosted(&session, Verb::Action(TYPE.into()))
     } else {
         Operation::new(ResourceKind::Node, Verb::Action("send_text".into()))
             .on(node_target(run_id, node_id))

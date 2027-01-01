@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useSupportAgent } from "../../store/supportAgentStore";
 import SupportAgentDialog from "./SupportAgentDialog";
-import SupportAgentTerminal from "./SupportAgentTerminal";
+import SupportAgentWindow from "./SupportAgentWindow";
 import SupportStillThere from "./SupportStillThere";
 import "./supportAgent.css";
 
@@ -13,6 +13,7 @@ import "./supportAgent.css";
 export default function SupportAgent() {
   const refresh = useSupportAgent((s) => s.refresh);
   const dialog = useSupportAgent((s) => s.dialog);
+  const opening = useSupportAgent((s) => s.opening);
   const status = useSupportAgent((s) => s.status);
   const expanded = useSupportAgent((s) => s.expanded);
   const stillThere = useSupportAgent((s) => s.stillThere);
@@ -21,8 +22,8 @@ export default function SupportAgent() {
   }, [refresh]);
   return (
     <>
-      {expanded && status?.alive && <SupportAgentTerminal session={status.session} agent={status.agent} />}
-      {dialog && <SupportAgentDialog question={dialog.question} />}
+      {expanded && (opening || status?.alive) && <SupportAgentWindow status={status} opening={opening} />}
+      {dialog && <SupportAgentDialog question={dialog.question} choice={dialog.choice} />}
       {stillThere && status?.alive && (
         <SupportStillThere asked={stillThere} harness={status.agent?.harness ?? ""} />
       )}

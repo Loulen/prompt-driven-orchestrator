@@ -6,7 +6,8 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AssignmentRefusal {
-    /// A stable code (`snake_case`), chosen by the provider.
+    /// A stable code (`snake_case`), chosen by the provider;
+    /// [`Self::HARNESS_NOT_CARRIED`] is the one the core reads.
     pub code: String,
     /// Why, in a sentence a person reads where the creation was asked (an
     /// error of `pdo run create`, a fire of a Trigger, the New Run form).
@@ -21,6 +22,12 @@ pub struct AssignmentRefusal {
 }
 
 impl AssignmentRefusal {
+    /// The code of a refusal because no Runner that could take the Run carries
+    /// its harness (contract 1.18). The core reads it: the support agent's
+    /// window then says that no Runner carries that harness, and another one
+    /// may be chosen. Any other code reads as « no Runner to run on ».
+    pub const HARNESS_NOT_CARRIED: &'static str = "harness_not_carried";
+
     pub fn new(code: impl Into<String>, reason: impl Into<String>) -> Self {
         Self {
             code: code.into(),

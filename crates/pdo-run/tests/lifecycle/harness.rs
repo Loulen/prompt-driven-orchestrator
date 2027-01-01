@@ -242,6 +242,18 @@ impl Projects for NoProjects {
     }
 }
 
+/// An Agent de support's instructions, in one line.
+struct PlainInstructions;
+impl SupportInstructions for PlainInstructions {
+    fn instructions<'a>(
+        &'a self,
+        _dir: &'a Path,
+        _away: bool,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async { Ok("You are the support agent.".to_string()) })
+    }
+}
+
 /// An empty bank: nothing to deliver.
 struct NoSkills;
 impl NodeSkills for NoSkills {
@@ -406,6 +418,7 @@ pub async fn build_with(
             waits: Arc::new(NoWaits),
             projects: Arc::new(NoProjects),
             skills: Arc::new(NoSkills),
+            support: Arc::new(PlainInstructions),
             sandbox_profiles: Arc::new(NoProfiles),
             settings: Arc::new(DefaultSettings),
             bank: Arc::new(NoBank),

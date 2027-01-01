@@ -6,7 +6,7 @@
 
 use pdo_extension_api::{HostedConfig, HostedRefusal, HostedSession, LiveArtifact};
 use pdo_kernel::authorization::{authorize_entity_read, Denied, EntityRead};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 
 use super::{Hosted, CONFIGURE, RELAUNCH, TERMINATE};
 use crate::domain::hosted::{HostedRecord, HostedSessionEvent};
@@ -41,9 +41,7 @@ impl Hosted {
     /// on it, in its Projet, first; then `404` for a name no Session
     /// hébergée has, or that a concealed refusal hides.
     pub fn read_by_id(&self, actor: &Actor, id: &str) -> Result<HostedRecord, HostedByIdError> {
-        let read = Operation::new(ResourceKind::Session, Verb::Read)
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let read = self.registry.operation_on(id, Verb::Read);
         let seen = authorize_entity_read(self.host.as_ref(), actor, &read)
             .map_err(HostedByIdError::Refused)?;
         match seen {

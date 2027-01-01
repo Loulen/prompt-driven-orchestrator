@@ -1,5 +1,5 @@
 //! The run context's ports over the upstream contexts it reads: the declared
-//! wait of the session context, the Projets of the workspace context, the bank
+//! wait of the session context and what its Agents de support read, the Projets of the workspace context, the bank
 //! and the delivery of the skill context.
 
 use std::collections::BTreeMap;
@@ -17,7 +17,9 @@ use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
 use pdo_workspace::domain::remote_reads::CutOutcome;
 
-use crate::application::ports::{BoxFuture, DeclaredWaits, NodeSkills, Projects};
+use crate::application::ports::{
+    BoxFuture, DeclaredWaits, NodeSkills, Projects, SupportInstructions,
+};
 
 /// The declared wait, over the session context.
 pub struct SessionWaits(pub Arc<Session>);
@@ -188,6 +190,19 @@ impl NodeSkills for ContextSkills {
 
     fn withdraw(&self, repo_root: &Path, run_id: &str) -> anyhow::Result<()> {
         self.0.withdraw(repo_root, run_id)
+    }
+}
+
+/// What the session context writes for an Agent de support.
+pub struct SessionSupport(pub Arc<Session>);
+
+impl SupportInstructions for SessionSupport {
+    fn instructions<'a>(
+        &'a self,
+        dir: &'a Path,
+        away: bool,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move { self.0.support().instructions(dir, away).await })
     }
 }
 

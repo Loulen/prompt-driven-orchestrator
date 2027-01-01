@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
+import { ApiError } from "../../shared/http/client";
+import { asideSupportAgent, liveSupportAgent as live, noSupportAgent as closed, preparingSupportAgent } from "../../test/fixtures/supportStatus";
 
 const api = vi.hoisted(() => ({
   fetchSupportAgent: vi.fn(),
@@ -7,24 +8,18 @@ const api = vi.hoisted(() => ({
   askSupportAgent: vi.fn(),
   closeSupportAgent: vi.fn(),
   keepSupportAgent: vi.fn(),
+  checkSupportAgent: vi.fn(),
+  resumeSupportAgent: vi.fn(),
 }));
 vi.mock("../api/support", () => api);
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("../../shared/ui/kit", async (importOriginal) => ({ ...(await importOriginal<object>()), toast }));
 
-import { SEEN_GRACE_MS, useSupportAgent } from "./supportAgentStore";
+import { SEEN_GRACE_MS, useSupportAgent, whereIs } from "./supportAgentStore";
 import { hasNewAnswer } from "../model/supportAgent";
 
-const live: SupportStatusResponse = {
-  session: "pdo-support-operator",
-  alive: true,
-  agent: { choice: { mode: "profile", profile_id: "default" }, label: "Default", harness: "claude", model: "opus", effort: null, opened_at: "" },
-  last_choice: { mode: "profile", profile_id: "default" },
-  last_input_at: null,
-  last_output_at: null,
-  still_there: null,
-};
-const closed: SupportStatusResponse = { ...live, alive: false, agent: null };
+const SHOWN = { agent: { harness: "claude", model: "opus" }, runner: null };
+const DEFAULT = { mode: "profile", profile_id: "default" } as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -33,6 +28,7 @@ beforeEach(() => {
   useSupportAgent.setState({
     status: null,
     dialog: null,
+    opening: null,
     expanded: false,
     pending: false,
     stillThere: null,
@@ -50,7 +46,7 @@ describe("support agent store", () => {
   it("opens, shows the terminal and closes the window", async () => {
     api.openSupportAgent.mockResolvedValue(live);
     useSupportAgent.getState().showDialog("why?");
-    const opened = await useSupportAgent.getState().open({ mode: "profile", profile_id: "default" }, "why?", false);
+    const opened = await useSupportAgent.getState().open(DEFAULT, "why?", false, SHOWN);
     expect(opened).toBe(true);
     expect(api.openSupportAgent).toHaveBeenCalledWith({ mode: "profile", profile_id: "default" }, "why?", false);
     expect(useSupportAgent.getState()).toMatchObject({ status: live, dialog: null, expanded: true });
@@ -59,9 +55,101 @@ describe("support agent store", () => {
   it("says a refused gesture and keeps the window", async () => {
     api.openSupportAgent.mockRejectedValue(new Error("the harness `pi` is not installed on this machine"));
     useSupportAgent.getState().showDialog("why?");
-    expect(await useSupportAgent.getState().open({ mode: "custom", harness: "pi" }, "why?", true)).toBe(false);
+    expect(await useSupportAgent.getState().open({ mode: "custom", harness: "pi" }, "why?", true, SHOWN)).toBe(false);
     expect(toast).toHaveBeenCalledWith("the harness `pi` is not installed on this machine", "error");
-    expect(useSupportAgent.getState().dialog).toEqual({ question: "why?" });
+    expect(useSupportAgent.getState().dialog).toEqual({ question: "why?", choice: { mode: "custom", harness: "pi" } });
+    expect(useSupportAgent.getState()).toMatchObject({ opening: null, expanded: false });
+  });
+
+  it("leaves a refusal of its Runner to the window, without a toast", async () => {
+    api.openSupportAgent.mockRejectedValue(new ApiError("no Runner", { status: 409, body: { refusal: { code: "no_runner" } } }));
+    expect(await useSupportAgent.getState().open(DEFAULT, "why?", false, SHOWN)).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+    expect(useSupportAgent.getState().dialog).toEqual({ question: "why?", choice: DEFAULT });
+  });
+
+  /** An opening the daemon has not answered yet. */
+  function inFlight() {
+    let answer: (status: typeof live) => void = () => {};
+    api.openSupportAgent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const opened = useSupportAgent.getState().open(DEFAULT, " why? ", true, { ...SHOWN, runner: "aws-1" });
+    return { opened, answer: (status: typeof live) => answer(status) };
+  }
+
+  it("shows the agent at the click, and the one it replaces does not hide it", async () => {
+    useSupportAgent.setState({ status: live });
+    api.fetchSupportAgent.mockResolvedValue(closed);
+    const { opened, answer } = inFlight();
+    expect(useSupportAgent.getState()).toMatchObject({
+      dialog: null,
+      expanded: true,
+      opening: { agent: SHOWN.agent, runner: "aws-1", question: "why?" },
+    });
+    expect(whereIs(useSupportAgent.getState())).toBe("opening");
+    useSupportAgent.getState().changed(live.session, { change: "closed", idle: false });
+    await vi.waitFor(() => expect(useSupportAgent.getState().status).toEqual(closed));
+    expect(useSupportAgent.getState().expanded).toBe(true);
+    answer(preparingSupportAgent);
+    expect(await opened).toBe(true);
+    expect(useSupportAgent.getState()).toMatchObject({ opening: null, expanded: true });
+    expect(whereIs(useSupportAgent.getState())).toBe("preparing");
+  });
+
+  it("stays minimized when it was while it opened, and its first answer lights the dot", async () => {
+    const { opened, answer } = inFlight();
+    useSupportAgent.getState().collapse();
+    answer(preparingSupportAgent);
+    await opened;
+    expect(useSupportAgent.getState().expanded).toBe(false);
+    expect(unread()).toBe(false);
+    useSupportAgent.getState().changed(live.session, { change: "answered", last_output_at: "2027-01-15T08:00:07.000Z" });
+    api.fetchSupportAgent.mockResolvedValue({ ...live, last_output_at: "2027-01-15T08:00:07.000Z" });
+    await useSupportAgent.getState().refresh();
+    expect(unread()).toBe(true);
+  });
+
+  it("ended while it opened, it is closed as soon as it is open", async () => {
+    api.closeSupportAgent.mockResolvedValue(closed);
+    const { opened, answer } = inFlight();
+    await useSupportAgent.getState().end();
+    expect(useSupportAgent.getState()).toMatchObject({ opening: null, expanded: false });
+    expect(api.closeSupportAgent).not.toHaveBeenCalled();
+    answer(live);
+    expect(await opened).toBe(false);
+    expect(api.closeSupportAgent).toHaveBeenCalledTimes(1);
+    expect(useSupportAgent.getState()).toMatchObject({ status: closed, expanded: false, dialog: null });
+  });
+
+  it("a read asked before a gesture says nothing after it", async () => {
+    let stale: (status: typeof live) => void = () => {};
+    api.fetchSupportAgent.mockReturnValue(new Promise((resolve) => (stale = resolve)));
+    api.closeSupportAgent.mockResolvedValue(closed);
+    useSupportAgent.setState({ status: live });
+    const read = useSupportAgent.getState().refresh();
+    await useSupportAgent.getState().end();
+    stale(live);
+    await read;
+    expect(useSupportAgent.getState().status).toEqual(closed);
+  });
+
+  it("resumes the agent set aside, and a refusal reads it again", async () => {
+    useSupportAgent.setState({ status: asideSupportAgent });
+    api.resumeSupportAgent.mockResolvedValue(live);
+    expect(await useSupportAgent.getState().resume()).toBe(true);
+    expect(useSupportAgent.getState().status).toEqual(live);
+    const refused = { ...asideSupportAgent, set_aside: { idle_secs: 1800, resuming: false, refusal: "no Runner" } };
+    api.resumeSupportAgent.mockRejectedValue(new Error("no Runner"));
+    api.fetchSupportAgent.mockResolvedValue(refused);
+    expect(await useSupportAgent.getState().resume()).toBe(false);
+    await vi.waitFor(() => expect(useSupportAgent.getState().status).toEqual(refused));
+  });
+
+  it("set aside on the daemon's word: the agent is read again, its window stays", async () => {
+    api.fetchSupportAgent.mockResolvedValue(asideSupportAgent);
+    useSupportAgent.setState({ status: live, expanded: true });
+    useSupportAgent.getState().changed(live.session, { change: "set_aside", idle_secs: 1800 });
+    await vi.waitFor(() => expect(whereIs(useSupportAgent.getState())).toBe("set_aside"));
+    expect(useSupportAgent.getState().expanded).toBe(true);
   });
 
   it("asks the live agent, and ending it hides the terminal", async () => {

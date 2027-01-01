@@ -77,6 +77,13 @@ impl SessionLedger {
     /// `started_by`, without announcing its start again: its end will be
     /// announced with who started it.
     pub fn adopt(&self, session: SessionRef, started_by: Option<Actor>) {
+        let name = session.id.clone();
+        self.adopt_in(&name, session, started_by);
+    }
+
+    /// [`Self::adopt`], for a `session` the extensions know by another name
+    /// than `name`, that of its tmux session.
+    pub fn adopt_in(&self, name: &str, session: SessionRef, started_by: Option<Actor>) {
         if !self.listened() {
             return;
         }
@@ -84,15 +91,23 @@ impl SessionLedger {
         live.next += 1;
         let entry = Entry {
             generation: live.next,
-            session: session.clone(),
+            session,
             started_by,
         };
-        live.sessions.insert(session.id, entry);
+        live.sessions.insert(name.to_string(), entry);
     }
 
     /// `session` just came up, started by `started_by`: announce it. A session
     /// of the same name the ledger still knew ended before it.
     pub fn started(&self, session: SessionRef, started_by: Option<Actor>) {
+        let name = session.id.clone();
+        self.started_in(&name, session, started_by);
+    }
+
+    /// [`Self::started`], for a `session` the extensions know by another name
+    /// than `name`, that of its tmux session: its person's Agent de support,
+    /// whichever Run executes it.
+    pub fn started_in(&self, name: &str, session: SessionRef, started_by: Option<Actor>) {
         if !self.listened() {
             return;
         }
@@ -104,7 +119,7 @@ impl SessionLedger {
                 session: session.clone(),
                 started_by: started_by.clone(),
             };
-            live.sessions.insert(session.id.clone(), entry)
+            live.sessions.insert(name.to_string(), entry)
         };
         if let Some(old) = replaced {
             self.announce(SessionChange::Ended, old.started_by, old.session);

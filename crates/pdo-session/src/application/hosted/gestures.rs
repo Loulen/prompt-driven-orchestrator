@@ -3,7 +3,7 @@
 
 use pdo_extension_api::{HostedRefusal, HostedSession, HostedState};
 use pdo_kernel::authorization::{authorize, authorize_entity_read, Denied, EntityRead};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 use tracing::info;
 
 use super::Hosted;
@@ -133,9 +133,7 @@ impl Hosted {
         id: &str,
         zoom: u16,
     ) -> Result<HostedSession, HostedZoomError> {
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(ZOOM.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self.registry.operation_on(id, Verb::Action(ZOOM.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedZoomError::Refused)?;
         let not_found = || HostedZoomError::NotFound(id.to_string());
         let record = self.registry.by_id(id).ok_or_else(not_found)?;
@@ -166,9 +164,7 @@ impl Hosted {
         let Some(record) = self.registry.by_id(id) else {
             return Ok(None);
         };
-        let read = Operation::new(ResourceKind::Session, Verb::Read)
-            .on(record.id())
-            .in_projects(record.projects());
+        let read = record.target().operation(Verb::Read);
         match authorize_entity_read(self.host.as_ref(), actor, &read)? {
             EntityRead::Shown => Ok(Some(record.session.terminal_zoom)),
             EntityRead::AsUnknown => Ok(None),

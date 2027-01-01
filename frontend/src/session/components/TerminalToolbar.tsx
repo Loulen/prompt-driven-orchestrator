@@ -12,6 +12,9 @@ import {
 
 interface Props {
   session: string;
+  /** The name shown for the session when its own is the executing Run's (the
+   *  support agent, known by its person's). Absent: `session`. */
+  sessionLabel?: string;
   /** The terminal's identity as text (« <Run> › <node | Manager | Shell> »),
    *  shown in place of the session name, which moves to a chip (tooltip and
    *  copy); with an `identity`, only the chip shows. Absent: the session name
@@ -150,6 +153,7 @@ function RoleChip({
  */
 export default function TerminalToolbar({
   session,
+  sessionLabel = session,
   title,
   statusLabel,
   connected,
@@ -208,8 +212,8 @@ export default function TerminalToolbar({
           <span className="ri-term-bar__fill" />
         </>
       ) : (
-        <span className="ri-term-bar__session" title={session} data-testid="term-session-name">
-          {session}
+        <span className="ri-term-bar__session" title={sessionLabel} data-testid="term-session-name">
+          {sessionLabel}
         </span>
       )}
       {mode.role ? (

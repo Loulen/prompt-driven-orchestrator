@@ -150,6 +150,7 @@ impl Runs {
             .by(state.created_by.clone())
             .without_repository(state.place.no_repo)
             .of_session(state.session.is_some())
+            .holding_no_place(state.holds_no_place())
             .waiting(true);
         let request = harnesses.asked_in(request);
         let runners = self.runners().clone();

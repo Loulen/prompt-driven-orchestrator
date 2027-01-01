@@ -124,9 +124,13 @@ impl HostedRegistry {
         self.lock().record(id).is_some_and(HostedRecord::is_live)
     }
 
-    /// The Projets of the session `id`; none for a name not recorded.
-    pub fn projects_of(&self, id: &str) -> Vec<String> {
-        self.by_id(id).map(|r| r.projects()).unwrap_or_default()
+    /// `verb` on the session `id`, as its record has it asked; on that name,
+    /// in no Projet, when it is not recorded.
+    pub fn operation_on(&self, id: &str, verb: Verb) -> Operation {
+        match self.by_id(id) {
+            Some(record) => record.target().operation(verb),
+            None => Operation::new(ResourceKind::Session, verb).on(id),
+        }
     }
 
     /// The Garde de pilotage of the session `id`; none for a session opened
@@ -289,9 +293,7 @@ impl HostedRegistry {
     /// Publish `event` about the session `record`: to every extension and,
     /// on `/ws`, to the connections that may read the session.
     pub fn announce(&self, record: &HostedRecord, event: serde_json::Value) {
-        let read = Operation::new(ResourceKind::Session, Verb::Read)
-            .on(record.id())
-            .in_projects(record.projects());
+        let read = record.target().operation(Verb::Read);
         self.host.announce(guarded(event, &read));
     }
 

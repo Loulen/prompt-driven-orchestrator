@@ -5,6 +5,8 @@
 use std::collections::BTreeSet;
 
 use anyhow::Result;
+use pdo_session::domain::hosted_target::HostedTarget;
+use pdo_session::domain::names::session_run_session_name;
 
 use super::sqlite_event_store::{sessions_sql, SqliteEventStore};
 use crate::application::ports::{
@@ -238,18 +240,27 @@ async fn child_run_starts(db: &sqlx::SqlitePool) -> Result<Vec<RunStart>> {
 async fn run_projects(db: &sqlx::SqlitePool) -> Result<Vec<RunProject>> {
     let sql = format!(
         "SELECT e.run_id, json_extract(e.payload, '$.project_id'), \
-                json_extract(e.payload, '$.{SESSION}') IS NOT NULL \
+                json_extract(e.payload, '$.{SESSION}.extension'), \
+                json_extract(e.payload, '$.{SESSION}.open.key') \
          FROM events e WHERE e.kind = 'run_started' ORDER BY e.ts, e.id"
     );
-    let rows = sqlx::query_as::<_, (String, Option<String>, bool)>(&sql)
+    let rows = sqlx::query_as::<_, (String, Option<String>, Option<String>, Option<String>)>(&sql)
         .fetch_all(db)
         .await?;
     Ok(rows
         .into_iter()
-        .map(|(run_id, project_id, session)| RunProject {
-            run_id,
-            project_id: project_id.filter(|id| !id.is_empty()),
-            session,
+        .map(|(run_id, project_id, extension, key)| {
+            let project_id = project_id.filter(|id| !id.is_empty());
+            let session = extension.map(|extension| {
+                let name = session_run_session_name(&run_id);
+                let key = key.unwrap_or_default();
+                HostedTarget::new(&name, &extension, &key, project_id.as_deref())
+            });
+            RunProject {
+                run_id,
+                project_id,
+                session,
+            }
         })
         .collect())
 }
@@ -552,12 +563,12 @@ mod tests {
                 RunProject {
                     run_id: "r1".into(),
                     project_id: Some("p1".into()),
-                    session: false,
+                    session: None,
                 },
                 RunProject {
                     run_id: "r2".into(),
                     project_id: None,
-                    session: false,
+                    session: None,
                 },
             ]
         );
@@ -674,7 +685,7 @@ mod tests {
         assert_eq!(latest.unwrap()["pipeline_name"], "One");
         assert!(store.child_run_starts().await.unwrap().is_empty());
         let projects = store.run_projects().await.unwrap();
-        let sessions: Vec<_> = projects.iter().filter(|r| r.session).collect();
+        let sessions: Vec<_> = projects.iter().filter(|r| r.session.is_some()).collect();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].run_id, "s1");
     }

@@ -3,7 +3,7 @@
 
 use pdo_extension_api::{HostedConfig, HostedRefusal, HostedSession, OpenSession};
 use pdo_kernel::authorization::{authorize, Denied};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 use tracing::info;
 
 use super::open::agent_only;
@@ -184,9 +184,7 @@ impl Hosted {
 
     /// The core's own Operation `session` × `action` on the session named `id`.
     pub(super) fn core_allows(&self, actor: &Actor, action: &str, id: &str) -> Result<(), Denied> {
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(action.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self.registry.operation_on(id, Verb::Action(action.into()));
         authorize(self.host.as_ref(), actor, &operation)
     }
 }

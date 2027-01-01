@@ -32,6 +32,8 @@ export type { PaneSource } from "../model/terminalPane";
 
 interface Props {
   session: string;
+  /** See `TerminalToolbar`. */
+  sessionLabel?: string;
   /** The terminal's identity as text (« <Run> › <subject> »), in place of the
    *  session name in the bar; see `TerminalToolbar`. */
   title?: string;
@@ -92,6 +94,7 @@ interface Props {
 /** A session's inline terminal (ADR-0005): the live PTY, or its frozen pane. */
 export default function TmuxTerminal({
   session,
+  sessionLabel,
   title,
   expanded = false,
   onExpand,
@@ -260,6 +263,7 @@ export default function TmuxTerminal({
       )}
       <TerminalToolbar
         session={session}
+        sessionLabel={sessionLabel}
         title={title}
         statusLabel={statusLabel}
         connected={connected}

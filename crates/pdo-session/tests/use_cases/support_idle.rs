@@ -1,26 +1,27 @@
 //! The idle watch of the Agent de support, on an injected clock: its person's
 //! input starts the clock over; once the idle timeout runs out, « Still
 //! there? » goes to every tab; « Keep » starts the clock over; unanswered,
-//! the agent closes 60 s later, with no tab open as well.
+//! the agent closes 60 s later, with no tab open as well. On a provided Runner
+//! nothing is asked: it is set aside.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 use pdo_harness::domain::agent_choice::AgentChoice;
 use pdo_kernel::event_bus::{BroadcastEventBus, EventBus};
-use pdo_kernel::Verb;
+use pdo_kernel::{Actor, Verb};
 use pdo_session::application::ports::BoxFuture;
 use pdo_session::application::support::{
-    ChoiceRefusal, ResolvedAgent, Support, SupportAgents, SupportClock, SupportError,
+    ChoiceRefusal, ResolvedAgent, Support, SupportAgents, SupportClock, SupportError, SupportPhase,
 };
 use pdo_session::domain::names::support_session_name_of;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
-use crate::fakes::{FakeTmux, Host};
-use crate::support::{alice, deep, support, Agents};
+use crate::fake_support::Around;
+use crate::fakes::Host;
+use crate::support::{alice, deep, Agents};
 
 /// A clock the test moves by hand.
 struct Clock(Mutex<DateTime<Utc>>);
@@ -62,6 +63,10 @@ impl SupportAgents for OneMinute {
         Agents.resolve(choice)
     }
 
+    fn installed(&self, harness: &pdo_harness::registry::HarnessDescriptor) -> bool {
+        Agents.installed(harness)
+    }
+
     fn idle_timeout(&self) -> BoxFuture<'_, Duration> {
         Box::pin(async { Duration::from_secs(60) })
     }
@@ -69,32 +74,26 @@ impl SupportAgents for OneMinute {
 
 struct Watch {
     uc: Arc<Support>,
-    tmux: Arc<FakeTmux>,
+    around: Around,
     clock: Arc<Clock>,
-    host: Arc<Host>,
     events: broadcast::Receiver<Value>,
     session: String,
-    _root: tempfile::TempDir,
 }
 
 impl Watch {
     /// An agent at the default timeout (30 min), opened at 0 when `open`.
     async fn new(open: bool) -> Self {
-        Self::over(support, open).await
+        Self::over(Arc::new(Agents), open).await
     }
 
-    async fn over(
-        build: fn(&Path, Arc<FakeTmux>, Arc<Host>, Option<&str>) -> Support,
-        open: bool,
-    ) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let tmux = Arc::new(FakeTmux::default());
-        let host = Host::allowing();
+    async fn over(agents: Arc<dyn SupportAgents>, open: bool) -> Self {
+        let around = Around::new(Host::allowing());
         let clock = Clock::at(0);
         let bus = Arc::new(BroadcastEventBus::new(64));
         let events = bus.subscribe();
         let uc = Arc::new(
-            build(root.path(), tmux.clone(), host.clone(), None)
+            around
+                .support(agents)
                 .with_clock(clock.clone())
                 .with_events(bus),
         );
@@ -103,13 +102,24 @@ impl Watch {
         }
         Self {
             uc,
-            tmux,
+            around,
             clock,
-            host,
             events,
             session: support_session_name_of(&alice()),
-            _root: root,
         }
+    }
+
+    /// An agent opened at 0 on a provided Runner.
+    async fn on_a_runner() -> Self {
+        let w = Self::new(false).await;
+        *w.around.runs.runner.lock().unwrap() = Some("far-1".into());
+        w.uc.open(&alice(), &deep(), None, false).await.unwrap();
+        w
+    }
+
+    /// The Run opened last, and its terminal.
+    fn last(&self) -> (String, String) {
+        self.around.last()
     }
 
     /// One pass of the watch at `secs`.
@@ -130,7 +140,7 @@ impl Watch {
     }
 
     fn alive(&self) -> bool {
-        self.tmux.has(&self.session)
+        self.around.registry.all().iter().any(|r| r.is_live())
     }
 }
 
@@ -141,7 +151,7 @@ async fn unanswered_still_there_closes_the_agent_60_s_later() {
 
     w.tick(1799).await;
     assert_eq!(w.changes(), Vec::<Value>::new());
-    assert_eq!(w.uc.status(&alice()).still_there, None);
+    assert_eq!(w.uc.status(&alice()).await.still_there, None);
 
     w.tick(1800).await;
     assert_eq!(
@@ -153,12 +163,16 @@ async fn unanswered_still_there_closes_the_agent_60_s_later() {
             "idle_timeout_secs": 1800,
         })]
     );
-    let asked = w.uc.status(&alice()).still_there.unwrap();
+    let asked = w.uc.status(&alice()).await.still_there.unwrap();
     assert_eq!(asked.closes_at, rfc(1860));
     assert_eq!(asked.idle_timeout_secs, 1800);
     w.clock.set(1845);
     assert_eq!(
-        w.uc.status(&alice()).still_there.unwrap().closes_in_secs,
+        w.uc.status(&alice())
+            .await
+            .still_there
+            .unwrap()
+            .closes_in_secs,
         15
     );
 
@@ -168,7 +182,7 @@ async fn unanswered_still_there_closes_the_agent_60_s_later() {
     w.tick(1860).await;
     assert!(!w.alive());
     assert_eq!(w.changes(), [json!({ "change": "closed", "idle": true })]);
-    let status = w.uc.status(&alice());
+    let status = w.uc.status(&alice()).await;
     assert!(!status.alive);
     assert_eq!(status.agent, None);
     assert_eq!(status.last_choice, Some(deep()), "the last choice stays");
@@ -178,25 +192,25 @@ async fn unanswered_still_there_closes_the_agent_60_s_later() {
 async fn a_keystroke_or_a_question_starts_the_clock_over() {
     let mut w = Watch::new(true).await;
     w.tick(1000).await;
-    w.uc.note_input(&w.session, b"x");
-    assert_eq!(w.uc.status(&alice()).last_input_at, Some(rfc(1000)));
+    w.uc.note_input(&w.last().1, b"x");
+    assert_eq!(w.uc.status(&alice()).await.last_input_at, Some(rfc(1000)));
     // Another session's keystroke is none of its business.
     w.clock.set(1500);
     w.uc.note_input("pdo-20260101-000000-abc123-node-iter-1", b"x");
     w.tick(1800).await;
     w.tick(2799).await;
-    assert!(w.uc.status(&alice()).still_there.is_none());
+    assert!(w.uc.status(&alice()).await.still_there.is_none());
 
     w.clock.set(2700);
-    w.uc.ask(&alice(), "and now?").unwrap();
+    w.uc.ask(&alice(), "and now?").await.unwrap();
     w.tick(4499).await;
-    assert!(w.uc.status(&alice()).still_there.is_none());
+    assert!(w.uc.status(&alice()).await.still_there.is_none());
     w.tick(4500).await;
-    assert!(w.uc.status(&alice()).still_there.is_some());
+    assert!(w.uc.status(&alice()).await.still_there.is_some());
     w.changes();
     // A keystroke answers « Still there? » as Keep does.
     w.clock.set(4510);
-    w.uc.note_input(&w.session, b"x");
+    w.uc.note_input(&w.last().1, b"x");
     assert_eq!(w.changes(), [json!({ "change": "active" })]);
     w.tick(4570).await;
     assert!(w.alive());
@@ -211,7 +225,7 @@ async fn keep_answers_and_the_clock_starts_over() {
     w.clock.set(1820);
     assert_eq!(w.uc.keep(&alice()), Ok(w.session.clone()));
     assert_eq!(w.changes(), [json!({ "change": "active" })]);
-    let status = w.uc.status(&alice());
+    let status = w.uc.status(&alice()).await;
     assert_eq!(status.still_there, None);
     assert_eq!(status.last_input_at, Some(rfc(1820)));
 
@@ -223,6 +237,7 @@ async fn keep_answers_and_the_clock_starts_over() {
     assert_eq!(w.changes()[0]["change"], "idle");
 
     let keep = w
+        .around
         .host
         .asked()
         .into_iter()
@@ -236,8 +251,7 @@ async fn keep_needs_an_open_agent_and_the_right_to_ask_it() {
     let w = Watch::new(false).await;
     assert_eq!(w.uc.keep(&alice()), Err(SupportError::NotOpen));
 
-    let root = tempfile::tempdir().unwrap();
-    let refused = support(root.path(), w.tmux.clone(), Host::refusing(), None);
+    let refused = Around::new(Host::refusing()).support(Arc::new(Agents));
     assert!(matches!(
         refused.keep(&alice()),
         Err(SupportError::Refused(_))
@@ -246,22 +260,7 @@ async fn keep_needs_an_open_agent_and_the_right_to_ask_it() {
 
 #[tokio::test]
 async fn the_timeout_is_the_instance_setting() {
-    let mut w = Watch::over(
-        |root, tmux, host, seam| {
-            Support::new(
-                tmux,
-                Arc::new(OneMinute),
-                host,
-                pdo_session::application::support::SupportLaunch {
-                    root: root.to_path_buf(),
-                    daemon_port: 6172,
-                    tmux_cmd_override: seam.map(String::from),
-                },
-            )
-        },
-        true,
-    )
-    .await;
+    let mut w = Watch::over(Arc::new(OneMinute), true).await;
     w.changes();
     w.tick(59).await;
     assert_eq!(w.changes(), Vec::<Value>::new());
@@ -279,14 +278,17 @@ async fn the_timeout_is_the_instance_setting() {
 
 #[tokio::test]
 async fn an_agent_that_outlived_a_restart_starts_its_clock_when_first_seen() {
-    let mut w = Watch::new(false).await;
-    w.tmux
-        .sessions
-        .lock()
-        .unwrap()
-        .insert(w.session.clone(), "pane".into());
+    let mut w = Watch::new(true).await;
+    let bus = Arc::new(BroadcastEventBus::new(64));
+    w.events = bus.subscribe();
+    w.uc = Arc::new(
+        w.around
+            .support(Arc::new(Agents))
+            .with_clock(w.clock.clone())
+            .with_events(bus),
+    );
     w.tick(500).await;
-    assert_eq!(w.uc.status(&alice()).last_input_at, Some(rfc(500)));
+    assert_eq!(w.uc.status(&alice()).await.last_input_at, Some(rfc(500)));
     w.tick(2299).await;
     assert_eq!(w.changes(), Vec::<Value>::new());
     w.tick(2300).await;
@@ -298,7 +300,7 @@ async fn an_agent_gone_on_its_own_is_told_closed() {
     let mut w = Watch::new(true).await;
     w.tick(10).await;
     w.changes();
-    w.tmux.sessions.lock().unwrap().remove(&w.session);
+    w.around.runs.gone(&w.last().0);
     w.tick(20).await;
     assert_eq!(w.changes(), [json!({ "change": "closed", "idle": false })]);
     w.tick(30).await;
@@ -309,56 +311,41 @@ async fn an_agent_gone_on_its_own_is_told_closed() {
 async fn closing_it_tells_every_tab() {
     let mut w = Watch::new(true).await;
     w.changes();
-    w.uc.close(&alice()).unwrap();
+    w.uc.close(&alice()).await.unwrap();
     assert_eq!(w.changes(), [json!({ "change": "closed", "idle": false })]);
 }
 
 #[tokio::test]
 async fn what_it_writes_after_it_was_last_seen_is_a_new_answer() {
     let at = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000 + secs);
-    let mut w = Watch::new(false).await;
-    w.tmux
-        .outputs
-        .lock()
-        .unwrap()
-        .insert(w.session.clone(), at(0));
-    w.uc.open(&alice(), &deep(), None, false).await.unwrap();
+    let mut w = Watch::new(true).await;
+    let writes = |w: &Watch, secs| {
+        let mut outputs = w.around.tmux.outputs.lock().unwrap();
+        outputs.insert(w.last().1, at(secs));
+    };
+    writes(&w, 0);
     w.tick(5).await;
     assert_eq!(
         w.changes(),
         [json!({ "change": "opened" })],
-        "what it wrote before is no answer"
+        "what it writes first is no answer"
     );
 
-    w.tmux
-        .outputs
-        .lock()
-        .unwrap()
-        .insert(w.session.clone(), at(7));
+    writes(&w, 7);
     w.tick(10).await;
     assert_eq!(
         w.changes(),
         [json!({ "change": "answered", "last_output_at": rfc(7) })]
     );
-    assert_eq!(w.uc.status(&alice()).last_output_at, Some(rfc(7)));
+    assert_eq!(w.uc.status(&alice()).await.last_output_at, Some(rfc(7)));
     w.tick(15).await;
     assert_eq!(w.changes(), Vec::<Value>::new(), "told once");
 }
 
 #[tokio::test]
 async fn a_change_reaches_only_who_may_read_its_session() {
-    let root = tempfile::tempdir().unwrap();
-    let bus = Arc::new(BroadcastEventBus::new(8));
-    let mut events = bus.subscribe();
-    let uc = support(
-        root.path(),
-        Arc::new(FakeTmux::default()),
-        Host::allowing(),
-        None,
-    )
-    .with_events(bus);
-    uc.open(&alice(), &deep(), None, false).await.unwrap();
-    let message = events.try_recv().unwrap();
+    let mut w = Watch::new(true).await;
+    let message = w.events.try_recv().unwrap();
     let session = support_session_name_of(&alice());
     assert_eq!(message["read_guard"]["resource"], "session");
     assert_eq!(message["read_guard"]["verb"], "read");
@@ -369,18 +356,23 @@ async fn a_change_reaches_only_who_may_read_its_session() {
 async fn a_focus_report_or_an_answer_to_the_harness_is_no_input() {
     let w = Watch::new(true).await;
     w.clock.set(1000);
-    w.uc.note_input(&w.session, b"\x1b[I");
-    w.uc.note_input(&w.session, b"\x1b[12;40R");
-    assert_eq!(w.uc.status(&alice()).last_input_at, Some(rfc(0)));
-    w.uc.note_input(&w.session, b"\x1b[A");
-    assert_eq!(w.uc.status(&alice()).last_input_at, Some(rfc(1000)));
+    w.uc.note_input(&w.last().1, b"\x1b[I");
+    w.uc.note_input(&w.last().1, b"\x1b[12;40R");
+    assert_eq!(w.uc.status(&alice()).await.last_input_at, Some(rfc(0)));
+    w.uc.note_input(&w.last().1, b"\x1b[A");
+    assert_eq!(w.uc.status(&alice()).await.last_input_at, Some(rfc(1000)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_opened_while_a_pass_lists_the_sessions_is_not_taken_for_gone() {
+async fn an_agent_opened_while_a_pass_lists_the_agents_is_not_taken_for_gone() {
     let mut w = Watch::new(false).await;
+    // Another Actor's, asked where it is once the pass listed the agents.
+    w.uc.open(&Actor::LocalOperator, &deep(), None, false)
+        .await
+        .unwrap();
+    while w.events.try_recv().is_ok() {}
     let uc = w.uc.clone();
-    *w.tmux.on_next_list.lock().unwrap() = Some(Box::new(move || {
+    *w.around.runs.on_next_place.lock().unwrap() = Some(Box::new(move || {
         tokio::task::block_in_place(|| {
             tokio::runtime::Handle::current()
                 .block_on(uc.open(&alice(), &deep(), None, false))
@@ -394,11 +386,92 @@ async fn an_agent_opened_while_a_pass_lists_the_sessions_is_not_taken_for_gone()
         "never told closed"
     );
     assert!(
-        w.uc.status(&alice()).last_input_at.is_some(),
+        w.uc.status(&alice()).await.last_input_at.is_some(),
         "its clock runs"
     );
     w.tick(6).await;
     assert_eq!(w.changes(), Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn on_a_provided_runner_it_is_set_aside_without_being_asked() {
+    let mut w = Watch::on_a_runner().await;
+    w.changes();
+    w.tick(1799).await;
+    assert_eq!(w.changes(), Vec::<Value>::new());
+    w.tick(1800).await;
+    assert_eq!(
+        w.changes(),
+        [json!({ "change": "set_aside", "idle_secs": 1800 })]
+    );
+    let status = w.uc.status(&alice()).await;
+    assert_eq!(status.phase, Some(SupportPhase::SetAside));
+    assert_eq!(status.set_aside.unwrap().idle_secs, Some(1800));
+    assert_eq!(status.still_there, None);
+
+    // It stays so, however long.
+    w.tick(100_000).await;
+    assert_eq!(w.changes(), Vec::<Value>::new());
+    assert!(w.alive());
+
+    // The next question brings it back, its clock started over.
+    w.clock.set(200_000);
+    w.uc.ask(&alice(), "and now?").await.unwrap();
+    w.tick(201_799).await;
+    assert_eq!(w.uc.status(&alice()).await.phase, Some(SupportPhase::Ready));
+    w.tick(201_800).await;
+    assert_eq!(
+        w.uc.status(&alice()).await.phase,
+        Some(SupportPhase::SetAside)
+    );
+}
+
+#[tokio::test]
+async fn an_agent_at_work_when_its_time_runs_out_is_set_aside_later() {
+    let mut w = Watch::on_a_runner().await;
+    w.changes();
+    let at_work = pdo_extension_api::HostedRefusal::new(409, "it is at work");
+    *w.around.runs.refuse_next.lock().unwrap() = Some(at_work);
+    w.tick(1800).await;
+    assert_eq!(w.changes(), Vec::<Value>::new());
+    let status = w.uc.status(&alice()).await;
+    assert_eq!(status.phase, Some(SupportPhase::Ready));
+    w.tick(1805).await;
+    assert_eq!(w.changes()[0]["change"], "set_aside");
+}
+
+#[tokio::test]
+async fn the_time_it_is_prepared_is_no_idleness() {
+    let mut w = Watch::new(false).await;
+    *w.around.runs.runner.lock().unwrap() = Some("far-1".into());
+    *w.around.runs.preparing.lock().unwrap() = true;
+    w.uc.open(&alice(), &deep(), None, false).await.unwrap();
+    w.changes();
+    w.tick(3000).await;
+    assert_eq!(w.changes(), Vec::<Value>::new());
+    w.around.runs.prepared(&w.last().0);
+    w.tick(4799).await;
+    assert_eq!(w.changes(), Vec::<Value>::new());
+    w.tick(4800).await;
+    assert_eq!(w.changes()[0]["change"], "set_aside");
+}
+
+#[tokio::test]
+async fn the_agents_an_earlier_version_left_are_closed() {
+    let w = Watch::new(true).await;
+    let terminal = w.last().1;
+    {
+        let mut sessions = w.around.tmux.sessions.lock().unwrap();
+        sessions.insert("pdo-support-operator".into(), "pane".into());
+        sessions.insert(
+            "pdo-20260101-000000-abc123-node-iter-1".into(),
+            "pane".into(),
+        );
+    }
+    w.uc.close_former();
+    let killed = w.around.tmux.killed.lock().unwrap().clone();
+    assert_eq!(killed, ["pdo-support-operator"]);
+    assert!(w.around.tmux.has(&terminal));
 }
 
 /// A bus that reads, as each change is told, whether the record names an
@@ -425,20 +498,15 @@ impl EventBus for RecordAtTelling {
 
 #[tokio::test]
 async fn a_tab_told_it_opened_reads_its_agent() {
-    let root = tempfile::tempdir().unwrap();
+    let around = Around::new(Host::allowing());
     let session = support_session_name_of(&alice());
+    let folder = around.root.path().join("support").join(&session);
     let bus = Arc::new(RecordAtTelling {
-        record: root.path().join(&session).join(".support.json"),
+        record: folder.join(".support.json"),
         named: Mutex::default(),
         tx: broadcast::channel(1).0,
     });
-    let uc = support(
-        root.path(),
-        Arc::new(FakeTmux::default()),
-        Host::allowing(),
-        None,
-    )
-    .with_events(bus.clone());
+    let uc = around.support(Arc::new(Agents)).with_events(bus.clone());
     uc.open(&alice(), &deep(), None, false).await.unwrap();
     assert_eq!(*bus.named.lock().unwrap(), [true]);
 }

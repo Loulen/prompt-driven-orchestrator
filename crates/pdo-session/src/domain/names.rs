@@ -52,8 +52,9 @@ pub fn shell_session_name(run_id: &str) -> String {
     format!("pdo-shell-{run_id}")
 }
 
-/// The prefix of every Agent de support's name: one session per Actor, outside
-/// any Run.
+/// The prefix of every Agent de support's name, one per Actor: what its Actor
+/// and the extensions know it by. Its tmux session is that of its Run; one of
+/// this prefix was left by an earlier version.
 pub const SUPPORT_SESSION_PREFIX: &str = "pdo-support-";
 
 /// The Agent de support of `actor`: one per Actor, so `POST /sessions/support`
@@ -159,8 +160,8 @@ pub enum ParsedSession {
     /// A Session hébergée (ADR-0092, [`hosted_session_name`]). Owns no Run:
     /// its record, not its name, says whether it should be alive.
     Hosted,
-    /// An Agent de support ([`support_session_name_of`]). Owns no Run: its
-    /// Actor closes it.
+    /// An Agent de support of an earlier version
+    /// ([`support_session_name_of`]), outside any Run: closed at the boot.
     Support,
 }
 

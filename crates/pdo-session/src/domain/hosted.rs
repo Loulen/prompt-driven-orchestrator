@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub use super::hosted_relaunch::{relaunch_of, Relaunch, RelaunchHarness};
+use super::hosted_target::HostedTarget;
 
 /// The action of the `session` Operation that forgets a Session hébergée.
 pub const FORGET: &str = "forget";
@@ -168,9 +169,15 @@ impl HostedRecord {
         self.session.state.is_live()
     }
 
-    /// The Projets its Operations are in.
-    pub fn projects(&self) -> Vec<String> {
-        self.session.project.iter().cloned().collect()
+    /// What its Operations are asked on.
+    pub fn target(&self) -> HostedTarget {
+        let session = &self.session;
+        HostedTarget::new(
+            &session.id,
+            &session.extension,
+            &session.key,
+            session.project.as_deref(),
+        )
     }
 
     /// Its process came up: `starting` becomes `running`. Whether it changed:
@@ -403,7 +410,10 @@ mod tests {
         assert_eq!(record.session.kind, HostedKind::Agent);
         assert_eq!(record.session.cwd, "/w");
         assert_eq!(record.session.config.model.as_deref(), Some("opus"));
-        assert_eq!(record.projects(), ["p1"]);
+        assert_eq!(
+            record.target().operation(pdo_kernel::Verb::Read).projects,
+            ["p1"]
+        );
         assert!(record.is_live());
         assert!(record.run("t1"));
         assert_eq!(record.session.state, HostedState::Running);

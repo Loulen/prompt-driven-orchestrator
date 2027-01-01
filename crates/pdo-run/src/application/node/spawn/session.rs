@@ -2,8 +2,10 @@
 //! It works in the folder it was opened in, or in its Run's tree; it reads what
 //! the extensions say, then its initial prompt, and nothing of the core: no
 //! preamble, no skill, no declared variable; but that its folder may not last,
-//! without a repository on a Runner that may take its place back. A relaunch goes back into its
-//! conversation when it can be found, else starts a new one.
+//! without a repository on a Runner that may take its place back. An Agent de
+//! support reads all that and its instructions in its folder, its question
+//! alone as its prompt. A relaunch goes back into its conversation when it can
+//! be found, else starts a new one.
 
 use pdo_runner::domain::contract::HostedLaunch;
 use pdo_session::domain::hosted::{relaunch_of, HostedRecord, Relaunch, RelaunchHarness};
@@ -13,11 +15,11 @@ use super::interrupts::interrupt_spawn_before_start;
 use super::*;
 use crate::application::events::append_event_with;
 use crate::application::node::extension_launch as ext;
+use crate::application::node::support_folder::{self, may_not_last};
 use crate::application::session_run::book::place_of;
 use crate::application::session_run::conversation::{self, Wanted};
 use crate::domain::event;
 use crate::domain::session_run::record::{Place, QUESTION_HOOKS};
-use crate::domain::set_aside::session_folder_may_not_last;
 use crate::domain::state::RunState;
 
 /// What a session is launched with, before its reservation.
@@ -100,8 +102,9 @@ async fn reserve_and_launch(
     } = prepared;
     launch::launch(deps, spawn_ctx, node, iter, &plan, prompt, Vec::new()).await?;
     if let Some(session) = &run.session {
-        deps.runs.sessions().started(
-            ext::session_ref_of(run_id, &session.extension, &session.open.key),
+        deps.runs.sessions().started_in(
+            &pdo_session::domain::names::session_run_session_name(run_id),
+            session.target(run_id).session_ref(),
             session.starter.clone(),
         );
     }
@@ -159,6 +162,10 @@ async fn prepare(
             conversation_id: agent.session_id.clone(),
         },
     };
+    let in_folder = support_folder::is_support(run);
+    support_folder::write(deps.runs, run, &cwd, &contribution)
+        .await
+        .map_err(aborted)?;
     let initial = session.open.config.prompt.as_deref().unwrap_or_default();
     let (prompt, resumed) = match relaunch {
         Relaunch::Resume { conversation_id } => {
@@ -167,12 +174,15 @@ async fn prepare(
         }
         Relaunch::Fresh { conversation_id } => {
             agent.session_id = conversation_id;
-            let read = match may_not_last(deps, run, &live_dir) {
+            let read = match may_not_last(deps.runs, run, &live_dir).filter(|_| !in_folder) {
                 Some(note) if initial.trim().is_empty() => note,
                 Some(note) => format!("{note}\n\n{initial}"),
                 None => initial.to_string(),
             };
-            (contribution.above(read), false)
+            match in_folder {
+                true => (read, false),
+                false => (contribution.above(read), false),
+            }
         }
     };
     let question_hooks = agent.descriptor.has_settings_hole()
@@ -199,16 +209,6 @@ async fn prepare(
         prompt,
         resumed,
         question_hooks,
-    })
-}
-
-/// What the agent of `run` is told of its folder when it may be empty after a
-/// Mise de côté: only a Run without a repository, on a provided Runner.
-fn may_not_last(deps: SpawnDeps<'_>, run: &RunState, live_dir: &std::path::Path) -> Option<String> {
-    let provided = deps.runs.runners().runner_of(&run.run_id).is_some();
-    (provided && run.place.no_repo).then(|| {
-        let note = session_folder_may_not_last(&live_dir.to_string_lossy());
-        pdo_harness::steering::runtime_message(&note)
     })
 }
 

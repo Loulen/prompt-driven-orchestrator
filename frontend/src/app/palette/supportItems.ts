@@ -14,6 +14,9 @@ import type { BuildInput, Lead, PaletteItem } from "./paletteModel";
 
 const HELP: Lead = { kind: "icon", icon: CircleHelp };
 
+/** Where the live agent is, after its name. */
+const STATE_HINTS = { preparing: "preparing", ready: "open", set_aside: "set aside" } as const;
+
 export interface SupportGestures {
   showDialog: (question?: string) => void;
   ask: (question: string) => void;
@@ -39,7 +42,7 @@ export function supportItems(text: string | null, status: SupportStatusResponse 
   }
   const live: Partial<PaletteItem> = {
     lead: agent ? { kind: "harness", harness: agent.harness } : HELP,
-    hint: agent ? `${agentTag(agent)} · open` : "open",
+    hint: [agent && agentTag(agent), STATE_HINTS[status.phase ?? "ready"]].filter(Boolean).join(" · "),
   };
   return text
     ? [

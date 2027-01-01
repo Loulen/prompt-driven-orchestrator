@@ -13,6 +13,8 @@
 use std::collections::BTreeMap;
 
 use pdo_kernel::Actor;
+use pdo_session::domain::hosted_target::HostedTarget;
+use pdo_session::domain::names::{session_run_session_name, support_session_name_of};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -171,6 +173,19 @@ fn node_names(run: &RunState) -> BTreeMap<String, String> {
 }
 
 impl RunSummary {
+    /// What the Operations on its session are asked on, for a Run de session.
+    pub fn session_target(&self) -> Option<HostedTarget> {
+        let opener = self.session.as_ref()?;
+        // Only an Agent de support is asked on its key: its creator's.
+        let key = self.created_by.as_ref().map(support_session_name_of);
+        Some(HostedTarget::new(
+            &session_run_session_name(&self.run_id),
+            &opener.extension,
+            &key.unwrap_or_default(),
+            self.project_id.as_deref(),
+        ))
+    }
+
     /// The Résumé of a projected Run whose log is `events`.
     pub fn of(run: &RunState, events: &[Event]) -> Self {
         let activity = activity_of(events);

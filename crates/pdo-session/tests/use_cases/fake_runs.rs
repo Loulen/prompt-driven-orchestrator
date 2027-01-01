@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pdo_extension_api::{
-    EndReason, HostedConfig, HostedRefusal, HostedSetAside, OpenSession, WaitReason,
+    AssignmentRefusal, EndReason, HostedConfig, HostedRefusal, HostedSetAside, OpenSession,
+    WaitReason,
 };
 use pdo_kernel::Actor;
 use pdo_session::application::hosted::{HostedRegistry, HostedRuns};
@@ -30,6 +31,16 @@ pub struct FakeRuns {
     pub path_refused: Mutex<Option<String>>,
     /// The places the records without a Run gave back.
     pub freed: Mutex<usize>,
+    /// The provided Runner that takes every Run, by its name; `None`: the
+    /// daemon's machine does.
+    pub runner: Mutex<Option<String>>,
+    /// Why no Runner takes an agent that opens.
+    pub nowhere: Mutex<Option<AssignmentRefusal>>,
+    /// A Run that opens stays in preparation.
+    pub preparing: Mutex<bool>,
+    /// Runs once, when a Run is next asked where it is.
+    #[allow(clippy::type_complexity)]
+    pub on_next_place: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     root: tempfile::TempDir,
 }
 
@@ -44,11 +55,19 @@ impl FakeRuns {
             refuse_next: Mutex::default(),
             path_refused: Mutex::default(),
             freed: Mutex::default(),
+            runner: Mutex::default(),
+            nowhere: Mutex::default(),
+            preparing: Mutex::default(),
+            on_next_place: Mutex::default(),
             root: tempfile::tempdir().unwrap(),
         })
     }
 
-    fn registry(&self) -> &Arc<HostedRegistry> {
+    pub(crate) fn tmux_of(&self) -> &FakeTmux {
+        &self.tmux
+    }
+
+    pub(crate) fn registry(&self) -> &Arc<HostedRegistry> {
         self.registry.get().expect("the registry is plugged in")
     }
 
@@ -60,13 +79,13 @@ impl FakeRuns {
         self.root.path().join(run_id).join("live")
     }
 
-    fn next(&self) -> i64 {
+    pub(crate) fn next(&self) -> i64 {
         self.seq.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// Record `gesture` on the Run `run_id` unless it is refused, then what it
     /// `changes` in its session.
-    fn on(
+    pub(crate) fn on(
         &self,
         gesture: &str,
         run_id: &str,
@@ -101,7 +120,7 @@ impl FakeRuns {
             .expect("the session of a Run")
     }
 
-    fn start(&self, record: &mut HostedRecord) {
+    pub(crate) fn start(&self, record: &mut HostedRecord) {
         self.tmux
             .sessions
             .lock()

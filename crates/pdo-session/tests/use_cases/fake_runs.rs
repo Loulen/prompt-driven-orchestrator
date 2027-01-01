@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use pdo_extension_api::{EndReason, HostedConfig, HostedRefusal, OpenSession, WaitReason};
+use pdo_extension_api::{
+    EndReason, HostedConfig, HostedRefusal, HostedSetAside, OpenSession, WaitReason,
+};
 use pdo_kernel::Actor;
 use pdo_session::application::hosted::{HostedRegistry, HostedRuns};
 use pdo_session::application::ports::BoxFuture;
@@ -83,6 +85,16 @@ impl FakeRuns {
         Ok(())
     }
 
+    /// The session of `run_id` waits for a person, its place given back.
+    pub fn set_aside(&self, run_id: &str) {
+        self.on("set_aside", run_id, |record| {
+            record.await_user(None, "t");
+            record.set_aside(HostedSetAside::new("t"), "t");
+            self.tmux.sessions.lock().unwrap().remove(record.id());
+        })
+        .unwrap();
+    }
+
     fn record(&self, run_id: &str) -> HostedRecord {
         self.registry()
             .by_id(&session_run_session_name(run_id))
@@ -142,6 +154,21 @@ impl HostedRuns for FakeRuns {
         Box::pin(async move {
             self.on("relaunch", run_id, |record| {
                 record.relaunch(actor, "t");
+                self.start(record);
+            })
+        })
+    }
+
+    fn resume<'a>(
+        &'a self,
+        run_id: &'a str,
+        _actor: &'a Actor,
+        answer: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), HostedRefusal>> {
+        Box::pin(async move {
+            let gesture = answer.map_or("resume".into(), |said| format!("resume `{said}`"));
+            self.on(&gesture, run_id, |record| {
+                record.come_back("t");
                 self.start(record);
             })
         })

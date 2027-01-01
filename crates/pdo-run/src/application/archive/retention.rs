@@ -43,15 +43,23 @@ struct Line {
 }
 
 /// What archiving `runs` together would lose, by Run, those whose work is
-/// retained left out: in the daemon's repositories, and in the clone of a
-/// provided Runner ([`super::runner_clone`]). Empty: every work is retained.
-/// Costly (git, a Runner's answer): from a route or a task.
+/// retained left out: in the daemon's repositories, in the clone of a
+/// provided Runner ([`super::runner_clone`]), and in the Points de reprise of
+/// a Run set aside ([`super::work_aside`]). Empty: every work is retained.
+/// Costly (git, a Runner's answer, a remote's): from a route or a task.
 pub(super) async fn losses(state: &Runs, runs: &[&RunState]) -> Vec<RunLoss> {
-    let (mut losses, clones) = tokio::join!(
+    let (mut losses, mut elsewhere, aside) = tokio::join!(
         repository_losses(state, runs),
-        super::runner_clone::clone_losses(state, runs)
+        super::runner_clone::clone_losses(state, runs),
+        super::work_aside::aside_losses(state, runs)
     );
-    for (run_id, loss) in clones {
+    for (run_id, loss) in aside {
+        // Placed again and its work already back there: said once.
+        if !elsewhere.iter().any(|(told, _)| *told == run_id) {
+            elsewhere.push((run_id, loss));
+        }
+    }
+    for (run_id, loss) in elsewhere {
         match losses.iter_mut().find(|run| run.run_id == run_id) {
             Some(run) => run.repos.push(loss),
             None => losses.push(RunLoss {

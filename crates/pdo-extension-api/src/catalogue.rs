@@ -254,7 +254,7 @@ fn core_entry(
         ),
         ResourceKind::Session => (
             "Sessions",
-            "Open, attach and take control of terminals; open, read, relaunch, configure, zoom, type into, terminate and forget the hosted sessions",
+            "Open, attach and take control of terminals; open, read, set aside, resume, relaunch, configure, zoom, type into, terminate and forget the hosted sessions",
             &[
                 READ,
                 CREATE,
@@ -265,6 +265,7 @@ fn core_entry(
                 "resume",
                 "open",
                 "terminate",
+                "set_aside",
                 "relaunch",
                 "configure",
                 "zoom",

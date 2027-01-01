@@ -10,6 +10,7 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_session::application::attach::{AttachError, AttachTerminal};
 use pdo_session::application::declared_wait::{LiftWait, TypedInput};
 use pdo_session::application::hosted::{Hosted, HostedByIdError, HostedPorts};
+use pdo_session::application::pilot_guard::authorize_text;
 use pdo_session::application::ports::{BoxFuture, RunProjects};
 use pdo_session::application::session_ledger::SessionLedger;
 use pdo_session::application::terminal::{Admission, Terminals};
@@ -296,7 +297,10 @@ async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
     hosted.read_by_id(&me, &session.id).unwrap();
     assert!(!host.asked()[before..].iter().any(|op| op.verb == pilot()));
 
+    runs.set_aside(session.run_id.as_deref().unwrap());
     let before = runs.gestures();
+    let resumed = hosted.resume_aside(EXT, &me, "g", Some("yes")).await;
+    assert_eq!(resumed.unwrap_err().status, 403);
     assert_eq!(
         hosted.relaunch(EXT, &me, "g").await.unwrap_err().status,
         403
@@ -306,6 +310,32 @@ async fn a_refused_guard_types_configures_relaunches_and_terminates_nothing() {
         Err(HostedByIdError::Refused(_))
     ));
     assert_eq!(runs.gestures(), before);
+}
+
+/// Answering a session by its Run writes in its terminal, as a text laid does.
+#[tokio::test]
+async fn a_text_written_by_the_run_of_a_session_asks_its_guard_then_types() {
+    let asks = |host: Arc<Host>, node: &'static str| async move {
+        let projects = Guarded(Some(guard()));
+        let me = Actor::LocalOperator;
+        let run = "20260506-143000-a3f1b2c";
+        let allowed = authorize_text(host.as_ref(), &projects, &me, run, node).await;
+        (allowed.is_ok(), host.asked())
+    };
+    let (allowed, asked) = asks(Host::refusing_verbs(&[pilot()]), "__session__").await;
+    assert!(!allowed);
+    assert_eq!(asked, [guard()]);
+
+    let (allowed, asked) = asks(Host::allowing(), "__session__").await;
+    assert!(allowed);
+    assert_eq!(asked[0], guard());
+    assert_eq!(asked[1].resource, ResourceKind::Session);
+    assert_eq!(asked[1].verb, Verb::Action("type".into()));
+    assert_eq!(asked[1].projects, ["p1"]);
+
+    let (_, asked) = asks(Host::allowing(), "w").await;
+    assert_eq!(asked.len(), 1, "a node has no guard: {asked:?}");
+    assert_eq!(asked[0].verb, Verb::Action("send_text".into()));
 }
 
 #[tokio::test]

@@ -2,14 +2,16 @@
 //! every turn end of one of its agents (the node hands over: a wait declared,
 //! a turn ended), its Runner pushes the node's work in progress on a hidden
 //! ref of the Run's remote; a node relaunched on another Runner starts from
-//! it; the Run's end deletes those refs. A Run on the embedded Runner has
-//! none: its work is on the daemon's disk.
+//! it; the Run's end deletes those refs, or its archive when it ended while
+//! set aside: whatever starts it again starts from them. A Run on the embedded
+//! Runner has none: its work is on the daemon's disk.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use pdo_extension_api::RunnerId;
+use pdo_runner::application::registry::FormerRunner;
 use pdo_runner::application::workspaces::Workspaces;
 use pdo_runner::domain::contract::ConversationQuery;
 use pdo_runner::domain::resume_point::{commit_message, resume_point_ref};
@@ -22,6 +24,7 @@ use crate::application::node::launch::{
     node_run_isolation,
 };
 use crate::application::paths::{effective_repo_root, node_working_dir, run_worktree};
+use crate::domain::departure::{iterations_set_aside, work_still_aside};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::{merge_action, projection, state::RunState};
 use crate::Runs;
@@ -137,10 +140,13 @@ fn push_job(
     }
 }
 
-/// The Run ended (completed, failed, stopped, skipped, archived): its hidden
-/// refs are deleted from its remote, on their own thread. Nothing for a Run
-/// never on a provided Runner.
-pub async fn delete_on_end(state: &Runs, run_id: &str) {
+/// The Run ended (completed, failed, stopped, skipped, archived), as `end`
+/// says: its hidden refs are deleted from its remote, on their own thread.
+/// Nothing for a Run never on a provided Runner, nor for one ended while its
+/// work is set aside: starting it again takes it from there, which its archive
+/// rules out.
+pub async fn delete_on_end(state: &Runs, end: &Event) {
+    let run_id = end.run_id.as_str();
     if !state.runners().has_provider() {
         return;
     }
@@ -153,14 +159,18 @@ pub async fn delete_on_end(state: &Runs, run_id: &str) {
     let Some(last) = last_provided_runner(&events) else {
         return;
     };
-    let repo = effective_repo_root(state, &run_state);
+    if end.kind != EventKind::RunArchived && work_still_aside(&events) {
+        info!("run {run_id}: ended while set aside, its Point de reprise kept for a relaunch");
+        return;
+    }
+    let last = former(state, &run_state, last);
     let runners = state.runners().clone();
     let run = run_id.to_string();
     let gate = gate(run_id);
     gate.ended.store(true, Ordering::SeqCst);
     tokio::task::spawn_blocking(move || {
         let _turn = gate.turn.lock().unwrap_or_else(|e| e.into_inner());
-        match runners.delete_resume_points(&run, &repo, Some(&last)) {
+        match runners.delete_resume_points(&run, &last) {
             Ok(0) => {}
             Ok(n) => info!("run {run}: ended, its {n} Point(s) de reprise deleted"),
             Err(e) => warn!("run {run}: ended, its Points de reprise left on its remote: {e:#}"),
@@ -168,8 +178,18 @@ pub async fn delete_on_end(state: &Runs, run_id: &str) {
     });
 }
 
+/// The provided Runner `id` the Run left, with what its remote is reached with
+/// from there.
+pub(crate) fn former(state: &Runs, run_state: &RunState, id: RunnerId) -> FormerRunner {
+    FormerRunner {
+        id,
+        owner: crate::application::affectation::owner_of(run_state),
+        repo: effective_repo_root(state, run_state),
+    }
+}
+
 /// The last provided Runner the Run's journal assigned it to.
-fn last_provided_runner(events: &[Event]) -> Option<RunnerId> {
+pub(crate) fn last_provided_runner(events: &[Event]) -> Option<RunnerId> {
     events
         .iter()
         .filter(|e| e.kind == EventKind::RunAssigned)
@@ -198,7 +218,7 @@ pub(crate) async fn restore_run_worktree(
     let working_dir = run_worktree(state, run_state);
     let runners = state.runners().clone();
     let run = run_id.clone();
-    let last = last.cloned();
+    let last = last.cloned().map(|id| former(state, run_state, id));
     let restored = tokio::task::spawn_blocking(move || {
         runners.restore_resume_point(&run, &working_dir, &refs, last.as_ref())
     })
@@ -231,6 +251,34 @@ pub(crate) async fn restore_isolated_node(
 ) -> Result<Option<String>, String> {
     let made = make_sub_worktree(state, events, run_state, node, last, Restore::Always).await?;
     Ok(made.and_then(|made| made.restored))
+}
+
+/// A Run that ended set aside was just placed again: each isolated iteration
+/// its Mise de côté held, not finished since, finds its sub-worktree there, as
+/// it left it, whichever node starts first and whenever the others do: its
+/// Point de reprise goes with the next end of the Run. One still there is left
+/// as it stands. A failure is a warning: that node starts from its last commit
+/// delivered.
+pub(crate) async fn restore_nodes_set_aside(
+    state: &Runs,
+    events: &[Event],
+    run_state: &RunState,
+    last: &RunnerId,
+) {
+    use crate::domain::state::NodeStatus::{Completed, Skipped};
+    for (node_id, iter) in iterations_set_aside(events) {
+        let status = run_state.nodes.get(&node_id);
+        let status = status.and_then(|node| node.lap_status(iter));
+        if matches!(status, Some(Completed | Skipped)) {
+            continue;
+        }
+        let node = (node_id.as_str(), iter);
+        let made =
+            make_sub_worktree(state, events, run_state, node, Some(last), Restore::WhenNew).await;
+        if let Err(e) = made {
+            warn!("run {}: {node_id} iter {iter}: {e}", run_state.run_id);
+        }
+    }
 }
 
 /// The sub-worktree of an isolated node made again on the Runner its Run is
@@ -285,7 +333,7 @@ async fn make_sub_worktree(
     let refs = vec![resume_point_ref(&run_id, node_id, Some(iter))];
     let runners = state.runners().clone();
     let (run, node) = (run_id.clone(), node_id.to_string());
-    let last = last.cloned();
+    let last = last.cloned().map(|id| former(state, run_state, id));
     tokio::task::spawn_blocking(move || -> Result<Option<SubWorktreeMade>, String> {
         let made = (|| -> anyhow::Result<bool> {
             let ensured = runners.ensure_sub_worktree(

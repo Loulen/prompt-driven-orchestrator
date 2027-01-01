@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use pdo_extension_api::{EndReason, WaitReason};
+use pdo_extension_api::{EndReason, HostedAsidePhase, HostedSetAside, WaitReason};
 use pdo_kernel::Actor;
 use pdo_session::domain::hosted::HostedRecord;
 use pdo_session::domain::names::{session_run_session_name, HOSTED_NODE};
@@ -12,6 +12,7 @@ use pdo_session::domain::names::{session_run_session_name, HOSTED_NODE};
 use super::{command_of, configuration_of, SessionRun, CONFIGURE, RELAUNCH, TERMINATE, ZOOM};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::parse_reason_code;
+use crate::domain::state::{SetAside, SetAsidePhase};
 
 /// The key of a `NodeStarted` payload saying its session tells when its agent
 /// asks a question in its harness's dialog.
@@ -32,12 +33,13 @@ fn no_runner_free() -> WaitReason {
 }
 
 /// The session of the Run de session whose log is `events`; `None` for any
-/// other Run. `runner_wait`: why it waits for a Runner, as its provider says
-/// it now.
+/// other Run. `runner_wait`: why it waits for a Runner, to start or to resume,
+/// as its provider says it now; `aside`: where its Run stands, set aside.
 pub fn record_of(
     events: &[Event],
     place: Place,
     runner_wait: Option<WaitReason>,
+    aside: Option<&SetAside>,
 ) -> Option<HostedRecord> {
     let started = events.iter().find(|e| e.kind == EventKind::RunStarted)?;
     let payload = started.payload.as_ref()?;
@@ -68,8 +70,30 @@ pub fn record_of(
     }
     if waits_for_runner && record.is_live() {
         record.wait_for(Some(runner_wait.unwrap_or_else(no_runner_free)));
+    } else if let Some(aside) = aside.filter(|_| record.is_set_aside()) {
+        let waits = aside.phase == SetAsidePhase::Waiting;
+        record.wait_for(waits.then(|| {
+            let said = aside.waits_because.as_deref().map(WaitReason::new);
+            runner_wait.or(said).unwrap_or_else(no_runner_free)
+        }));
+        record.session.set_aside = Some(as_told(aside));
     }
     Some(record)
+}
+
+/// What its extension reads of its Run set aside.
+fn as_told(aside: &SetAside) -> HostedSetAside {
+    let mut told = HostedSetAside::new(&aside.since);
+    told.phase = match aside.phase {
+        SetAsidePhase::SetAside => HostedAsidePhase::SetAside,
+        SetAsidePhase::Waiting => HostedAsidePhase::Waiting,
+        SetAsidePhase::Resuming => HostedAsidePhase::Resuming,
+    };
+    told.runner_name = aside.runner_name.clone();
+    told.resuming_on = aside.resuming_on.clone();
+    told.answered = aside.answer_to(HOSTED_NODE).is_some();
+    told.refusal = aside.refusal.clone();
+    told
 }
 
 fn apply(record: &mut HostedRecord, event: &Event) {
@@ -80,6 +104,9 @@ fn apply(record: &mut HostedRecord, event: &Event) {
     }
     match event.kind {
         EventKind::RunAssigned => record.wait_for(None),
+        EventKind::RunSetAside => {
+            record.set_aside(HostedSetAside::new(now), now);
+        }
         EventKind::RunCompleted
         | EventKind::RunFailed
         | EventKind::RunSkipped
@@ -102,7 +129,9 @@ fn apply(record: &mut HostedRecord, event: &Event) {
             record.session.question_hooks = payload
                 .and_then(|p| p.get(QUESTION_HOOKS)?.as_bool())
                 .unwrap_or(false);
-            record.run(now);
+            if !record.come_back(now) {
+                record.run(now);
+            }
         }
         EventKind::NodeAwaitingUser => {
             let message = event.payload.as_ref().and_then(|p| {
@@ -248,7 +277,9 @@ mod tests {
                 cwd: "/tree".into(),
                 live_dir: "/live".into(),
             };
-            record_of(&self.0, place, None).unwrap()
+            let aside = crate::domain::projection::project(&self.0)
+                .and_then(|run| run.affectation.set_aside);
+            record_of(&self.0, place, None, aside.as_deref()).unwrap()
         }
     }
 
@@ -260,7 +291,7 @@ mod tests {
             cwd: "/tree".into(),
             live_dir: "/live".into(),
         };
-        assert_eq!(record_of(&log.0, place, None), None);
+        assert_eq!(record_of(&log.0, place, None, None), None);
     }
 
     #[test]
@@ -329,7 +360,7 @@ mod tests {
             cwd: "/tree".into(),
             live_dir: "/live".into(),
         };
-        let record = record_of(&log.0, place, Some(told.clone())).unwrap();
+        let record = record_of(&log.0, place, Some(told.clone()), None).unwrap();
         assert_eq!(record.session.waiting, Some(told));
         log.run(EventKind::RunAssigned, json!({ "runner": null }));
         assert_eq!(log.record().session.waiting, None);
@@ -343,6 +374,91 @@ mod tests {
         assert!(waiting.reason.contains("5 of 5"), "{waiting:?}");
         log.started();
         assert_eq!(log.record().session.waiting, None);
+    }
+
+    /// `AwaitingUser`, then set aside from « one ».
+    fn set_aside(log: &mut Log) -> &mut Log {
+        log.started()
+            .node(
+                EventKind::NodeAwaitingUser,
+                json!({ "cause": "turn_ended" }),
+            )
+            .run(
+                EventKind::RunSetAside,
+                json!({
+                    "runner": "r-1", "runner_name": "one",
+                    "nodes": [{ "node_id": HOSTED_NODE, "iter": 1 }]
+                }),
+            )
+    }
+
+    #[test]
+    fn set_aside_it_waits_for_a_person_says_so_and_comes_back() {
+        let mut log = Log::opened();
+        let session = set_aside(&mut log).record().session;
+        assert_eq!(session.state, HostedState::AwaitingUser);
+        let aside = session.set_aside.unwrap();
+        assert_eq!(aside.phase, HostedAsidePhase::SetAside);
+        assert_eq!(aside.runner_name.as_deref(), Some("one"));
+        assert!(!aside.answered);
+        assert_eq!(session.waiting, None, "nobody asked for its resume");
+
+        log.started();
+        let record = log.record();
+        assert_eq!(record.session.state, HostedState::Running);
+        assert_eq!(record.session.set_aside, None);
+        assert_eq!(
+            record.journal.last().unwrap().kind,
+            HostedSessionEventKind::Resumed
+        );
+    }
+
+    #[test]
+    fn terminated_while_set_aside_it_is_over_and_no_longer_set_aside() {
+        let mut log = Log::opened();
+        set_aside(&mut log)
+            .command(TERMINATE, json!({}))
+            .run(EventKind::RunHalted, json!({ "message": "cancelled" }));
+        let session = log.record().session;
+        assert_eq!(session.end_reason, Some(EndReason::Terminated));
+        assert_eq!(session.set_aside, None);
+    }
+
+    #[test]
+    fn a_resume_that_waits_says_why_and_that_an_answer_is_kept() {
+        let mut log = Log::opened();
+        set_aside(&mut log);
+        let mut aside = crate::domain::projection::project(&log.0)
+            .and_then(|run| run.affectation.set_aside)
+            .unwrap();
+        aside.phase = SetAsidePhase::Waiting;
+        aside.answers.push(crate::domain::state::KeptAnswer {
+            node_id: HOSTED_NODE.into(),
+            iter: 1,
+            text: "blue".into(),
+        });
+        let read = |wait: Option<WaitReason>, aside: &SetAside| {
+            let place = Place {
+                cwd: "/tree".into(),
+                live_dir: "/live".into(),
+            };
+            record_of(&log.0, place, wait, Some(aside)).unwrap().session
+        };
+        let full = WaitReason::new("Every Runner is full.");
+        let session = read(Some(full.clone()), &aside);
+        assert_eq!(session.waiting, Some(full));
+        let told = session.set_aside.unwrap();
+        assert_eq!(told.phase, HostedAsidePhase::Waiting);
+        assert!(told.answered, "its text is not told: {told:?}");
+        let untold = read(None, &aside).waiting.unwrap();
+        assert!(untold.reason.contains("No Runner"), "{untold:?}");
+
+        aside.phase = SetAsidePhase::Resuming;
+        aside.resuming_on = Some("two".into());
+        let session = read(None, &aside);
+        assert_eq!(session.waiting, None);
+        let told = session.set_aside.unwrap();
+        assert_eq!(told.resuming_on.as_deref(), Some("two"));
     }
 
     #[test]

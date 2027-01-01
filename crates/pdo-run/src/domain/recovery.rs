@@ -149,14 +149,22 @@ pub fn resumed_after_lost_runner(
     carries_on(&why, restored, OUTPUTS_AS_LAST_RELAYED)
 }
 
-/// What a node interrupted on the Runner `runner` reads first when its Run
-/// was set aside since and resumed on another one, `now_on` (CORE-737): its
-/// machine was not lost, the Run left it.
+/// What a node that ended on the Runner `runner` reads first when its Run was
+/// set aside since and runs again on `now_on`: another one (CORE-737), or the
+/// same when the Run ended set aside. Its machine was not lost, the Run left
+/// it.
 pub fn resumed_after_set_aside(
     runner: &str,
     now_on: Option<&str>,
     restored: RestoredFrom,
 ) -> String {
+    if now_on == Some(runner) {
+        let why = format!(
+            "This session ended on Runner `{runner}` while its Run was set aside. The session \
+             resumes on that Runner again."
+        );
+        return carries_on(&why, restored, OUTPUTS_RESTORED);
+    }
     let resumes_on = match now_on {
         Some(name) => format!("Runner `{name}`"),
         None => "another Runner".to_string(),
@@ -378,6 +386,9 @@ mod tests {
         assert!(moved.contains("was set aside"), "{moved}");
         assert!(moved.contains("resumes on Runner `B`"), "{moved}");
         assert!(moved.contains("Point de reprise 0123456789ab)"), "{moved}");
+        let back = resumed_after_set_aside("A", Some("A"), point);
+        assert!(back.contains("resumes on that Runner again"), "{back}");
+        assert!(!back.contains("new clone"), "{back}");
     }
 
     #[test]

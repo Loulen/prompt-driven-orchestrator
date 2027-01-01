@@ -252,6 +252,13 @@ impl Host for ExtensionHostOf {
         }
     }
 
+    fn resume_session(&self, actor: &Actor, key: &str, answer: Option<&str>) -> HostedGesture {
+        match self.hosted() {
+            Some(hosted) => hosted.resume(&self.id, actor.clone(), key, answer),
+            None => not_hosted(),
+        }
+    }
+
     fn configure_session(&self, actor: &Actor, key: &str, config: HostedConfig) -> HostedGesture {
         match self.hosted() {
             Some(hosted) => hosted.configure(&self.id, actor.clone(), key, config),

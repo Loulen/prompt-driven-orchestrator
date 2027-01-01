@@ -63,7 +63,15 @@ function lazyRun(sources: WaitingAlertSources, runId: string): () => Promise<Run
   return () => (pending ??= sources.fetchRun(runId).catch(() => null));
 }
 
+/** Whether the park of a whole Run, which names no node, is that of a Run de session. */
+async function parksSession(sources: WaitingAlertSources, t: WaitingTransition, run: () => Promise<RunState | null>) {
+  if (t.nodeId) return false;
+  const known = sources.runs().find((r) => r.run_id === t.runId) ?? (await run());
+  return known?.session != null;
+}
+
 async function inScope(sources: WaitingAlertSources, t: WaitingTransition, run: () => Promise<RunState | null>) {
+  if (await parksSession(sources, t, run)) return false;
   const { prefs } = getWaitingAlertSettings();
   if (prefs.scope === "all") return true;
   const listed = (id: string): RunLineage | undefined => sources.runs().find((r) => r.run_id === id);

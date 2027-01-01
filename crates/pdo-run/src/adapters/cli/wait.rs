@@ -92,7 +92,7 @@ pub fn hook_banner_from_stdin() -> Option<String> {
     }
     let mut input = String::new();
     stdin.lock().take(1 << 20).read_to_string(&mut input).ok()?;
-    pdo_session::domain::declared_wait::banner_from_hook_input(&input)
+    pdo_session::domain::question_banner::banner_from_hook_input(&input)
 }
 
 /// `pdo wait-user --lift` — the harness's hook once the user answered its
@@ -106,8 +106,7 @@ pub fn run_wait_user_lift() -> std::process::ExitCode {
         return hook_verdict(hook_client().post(url), "lift", "nothing lifted");
     }
     let (rid, nid) = match hook_node() {
-        Ok(Some(node)) => node,
-        Ok(None) => return std::process::ExitCode::SUCCESS,
+        Ok(node) => node,
         Err(code) => return code,
     };
     let request = hook_client()
@@ -122,14 +121,17 @@ pub fn run_wait_user_lift() -> std::process::ExitCode {
 
 /// `pdo wait-user --turn-ended` — the harness's hook on a turn end (CORE-364,
 /// the `Stop` hook under `claude`): declares the `turn_ended` wait of an
-/// interactive node, never over a wait already declared. Exit `0` whether it
-/// declared or found nothing to declare (a node that is not interactive, a wait
-/// already shown, a hosted session, a session gone) · `1` daemon unreachable or
+/// interactive node, or of the hosted session, never over a wait already
+/// declared. Exit `0` whether it declared or found nothing to declare (a node
+/// that is not interactive, a wait already shown, a session gone) · `1` daemon unreachable or
 /// not in a node session. Out of the help: never an agent's command.
 pub fn run_wait_user_turn_ended() -> std::process::ExitCode {
+    if let Some(id) = hosted_session_claim() {
+        let url = format!("{}/sessions/{id}/wait-user/turn-ended", cli_daemon_url());
+        return hook_verdict(hook_client().post(url), "turn-ended", "nothing declared");
+    }
     let (rid, nid) = match hook_node() {
-        Ok(Some(node)) => node,
-        Ok(None) => return std::process::ExitCode::SUCCESS,
+        Ok(node) => node,
         Err(code) => return code,
     };
     let request = hook_client()
@@ -142,14 +144,10 @@ pub fn run_wait_user_turn_ended() -> std::process::ExitCode {
     hook_verdict(request, "turn-ended", "nothing declared")
 }
 
-/// The node a harness hook runs for: `None` in a Session hébergée (nothing to
-/// do there), `Err(1)` outside any PDO session.
-fn hook_node() -> Result<Option<(String, String)>, std::process::ExitCode> {
-    if hosted_session_claim().is_some() {
-        return Ok(None);
-    }
+/// The node a harness hook runs for; `Err(1)` outside any PDO session.
+fn hook_node() -> Result<(String, String), std::process::ExitCode> {
     match session_env_claim() {
-        Some(node) => Ok(Some(node)),
+        Some(node) => Ok(node),
         None => {
             eprintln!("pdo wait-user FAILED — not in a PDO node session");
             Err(std::process::ExitCode::FAILURE)

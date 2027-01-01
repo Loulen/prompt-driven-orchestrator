@@ -22,6 +22,7 @@ mod sent_files;
 mod stopped_session;
 mod terminal;
 mod transcript_relay;
+mod transcript_set_aside;
 
 use fake::*;
 
@@ -308,30 +309,12 @@ async fn an_agent_call_relayed_by_the_runner_is_answered_by_the_daemons_api() {
 /// (CORE-405 FP).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_probe_of_a_session_on_a_lost_runner_logs_nothing() {
-    #[derive(Clone, Default)]
-    struct Logged(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Logged {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
     let w = world();
     assigned(&w, "20261130-000011-abc0011");
     let runner = w.registry.provided_for("20261130-000011-abc0011").unwrap();
     w.registry.mark_lost(&RunnerId::new("r1"), "gone");
-    let logged = Logged::default();
-    let writer = logged.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_max_level(tracing::Level::WARN)
-        .finish();
-    let capture = tokio::task::spawn_blocking(move || {
-        tracing::subscriber::with_default(subscriber, || {
+    let (capture, logged) = tokio::task::spawn_blocking(move || {
+        warned(|| {
             runner
                 .tmux()
                 .capture("pdo-20261130-000011-abc0011-n-iter-1")
@@ -340,6 +323,5 @@ async fn a_probe_of_a_session_on_a_lost_runner_logs_nothing() {
     .await
     .unwrap();
     assert_eq!(capture, None);
-    let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
     assert!(logged.is_empty(), "{logged}");
 }

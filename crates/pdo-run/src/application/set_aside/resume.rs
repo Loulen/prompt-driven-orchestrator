@@ -203,6 +203,7 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
             .without_repository(state.place.no_repo)
+            .of_session(state.session.is_some())
             .resuming(previous)
             .waiting(waiting)
             .excluding_embedded(self.floor_of_started(&state).excludes_embedded());
@@ -339,6 +340,8 @@ impl Runs {
             done["folder_empty"] = true.into();
         }
         emit_run_event(self, run_id, EventKind::RunResumeDone, Some(done)).await;
+        // All it needed is here: the Runner it left keeps nothing of it.
+        self.runners().runs_again(run_id);
         info!(
             "run {run_id}: resumed on Runner `{to}` ({} node(s))",
             resumed.len()

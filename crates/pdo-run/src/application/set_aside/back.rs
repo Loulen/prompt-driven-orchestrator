@@ -13,11 +13,14 @@ use crate::application::events::{append_event, load_events};
 use crate::application::node::late_launch::moved_on;
 use crate::application::node::launch::node_run_isolation;
 use crate::application::paths::{effective_repo_root, node_working_dir, run_dir};
+use crate::application::session_run::book::place_of;
 use crate::domain::attempt::current_key;
 use crate::domain::declared_wait::declared_again;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
-use crate::domain::set_aside::{cut_message, folders_now, resumed_message, FolderThere};
+use crate::domain::set_aside::{
+    cut_message, folders_now, resumed_message, session_folders_now, FolderThere, Whose,
+};
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -97,6 +100,9 @@ impl Runs {
             self.runner()
                 .prompt_as_sent(run_id, &path.to_string_lossy())
         };
+        if let Some(place) = place_of(&self.repo_root, state) {
+            return session_folders_now(&there(place.cwd), &there(place.live_dir));
+        }
         let isolated = node_run_isolation(events, state, node_id, iter);
         folders_now(
             run_id,
@@ -138,9 +144,11 @@ impl Runs {
             Ok(()) => {
                 let folders = self.folders_there(&events, &fresh, node_id, iter);
                 let there = (folder, folders.as_str());
+                let whose = Whose::of_node(node_id);
+                let (news, said) = (news.as_deref(), answer.as_deref());
                 let message = match cut {
-                    true => cut_message(from, to, there),
-                    false => resumed_message(from, to, there, news.as_deref(), answer.as_deref()),
+                    true => cut_message(whose, from, to, there),
+                    false => resumed_message(whose, from, to, there, news, said),
                 };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
@@ -187,7 +195,8 @@ impl Runs {
             payload: Some(crate::domain::projection::interrupt_payload(
                 "resume_failed",
                 format!(
-                    "resume_failed: the node could not resume on Runner `{to}` ({why}); relaunch it{}",
+                    "resume_failed: {} could not resume on Runner `{to}` ({why}); relaunch it{}",
+                    crate::domain::set_aside::named(node_id),
                     if answer.is_some() {
                         ", then answer it again: the answer kept for it was not delivered"
                     } else {
@@ -198,6 +207,10 @@ impl Runs {
         };
         if let Err(e) = append_event(self, &interrupted).await {
             warn!("run {run_id}: {node_id} iter {iter} not interrupted: {e:#}");
+        }
+        // A session whose agent is gone is over, its Run with it.
+        if state.session.is_some() {
+            Box::pin(self.settle_session(run_id)).await;
         }
         false
     }

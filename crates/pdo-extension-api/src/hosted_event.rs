@@ -149,6 +149,7 @@ mod tests {
             end_reason: Some(EndReason::Terminated),
             wait_message: None,
             waiting: None,
+            set_aside: None,
             question_hooks: false,
             run_id: None,
             terminal_zoom: 150,

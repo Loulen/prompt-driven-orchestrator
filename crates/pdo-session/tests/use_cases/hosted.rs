@@ -334,6 +334,48 @@ async fn a_relaunch_reaches_the_run_of_an_ended_session_only() {
 }
 
 #[tokio::test]
+async fn a_session_set_aside_is_resumed_with_an_answer_or_without_and_typed_in_by_nobody() {
+    let w = World::new();
+    let session = w.opened(OpenSession::agent("a").in_project("p1")).await;
+    let run_id = session.run_id.clone().unwrap();
+    let not_aside = w.hosted.resume_aside(EXT, &bob(), "a", None).await;
+    assert_eq!(not_aside.unwrap_err().status, 409);
+    let never = w.hosted.resume_aside(EXT, &bob(), "never", None).await;
+    assert_eq!(never.unwrap_err().status, 404);
+
+    w.runs.set_aside(&run_id);
+    assert!(w.hosted.reconcile().is_empty(), "no process is missed");
+    let typed = w.hosted.type_text(EXT, &bob(), "a", "blue").await;
+    let typed = typed.unwrap_err();
+    assert_eq!(typed.status, 409);
+    assert!(typed.message.contains("set aside"), "{typed}");
+    let relaunched = w.hosted.relaunch(EXT, &bob(), "a").await;
+    assert_eq!(relaunched.unwrap_err().status, 409, "it is not over");
+    let long = "x".repeat(pdo_session::application::reply::REPLY_MAX_BYTES + 1);
+    let long = w.hosted.resume_aside(EXT, &bob(), "a", Some(&long)).await;
+    assert_eq!(long.unwrap_err().status, 400);
+
+    let back = w.hosted.resume_aside(EXT, &bob(), "a", Some("blue")).await;
+    assert_eq!(back.unwrap().state, HostedState::Running);
+    let resume = w.host.asked().last().unwrap().clone();
+    assert_eq!(resume.verb, Verb::Action("resume".into()));
+    assert_eq!(resume.projects, ["p1"]);
+    assert_eq!(resume.target.as_deref(), Some(session.id.as_str()));
+    w.runs.set_aside(&run_id);
+    let blank = w.hosted.resume_aside(EXT, &bob(), "a", Some(" ")).await;
+    assert!(blank.is_ok(), "{blank:?}");
+    assert_eq!(
+        w.runs.gestures()[1..],
+        [
+            format!("set_aside {run_id}"),
+            format!("resume `blue` {run_id}"),
+            format!("set_aside {run_id}"),
+            format!("resume {run_id}"),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_configuration_reaches_the_run_unless_its_harness_is_unknown() {
     let w = World::new();
     w.opened(OpenSession::agent("a")).await;

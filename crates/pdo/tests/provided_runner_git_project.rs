@@ -119,7 +119,7 @@ fn remote_of(root: &Path) -> String {
 }
 
 /// A repository in `dir`, its commit on its bare `origin`; the `origin`.
-fn secondary(dir: &Path) -> String {
+pub(crate) fn secondary(dir: &Path) -> String {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.email", "test@example.com"]);

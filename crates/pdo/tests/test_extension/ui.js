@@ -529,7 +529,7 @@ async function callDemo(method, url, body) {
   });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(json.error ?? `${method} ${url}: ${response.status}`);
+    const error = new Error(json.message ?? json.error ?? `${method} ${url}: ${response.status}`);
     error.status = response.status;
     throw error;
   }
@@ -682,8 +682,59 @@ function HostedSessions({ navigate }) {
             },
             `${session.key} (${session.state})${session.waiting ? `: ${session.waiting.reason}` : ""}`,
           ),
+          session.state !== "ended" && session.kind === "agent" && h(AsideControls, { session, setError }),
         ),
       ),
+    ),
+  );
+}
+
+// A session gives its place back (`set_aside`), then resumes, with an answer
+// or without one: `Host::set_aside_run` and `Host::resume_session`.
+function AsideControls({ session, setError }) {
+  const [answer, setAnswer] = React.useState("");
+  const testid = `test-session-${session.key}`;
+  const aside = session.set_aside;
+  const ask = (url, body) => {
+    setError(null);
+    callDemo("POST", url, body).then(
+      () => setAnswer(""),
+      (e) => setError(e.message),
+    );
+  };
+  if (!aside) {
+    return h(
+      Button,
+      {
+        size: "sm",
+        onClick: () => ask(`/runs/${encodeURIComponent(session.run_id)}/set-aside`, {}),
+        "data-testid": `${testid}-set-aside`,
+      },
+      "Set aside",
+    );
+  }
+  const said = [`Set aside from ${aside.runner_name ?? "its Runner"}`, aside.phase];
+  if (aside.resuming_on) said.push(`on ${aside.resuming_on}`);
+  if (aside.answered) said.push("an answer is kept");
+  if (aside.refusal) said.push(`refused: ${aside.refusal}`);
+  return h(
+    "div",
+    { style: { display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" } },
+    h("span", { style: muted, "data-testid": `${testid}-aside` }, said.join(", ")),
+    h("input", {
+      value: answer,
+      placeholder: "Answer",
+      onChange: (e) => setAnswer(e.target.value),
+      "data-testid": `${testid}-answer`,
+    }),
+    h(
+      Button,
+      {
+        size: "sm",
+        onClick: () => ask(`/ext/test/sessions/${encodeURIComponent(session.key)}/resume`, answer ? { answer } : {}),
+        "data-testid": `${testid}-resume`,
+      },
+      answer ? "Answer and resume" : "Resume",
     ),
   );
 }

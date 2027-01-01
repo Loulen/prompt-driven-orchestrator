@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from "react";
 import { create } from "zustand";
 import { askAuthorization } from "../../shared/authorization/api";
+import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import type { RunState } from "../../shared/generated/RunState";
 import {
   batches,
@@ -25,6 +26,8 @@ import {
  *   on each of its nodes, in one question), not once per button.
  * - The list asks about the gestures of a row for each Run it shows, once
  *   per Run.
+ * - Both ask again when the Run is set aside or back: its answer for Resume
+ *   changes with it on a Run de session.
  * - Everything asked is asked again when the rights or the Projets may have
  *   changed ({@link refreshGestureRights}): a Projet changed, an extension
  *   signalled that the Triggers changed, the window came back.
@@ -39,10 +42,13 @@ interface GestureRightsState {
   viewed: GestureQuestion | null;
   /** The Runs of the list. */
   listed: ReadonlySet<string>;
+  /** Those of them that were set aside when they were asked about. */
+  listedAside: ReadonlySet<string>;
   /** Ask what the view of the Run `runId`, with its nodes `nodeIds`, offers. */
   askView: (runId: string, nodeIds: readonly string[]) => Promise<void>;
-  /** The Runs of the list are `runIds`: ask the gestures of a row for those not asked yet. */
-  askRows: (runIds: readonly string[]) => Promise<void>;
+  /** The Runs of the list are `runIds`, `aside` those set aside: ask the gestures
+   *  of a row for those not asked yet, or set aside or back since. */
+  askRows: (runIds: readonly string[], aside: ReadonlySet<string>) => Promise<void>;
   /** Ask again everything asked. */
   refresh: () => Promise<void>;
 }
@@ -94,15 +100,17 @@ export const useGestureRightsStore = create<GestureRightsState>((set, get) => {
     rights: NOTHING_REFUSED,
     viewed: null,
     listed: new Set(),
+    listedAside: new Set(),
     askView: async (runId, nodeIds) => {
       const viewed = { runId, runGestures: RUN_VIEW_GESTURES, nodeIds: [...nodeIds] };
       set({ viewed });
       await answer([viewed]);
     },
-    askRows: async (runIds) => {
-      const before = get().listed;
-      set({ listed: new Set(runIds) });
-      await answer(runIds.filter((id) => !before.has(id)).map(rowQuestion));
+    askRows: async (runIds, aside) => {
+      const { listed, listedAside } = get();
+      set({ listed: new Set(runIds), listedAside: aside });
+      const asked = (id: string) => listed.has(id) && listedAside.has(id) === aside.has(id);
+      await answer(runIds.filter((id) => !asked(id)).map(rowQuestion));
     },
     refresh: async () => {
       const { viewed, listed } = get();
@@ -136,14 +144,15 @@ export function useRefreshGestureRightsOnReturn(): void {
 
 /**
  * The view of the Run `runId` asks what it offers: once when it opens, and
- * again when its nodes change (not on every refresh of the Run).
+ * again when its nodes change, or when it is set aside or back (not on every
+ * refresh of the Run).
  */
-export function useRunViewGestures(runId: string | null, nodeIds: readonly string[]): void {
+export function useRunViewGestures(runId: string | null, nodeIds: readonly string[], setAside = false): void {
   const askView = useGestureRightsStore((s) => s.askView);
   const nodesKey = [...nodeIds].sort().join("\n");
   useEffect(() => {
     if (runId) void askView(runId, nodesKey ? nodesKey.split("\n") : []);
-  }, [runId, nodesKey, askView]);
+  }, [runId, nodesKey, setAside, askView]);
 }
 
 /**
@@ -151,17 +160,18 @@ export function useRunViewGestures(runId: string | null, nodeIds: readonly strin
  * and every gesture asked is asked again when the window comes back.
  */
 export function useSelectedRunGestures(run: RunState | null): void {
-  useRunViewGestures(run?.run_id ?? null, Object.keys(run?.nodes ?? {}));
+  useRunViewGestures(run?.run_id ?? null, Object.keys(run?.nodes ?? {}), run?.set_aside != null);
   useRefreshGestureRightsOnReturn();
 }
 
-/** The rows of the Runs list ask what they offer, once per Run. */
-export function useListedRunGestures(runIds: readonly string[]): void {
+/** The rows of the Runs list ask what they offer, once per Run, and again once it is set aside or back. */
+export function useListedRunGestures(runs: readonly Pick<RunListEntry, "run_id" | "set_aside">[]): void {
   const askRows = useGestureRightsStore((s) => s.askRows);
-  const key = runIds.join("\n");
+  const key = runs.map((r) => r.run_id).join("\n");
+  const asideKey = runs.flatMap((r) => (r.set_aside ? [r.run_id] : [])).join("\n");
   useEffect(() => {
-    void askRows(key ? key.split("\n") : []);
-  }, [key, askRows]);
+    void askRows(key ? key.split("\n") : [], new Set(asideKey ? asideKey.split("\n") : []));
+  }, [key, asideKey, askRows]);
 }
 
 /**

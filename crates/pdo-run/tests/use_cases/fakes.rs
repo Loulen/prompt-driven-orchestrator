@@ -125,6 +125,21 @@ impl EventStore for Store {
         })
     }
 
+    fn append_after<'a>(
+        &'a self,
+        event: &'a Event,
+        last: i64,
+    ) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let log = self.events.lock().unwrap().clone();
+            let now = log.iter().rfind(|e| e.run_id == event.run_id);
+            if now.and_then(|e| e.id) != Some(last) {
+                return Ok(false);
+            }
+            self.append(event).await.map(|()| true)
+        })
+    }
+
     fn events<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Event>>> {
         Box::pin(async move {
             if self.broken {

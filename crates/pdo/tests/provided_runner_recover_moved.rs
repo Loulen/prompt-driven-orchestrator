@@ -81,7 +81,7 @@ async fn fixture(yaml: &'static str, resume_to: Option<&str>) -> Fixture {
 
 /// The working directory of `w` in the clone of the Run at `root`: the Run's
 /// worktree, or its sub-worktree when it is `isolated`.
-fn working_dir(root: &Path, run_id: &str, isolated: bool) -> PathBuf {
+pub(crate) fn working_dir(root: &Path, run_id: &str, isolated: bool) -> PathBuf {
     if isolated {
         pdo_workspace::domain::worktree_layout::sub_worktree_path(root, run_id, "w", 1)
     } else {
@@ -90,7 +90,7 @@ fn working_dir(root: &Path, run_id: &str, isolated: bool) -> PathBuf {
 }
 
 /// Where `w` works on the Runner its Run is on.
-async fn dir_on_runner(f: &Fixture, run_id: &str, isolated: bool) -> PathBuf {
+pub(crate) async fn dir_on_runner(f: &Fixture, run_id: &str, isolated: bool) -> PathBuf {
     let run = run_state(&f.daemon, run_id).await;
     working_dir(
         Path::new(run["runner_workspace"].as_str().unwrap()),
@@ -123,7 +123,7 @@ fn holds_the_code_word(path: &Path) -> bool {
 }
 
 /// `node` at work with a conversation, on its Runner and in the mirror.
-async fn converses(f: &Fixture, run_id: &str, node: &str, isolated: bool) {
+pub(crate) async fn converses(f: &Fixture, run_id: &str, node: &str, isolated: bool) {
     let sid = f.daemon.pinned_session_id(run_id, node).await;
     let path = on_runner(f, &dir_on_runner(f, run_id, isolated).await, &sid);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

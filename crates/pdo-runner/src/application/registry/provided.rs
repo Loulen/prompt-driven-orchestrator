@@ -7,9 +7,11 @@ use std::sync::Arc;
 use pdo_extension_api::{AssignmentRequest, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
+use super::FormerRunner;
 use crate::application::relay::RunOwner;
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::{ConversationQuery, DeclaredSession, RunPrepared, Sequenced};
+use crate::domain::resume_point::AsideQuery;
 
 /// Why a provided Runner cannot host a Run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,15 +204,16 @@ pub trait ProvidedRunner: Runner {
     }
 
     /// Restore into `working_dir`, a path of the daemon's own (the Run went
-    /// back to the embedded Runner after this Runner was lost), the newest of
-    /// the hidden refs `refs` that carries its HEAD, fetched with the Run's
-    /// credentials on this Runner: the commit restored, `None` when none
+    /// back to the embedded Runner after it left this one, `former`), the
+    /// newest of the hidden refs `refs` that carries its HEAD, fetched with the
+    /// Run's credentials on this Runner: the commit restored, `None` when none
     /// applies or the Runner keeps no Point de reprise.
     fn restore_resume_point_on_daemon(
         &self,
         _run_id: &str,
         _working_dir: &Path,
         _refs: &[String],
+        _former: &FormerRunner,
     ) -> anyhow::Result<Option<String>> {
         Ok(None)
     }
@@ -223,9 +226,25 @@ pub trait ProvidedRunner: Runner {
     }
 
     /// Delete the hidden refs of the Run from its remote, from the daemon's
-    /// repository `daemon_root`: how many there were.
-    fn delete_resume_points(&self, _run_id: &str, _daemon_root: &Path) -> anyhow::Result<usize> {
+    /// repository `former` names, for the owner it names: how many there were.
+    fn delete_resume_points(&self, _run_id: &str, _former: &FormerRunner) -> anyhow::Result<usize> {
         Ok(0)
+    }
+
+    /// What the Points de reprise of the Run hold that no branch does, read
+    /// from the daemon's repository `former` names, for the owner it names, for
+    /// the **Travail retenu** of an archive. `Err` says why its remote could
+    /// not be read: never clean.
+    fn work_set_aside(
+        &self,
+        _run_id: &str,
+        _query: &AsideQuery,
+        _former: &FormerRunner,
+    ) -> Result<crate::domain::contract::CloneState, String> {
+        Err(format!(
+            "the Runner `{}` keeps no Point de reprise",
+            self.id().as_str()
+        ))
     }
 
     /// Tell the Runner it is drained (ADR-0133): one that drains on its stop

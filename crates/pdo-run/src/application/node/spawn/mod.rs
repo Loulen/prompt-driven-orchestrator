@@ -203,6 +203,16 @@ pub async fn spawn_node(
         return SpawnOutcome::Refused { reason };
     }
 
+    // Whatever re-opened a Run that ended set aside: it launches on the Runner
+    // that takes it, or nowhere. Before the admission, which counts the slots
+    // of the daemon's machine alone.
+    if let Err(reason) = Box::pin(deps.runs.placed_again(run_id)).await {
+        let root = spawn_ctx.repo_root;
+        interrupts::interrupt_spawn_before_start(deps, root, run_id, &node.id, iter, None, &reason)
+            .await;
+        return SpawnOutcome::Failed { reason };
+    }
+
     let admission_guard = match guards::admit(deps, run_id, node, iter).await {
         Ok(guard) => guard,
         Err(outcome) => return outcome,

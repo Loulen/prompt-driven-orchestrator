@@ -234,26 +234,25 @@ impl Runs {
             }
             // A journal that cannot be read: its Run is said live to every
             // Runner, never tidied on a read error (ADR-0136).
-            let Some(state) = load_events(self, &run_id)
-                .await
-                .ok()
-                .and_then(|events| projection::project(&events))
-            else {
+            let events = load_events(self, &run_id).await.unwrap_or_default();
+            let Some(state) = projection::project(&events) else {
                 self.runners().mark_unread(&run_id);
                 continue;
             };
             if state.status == crate::domain::state::RunStatus::Archived {
                 continue;
             }
-            // Set aside (ADR-0133): its workspace stays on the Runner it left.
-            if let Some(left) = state
-                .affectation
-                .set_aside
-                .as_ref()
-                .and_then(|a| a.runner.as_ref())
-            {
-                self.runners()
-                    .set_aside_from(&run_id, &RunnerId::new(left.clone()));
+            // Set aside (ADR-0133), or ended so: its workspace stays on the
+            // Runner it left.
+            let aside = state.affectation.set_aside.as_ref();
+            let left = aside
+                .and_then(|a| a.runner.as_deref())
+                .or_else(|| crate::domain::departure::ended_set_aside_from(&events));
+            if let Some(left) = left {
+                self.runners().set_aside_from(&run_id, &RunnerId::new(left));
+                if state.status.is_terminal() {
+                    self.runners().mark_ended(&run_id);
+                }
             }
             let (Some(runner), Some(workspace)) = (
                 &state.affectation.runner,

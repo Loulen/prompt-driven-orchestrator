@@ -10,6 +10,7 @@ pub mod names;
 pub mod pane;
 pub mod proposed_answers;
 pub mod pty_protocol;
+pub mod question_banner;
 pub mod reaper;
 pub mod secret_request;
 pub mod set_aside;

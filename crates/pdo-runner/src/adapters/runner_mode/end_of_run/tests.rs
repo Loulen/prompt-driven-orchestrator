@@ -1,6 +1,9 @@
 //! The Ménage de fin de Run of `pdo runner` (ADR-0136).
 
+use std::sync::Mutex;
+
 use super::*;
+use crate::domain::contract::SecretOp;
 
 #[test]
 fn a_workspace_is_a_clone_or_a_runs_layout_never_a_hidden_or_stray_directory() {
@@ -38,15 +41,17 @@ fn a_list_spares_a_run_launched_after_it_never_one_launched_before() {
             interactive: false,
             session_env: vec![],
             message: None,
+            model: None,
+            hosted: None,
         })
     };
     entrusting.touch(&launch("before"));
-    let first = entrusting.arrived();
+    let first = entrusting.arrived(&[], vec![]);
     entrusting.touch(&launch("after"));
     assert!(!entrusting.spares("before", first));
     assert!(entrusting.spares("after", first));
     assert!(!entrusting.spares("never", first));
-    let second = entrusting.arrived();
+    let second = entrusting.arrived(&[], vec![]);
     assert!(
         !entrusting.spares("after", second),
         "the next list names it"
@@ -61,7 +66,7 @@ fn a_secret_given_after_a_list_is_spared_by_it_and_asking_the_names_changes_noth
         run_id: run.into(),
         op,
     };
-    let list = entrusting.arrived();
+    let list = entrusting.arrived(&[], vec![]);
     entrusting.touch(&asked("asked", SecretOp::Names));
     let put = SecretOp::Put {
         name: "DEMO".into(),
@@ -71,6 +76,44 @@ fn a_secret_given_after_a_list_is_spared_by_it_and_asking_the_names_changes_noth
     assert!(entrusting.spares("given", list));
     assert!(!entrusting.spares("asked", list));
 }
+
+/// A Run that launches after the list, before its tidy began, is not tidied;
+/// one whose tidy began waits for its end.
+#[test]
+fn a_launch_spares_its_run_until_its_tidy_begins_then_waits_for_its_end() {
+    let entrusting = Entrusting::default();
+    let put = |run: &str| RunnerRequest::Secrets {
+        run_id: run.into(),
+        op: SecretOp::Put {
+            name: "DEMO".into(),
+            value: crate::domain::contract::SecretValue::new("a value"),
+        },
+    };
+    let list = entrusting.arrived(&[], vec!["back".into(), "gone".into()]);
+    entrusting.touch(&put("back"));
+    assert!(entrusting.take_for("back", list, RunTidy::Gone).is_none());
+    assert!(entrusting.no_longer_left("back"));
+
+    let tidying = entrusting.take_for("gone", list, RunTidy::Gone).unwrap();
+    entrusting.touch(&put("gone"));
+    let over = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|threads| {
+        let launch = threads.spawn(|| {
+            let _in_hand = entrusting.take("gone");
+            assert!(over.load(std::sync::atomic::Ordering::SeqCst));
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        over.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(tidying);
+        launch.join().unwrap();
+    });
+    // Touched while its tidy ran: the same list never tidies it again.
+    assert!(entrusting.take_for("gone", list, RunTidy::Gone).is_none());
+    assert!(!entrusting.no_longer_left("gone"), "tidied");
+}
+
+#[cfg(target_os = "linux")]
+mod back;
 
 struct Mute;
 

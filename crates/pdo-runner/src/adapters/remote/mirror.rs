@@ -247,8 +247,9 @@ impl RemoteRunner {
     /// read of the Run's transcripts looks: added when it follows the
     /// mirror's length, the file replaced by a restart, refused otherwise.
     /// The answer says the mirror's length; `None` for a Tentative whose Fin
-    /// de nœud already wrote the whole transcript. A last delta is ruled
-    /// apart ([`Self::mirror_last_delta`]).
+    /// de nœud already wrote the whole transcript, and for a Run set aside,
+    /// which the Runner it left still follows. A last delta is ruled apart
+    /// ([`Self::mirror_last_delta`]).
     pub(super) fn mirror_transcript_delta(
         &self,
         delta: &TranscriptDelta,
@@ -258,6 +259,10 @@ impl RemoteRunner {
         }
         let _writing = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
         if self.state().transcripts_ended.contains(&delta.key) {
+            return Ok(None);
+        }
+        if self.placement(&delta.key.run_id).is_err() {
+            debug!("{}: delta left out, not on `{}`", delta.key, self.name);
             return Ok(None);
         }
         let (conversation, length) = self.mirrored_of(delta)?;

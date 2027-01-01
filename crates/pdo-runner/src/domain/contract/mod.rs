@@ -106,11 +106,12 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// - 12: a Run without a repository: a [`PrepareRun`] without `clone_url`,
 ///   answered with the Run's own folder.
 /// - 13: the Run of a session an extension opened: a [`NodeCommand`] with
-///   [`NodeCommand::hosted`].
+///   [`NodeCommand::hosted`], a [`ResumeCommand`] with
+///   [`ResumeCommand::hosted`].
 pub const PROTOCOL_REVISION: u32 = 13;
 
 /// The revision from which a Runner launches the agent of a session
-/// ([`NodeCommand::hosted`]): an older one would launch it as a node's.
+/// ([`NodeCommand::hosted`], [`ResumeCommand::hosted`]): an older one would launch it as a node's.
 pub const SESSION_RUN_REVISION: u32 = 13;
 
 /// The revision from which a Runner prepares a Run without a repository

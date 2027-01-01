@@ -32,9 +32,7 @@ pub(super) fn build_agent_tail(
     let holes = pdo_harness::argv::Holes {
         // No prompt file (a Session hébergée with nothing to read): the
         // `{prompt}` token drops, the agent opens on an empty input.
-        prompt: prompt_path
-            .map(|path| format!("\"$(cat {})\"", sh_single_quote(&path.to_string_lossy())))
-            .unwrap_or_default(),
+        prompt: read_file(prompt_path),
         model: quote_opt(model),
         effort: quote_opt(effort),
         settings: settings_path
@@ -45,6 +43,12 @@ pub(super) fn build_agent_tail(
         resume: String::new(),
     };
     pdo_harness::argv::render(&descriptor.launch, &holes)
+}
+
+/// The `{prompt}` hole that reads the file `path`, empty without one.
+fn read_file(path: Option<&Path>) -> String {
+    path.map(|path| format!("\"$(cat {})\"", sh_single_quote(&path.to_string_lossy())))
+        .unwrap_or_default()
 }
 
 /// The `{resume}` hole of a harness's resume template: `<resume_by_id>
@@ -64,10 +68,12 @@ pub(super) fn resume_selector(
 }
 
 /// The tail that re-enters the conversation `session_id` by its identity,
-/// through the harness's resume template, with the `model`, the `effort` and
-/// the hooks (`settings_path`) re-posed when the template has their holes.
+/// through the harness's resume template, with what it reads first
+/// (`message_path`), the `model`, the `effort` and the hooks
+/// (`settings_path`) re-posed when the template has their holes.
 pub(super) fn build_resume_tail(
     descriptor: &pdo_harness::registry::HarnessDescriptor,
+    message_path: Option<&Path>,
     model: Option<&str>,
     effort: Option<&str>,
     settings_path: Option<&Path>,
@@ -80,6 +86,7 @@ pub(super) fn build_resume_tail(
     };
     let holes = pdo_harness::argv::Holes {
         resume: resume_selector(descriptor, Some(session_id)),
+        prompt: read_file(message_path),
         model: quote_opt(model),
         effort: quote_opt(effort),
         settings: settings_path

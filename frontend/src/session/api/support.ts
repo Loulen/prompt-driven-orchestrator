@@ -7,6 +7,7 @@ import type { CheckSupportResponse } from "../../shared/generated/CheckSupportRe
 import type { OpenSupportRequest } from "../../shared/generated/OpenSupportRequest";
 import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
 import { request } from "../../shared/http/client";
+import { saidByTheWindow } from "../model/supportAgent";
 
 /** The caller's support agent: whether it lives, its agent, the last choice. */
 export function fetchSupportAgent(): Promise<SupportStatusResponse> {
@@ -18,7 +19,11 @@ export function fetchSupportAgent(): Promise<SupportStatusResponse> {
 export function openSupportAgent(choice: AgentChoice, question: string, replace: boolean): Promise<SupportStatusResponse> {
   const body: OpenSupportRequest = { choice, replace };
   if (question.trim()) body.question = question.trim();
-  return request<SupportStatusResponse>("POST", "/sessions/support", { body, label: "Open support agent" });
+  return request<SupportStatusResponse>("POST", "/sessions/support", {
+    body,
+    label: "Open support agent",
+    quietIf: saidByTheWindow,
+  });
 }
 
 /** Whether an agent on `choice` would open now, and on which Runner: nothing is
@@ -39,6 +44,8 @@ export function askSupportAgent(question: string): Promise<SupportStatusResponse
   return request<SupportStatusResponse>("POST", "/sessions/support/ask", {
     body: { question },
     label: "Ask the support agent",
+    // The agent's window says it, whole.
+    quietIf: () => true,
   });
 }
 

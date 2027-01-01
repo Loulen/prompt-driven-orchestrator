@@ -4,7 +4,7 @@ import type { SupportAgentView } from "../../shared/generated/SupportAgentView";
 import type { SupportChange } from "../../shared/generated/SupportChange";
 import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
 import { refusalSentence } from "../../shared/authorization/refusal";
-import { ApiError } from "../../shared/http/client";
+import { errorAlreadyShown } from "../../shared/http/operations";
 import { toast } from "../../shared/ui/kit";
 import {
   askSupportAgent,
@@ -14,7 +14,7 @@ import {
   openSupportAgent,
   resumeSupportAgent,
 } from "../api/support";
-import { answerSeenKey, hasNewAnswer, readSeenAnswer, writeSeenAnswer } from "../model/supportAgent";
+import { answerSeenKey, hasNewAnswer, readSeenAnswer, saidByTheWindow, writeSeenAnswer } from "../model/supportAgent";
 
 /** « Still there? », asked: when the agent closes on this tab's clock, and
  *  after how long without input it was asked. */
@@ -32,14 +32,22 @@ export interface Opening {
   question: string;
 }
 
+/** A question on its way to the live agent, which may not read it at once, or
+ *  one that was not sent: `refusal` says why. */
+export interface Asking {
+  id: number;
+  question: string;
+  refusal: string | null;
+}
+
 /**
  * The caller's Agent de support, as every surface reads it: whether it lives
  * and where it is (the daemon says, so a reload finds it again), the « Open
  * support agent » window and its question, whether its enlarged terminal is up,
  * « Still there? » while the daemon asks it, and the last answer seen before
  * the terminal was minimized. Opening shows the terminal at once, without
- * waiting for its Runner; asking or resuming shows it too; minimizing hides it
- * and the agent goes on.
+ * waiting for its Runner; asking shows it at once too, and it says there when a
+ * question was not sent; minimizing hides it and the agent goes on.
  */
 interface SupportAgentState {
   status: SupportStatusResponse | null;
@@ -48,6 +56,9 @@ interface SupportAgentState {
   dialog: { question: string; choice?: AgentChoice } | null;
   /** The agent being opened, before the daemon answers. */
   opening: Opening | null;
+  /** The questions being asked, sent one after the other, and those that were
+   *  not sent. */
+  asking: Asking[];
   /** The enlarged terminal of the live agent, or of the one opening, is up. */
   expanded: boolean;
   /** A gesture is on its way. */
@@ -68,8 +79,12 @@ interface SupportAgentState {
    *  being what is shown meanwhile; `true` when opened. Failed, the window is
    *  back with its question and its agent. */
   open: (choice: AgentChoice, question: string, replace: boolean, shown: Omit<Opening, "question">) => Promise<boolean>;
-  /** Ask the live agent, which resumes if it is set aside; `true` when asked. */
+  /** Ask the live agent, which resumes if it is set aside; `true` when asked.
+   *  Not sent, its window keeps the question and says why; with no agent any
+   *  more, the question goes back to the window that opens one. */
   ask: (question: string) => Promise<boolean>;
+  /** Forget the question that was not sent. */
+  dismissAsking: (id: number) => void;
   /** Resume the agent set aside, without a question. */
   resume: () => Promise<boolean>;
   /** « Keep »: the agent stays, its idle clock starts over. */
@@ -87,14 +102,13 @@ interface SupportAgentState {
  *  answer finished within this delay lights no dot. */
 export const SEEN_GRACE_MS = 6_000;
 
-/** What a failed gesture says: the refusal's sentence, else the daemon's message. */
-function failure(error: unknown): void {
-  toast(refusalSentence(error) ?? (error instanceof Error ? error.message : String(error)), "error");
-}
+/** Why a gesture failed: the refusal's sentence, else the daemon's message. */
+const reasonOf = (error: unknown) => refusalSentence(error) ?? (error instanceof Error ? error.message : String(error));
 
-/** Whether the window says this refusal itself: no Runner takes the agent. */
-const saidByTheWindow = (error: unknown) =>
-  error instanceof ApiError && !!(error.body as { refusal?: unknown } | null | undefined)?.refusal;
+/** Say a failed gesture, unless its operation did. */
+function failure(error: unknown): void {
+  if (!errorAlreadyShown(error)) toast(reasonOf(error), "error");
+}
 
 /** « Still there? » as the daemon reports it, on this tab's clock. */
 function stillThereOf(status: SupportStatusResponse): StillThere | null {
@@ -109,6 +123,9 @@ export const useSupportAgent = create<SupportAgentState>((set, get) => {
   let latest = 0;
   // « End session » while it opens: closed as soon as the daemon opened it.
   let endOnceOpen = false;
+  // The questions go in the order they were asked.
+  let askedSoFar = 0;
+  let lastAsked: Promise<void> = Promise.resolve();
   const settle = async (
     gesture: () => Promise<SupportStatusResponse>,
     onFailure: (error: unknown) => void = failure,
@@ -132,6 +149,7 @@ export const useSupportAgent = create<SupportAgentState>((set, get) => {
     status: null,
     dialog: null,
     opening: null,
+    asking: [],
     expanded: false,
     pending: false,
     stillThere: null,
@@ -170,7 +188,7 @@ export const useSupportAgent = create<SupportAgentState>((set, get) => {
     open: async (choice, question, replace, shown) => {
       if (get().pending) return false;
       endOnceOpen = false;
-      set({ dialog: null, opening: { ...shown, question: question.trim() }, expanded: true, stillThere: null });
+      set({ dialog: null, opening: { ...shown, question: question.trim() }, asking: [], expanded: true, stillThere: null });
       const opened = await settle(
         () => openSupportAgent(choice, question, replace),
         (error) => {
@@ -196,11 +214,46 @@ export const useSupportAgent = create<SupportAgentState>((set, get) => {
       return true;
     },
     ask: async (question) => {
-      const asked = await settle(() => askSupportAgent(question));
-      if (asked) set({ dialog: null, expanded: true });
-      else void get().refresh();
-      return asked;
+      const mine: Asking = { id: ++askedSoFar, question, refusal: null };
+      const stillAsked = () => get().asking.some((a) => a.id === mine.id);
+      const settleMine = (refusal?: string) =>
+        set((s) => ({ asking: s.asking.flatMap((a) => (a.id !== mine.id ? [a] : refusal ? [{ ...a, refusal }] : [])) }));
+      // Its window says where the question is: the agent may take a while to read it.
+      set((s) => ({ dialog: null, asking: [...s.asking, mine], expanded: true }));
+      const before = lastAsked;
+      let done = () => {};
+      lastAsked = new Promise((resolve) => (done = resolve));
+      await before;
+      try {
+        // Ended, or replaced, meanwhile: the question went with it.
+        if (!stillAsked()) return false;
+        const status = await askSupportAgent(question);
+        if (stillAsked()) {
+          latest += 1;
+          set({ status, stillThere: stillThereOf(status) });
+          settleMine();
+        }
+        return true;
+      } catch (error) {
+        if (stillAsked()) await get().refresh();
+        if (!stillAsked()) return false;
+        if (!get().status?.alive) {
+          failure(error);
+          settleMine();
+          set({ expanded: false, dialog: { question } });
+          return false;
+        }
+        settleMine(reasonOf(error));
+        if (!get().expanded) {
+          const show = { actionLabel: "Show", onAction: () => get().expand() };
+          toast("Your question was not sent to the support agent", "error", show);
+        }
+        return false;
+      } finally {
+        done();
+      }
     },
+    dismissAsking: (id) => set((s) => ({ asking: s.asking.filter((a) => a.id !== id) })),
     resume: async () => {
       const resumed = await settle(resumeSupportAgent);
       if (!resumed) void get().refresh();
@@ -215,6 +268,8 @@ export const useSupportAgent = create<SupportAgentState>((set, get) => {
         set({ opening: null, expanded: false });
         return;
       }
+      // The questions still waiting for it go with it.
+      set({ asking: [] });
       if (await settle(closeSupportAgent)) set({ expanded: false });
     },
     isMine: (session) => session !== undefined && get().status?.session === session,
@@ -261,6 +316,9 @@ export const useSupportAgent = create<SupportAgentState>((set, get) => {
     },
   };
 });
+
+/** Whether a question is on its way to the agent. */
+export const isAsking = ({ asking }: Pick<SupportAgentState, "asking">) => asking.some((a) => a.refusal === null);
 
 /** Where the caller's agent is, one that opens included: `null` when there is none. */
 export type SupportWhere = "opening" | "preparing" | "ready" | "set_aside" | "resuming";

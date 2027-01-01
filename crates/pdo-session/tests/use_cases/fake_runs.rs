@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pdo_extension_api::{
-    AssignmentRefusal, EndReason, HostedConfig, HostedRefusal, HostedSetAside, OpenSession,
-    WaitReason,
+    AssignmentRefusal, EndReason, HostedAsidePhase, HostedConfig, HostedRefusal, HostedSetAside,
+    OpenSession, WaitReason,
 };
 use pdo_kernel::Actor;
 use pdo_session::application::hosted::{HostedRegistry, HostedRuns};
@@ -38,6 +38,8 @@ pub struct FakeRuns {
     pub nowhere: Mutex<Option<AssignmentRefusal>>,
     /// Another gesture brings a session back just before the next resume.
     pub back_already: Mutex<bool>,
+    /// A Run that resumes stays under way, until [`Self::back`].
+    pub resumes_slowly: Mutex<bool>,
     /// A Run that opens stays in preparation.
     pub preparing: Mutex<bool>,
     /// Runs once, when a Run is next asked where it is.
@@ -60,6 +62,7 @@ impl FakeRuns {
             runner: Mutex::default(),
             nowhere: Mutex::default(),
             back_already: Mutex::default(),
+            resumes_slowly: Mutex::default(),
             preparing: Mutex::default(),
             on_next_place: Mutex::default(),
             root: tempfile::tempdir().unwrap(),
@@ -113,6 +116,25 @@ impl FakeRuns {
             record.await_user(None, "t");
             record.set_aside(HostedSetAside::new("t"), "t");
             self.tmux.sessions.lock().unwrap().remove(record.id());
+        })
+        .unwrap();
+    }
+
+    /// The Run `run_id`, which resumes, is back on its Runner.
+    pub fn back(&self, run_id: &str) {
+        self.on("back", run_id, |record| {
+            record.come_back("t");
+            self.start(record);
+        })
+        .unwrap();
+    }
+
+    /// The resume of `run_id` under way is refused, `why`: it stays set aside.
+    pub fn resume_refused(&self, run_id: &str, why: &str) {
+        self.on("resume_refused", run_id, |record| {
+            let aside = record.session.set_aside.as_mut().unwrap();
+            aside.phase = HostedAsidePhase::SetAside;
+            aside.refusal = Some(why.into());
         })
         .unwrap();
     }
@@ -193,7 +215,15 @@ impl HostedRuns for FakeRuns {
                 Some(said) if !back => format!("resume `{said}`"),
                 _ => "resume".into(),
             };
+            let slowly = *self.resumes_slowly.lock().unwrap();
             self.on(&gesture, run_id, |record| {
+                if slowly {
+                    let aside = record.session.set_aside.as_mut().unwrap();
+                    aside.phase = HostedAsidePhase::Resuming;
+                    aside.answered |= answer.is_some();
+                    aside.refusal = None;
+                    return;
+                }
                 record.come_back("t");
                 self.start(record);
             })?;

@@ -68,7 +68,7 @@ const live: SupportStatusResponse = {
 beforeEach(() => {
   vi.clearAllMocks();
   api.checkSupportAgent.mockResolvedValue({ runner: null, refusal: null });
-  useSupportAgent.setState({ status: null, dialog: null, opening: null, expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
+  useSupportAgent.setState({ status: null, dialog: null, opening: null, asking: [], expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
 });
 
 describe("the support agent's window", () => {
@@ -315,8 +315,45 @@ describe("an agent set aside", () => {
     fireEvent.change(field, { target: { value: "again" } });
     fireEvent.click(within(foot).getByTestId("support-aside-ask"));
     await waitFor(() => expect(api.askSupportAgent).toHaveBeenCalled());
-    await waitFor(() => expect(useSupportAgent.getState().pending).toBe(false));
+    expect(await screen.findByTestId("support-agent-asking")).toHaveTextContent("No Runner is connected");
+    expect(screen.queryByTestId("support-aside-refusal")).toBeNull();
     expect(screen.getByTestId("support-aside-question")).toHaveValue("again");
+  });
+});
+
+describe("a question the agent does not read at once", () => {
+  async function asked(question: string) {
+    api.fetchSupportAgent.mockResolvedValue(live);
+    render(<SupportAgent />);
+    await waitFor(() => expect(useSupportAgent.getState().status).toEqual(live));
+    act(() => void useSupportAgent.getState().ask(question));
+    await screen.findByTestId("session-terminal");
+  }
+
+  it("is said to wait under the terminal once that lasts, until it is read", async () => {
+    let answer: (status: SupportStatusResponse) => void = () => {};
+    api.askSupportAgent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await asked("and now?");
+    expect(screen.queryByTestId("support-agent-asking")).toBeNull();
+    const waiting = await screen.findByTestId("support-agent-asking", {}, { timeout: 3_000 });
+    expect(waiting).toHaveTextContent("Waiting for the agent to read");
+    expect(waiting).toHaveTextContent("and now?");
+    expect(screen.getByTestId("support-agent-end")).toBeEnabled();
+    await act(async () => answer(live));
+    expect(screen.queryByTestId("support-agent-asking")).toBeNull();
+  });
+
+  it("is kept with the whole reason when it was not sent, and asked again", async () => {
+    const why = "your support agent does not read questions now, and yours was not sent. Look at its terminal, then ask again";
+    api.askSupportAgent.mockRejectedValueOnce(new Error(why)).mockResolvedValueOnce(live);
+    await asked("and now?");
+    const refused = await screen.findByRole("alert");
+    expect(refused).toHaveTextContent("Your question was not sent");
+    expect(refused).toHaveTextContent(why.slice(1));
+    expect(refused).toHaveTextContent("and now?");
+    fireEvent.click(screen.getByTestId("support-asking-again"));
+    await waitFor(() => expect(api.askSupportAgent).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("support-agent-asking")).toBeNull());
   });
 });
 

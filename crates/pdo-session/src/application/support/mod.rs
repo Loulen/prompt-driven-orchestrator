@@ -117,6 +117,8 @@ pub struct Support {
     starts: AtomicU64,
     /// Held while the agent of an Actor opens: two openings never leave two.
     opening: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Held while an agent set aside is given a question, by session.
+    resuming: TypingLocks,
     /// The skills and the core's code its agents read; `None`: none.
     sources: Option<Arc<SupportSources>>,
 }
@@ -140,6 +142,7 @@ impl Support {
             idle: Mutex::default(),
             starts: AtomicU64::new(0),
             opening: Mutex::default(),
+            resuming: TypingLocks::default(),
             sources: None,
         }
     }

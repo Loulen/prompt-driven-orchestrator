@@ -12,7 +12,7 @@ const live: SupportStatusResponse = {
 };
 
 beforeEach(() => {
-  useSupportAgent.setState({ status: null, dialog: null, opening: null, expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
+  useSupportAgent.setState({ status: null, dialog: null, opening: null, asking: [], expanded: false, pending: false, stillThere: null, seenAnswer: null, collapsedAt: 0 });
 });
 
 describe("the support agent's entry in the status bar", () => {

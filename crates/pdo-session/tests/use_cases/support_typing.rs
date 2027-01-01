@@ -1,6 +1,6 @@
 //! A question typed into a live Agent de support: submitted once its harness
-//! reads its input, or refused and nothing of it left there; and the gestures
-//! that find the agent just resumed by another.
+//! reads its input, or refused and nothing of it left there; the wait it lifts;
+//! and the gestures that find the agent just resumed by another.
 
 use std::sync::Arc;
 
@@ -128,5 +128,134 @@ async fn resumed_by_another_gesture_it_is_left_as_it_is_and_still_reads_the_ques
     assert_eq!(
         uc.status(&alice()).await.last_question.as_deref(),
         Some("and now?")
+    );
+}
+
+/// How many times the agent of `around` was told to work, then to wait.
+fn waits(around: &Around) -> (usize, usize) {
+    let resumed = around.waits.resumed.lock().unwrap().len();
+    (resumed, around.waits.awaiting.lock().unwrap().len())
+}
+
+#[tokio::test]
+async fn the_wait_is_lifted_before_the_turn_the_question_starts() {
+    let around = Around::new(Host::allowing());
+    let waits_then = around.waits.clone();
+    let lifted = Arc::new(std::sync::Mutex::new(None));
+    let seen = lifted.clone();
+    let around = around.on_harness(FakeHarness {
+        on_received: Some(Box::new(move || {
+            *seen.lock().unwrap() = Some(waits_then.resumed.lock().unwrap().len());
+        })),
+        ..FakeHarness::default()
+    });
+    let (around, uc) = opened(around).await;
+    around.runs.awaits(&around.last().0);
+    uc.ask(&alice(), "which Runs wait?").await.unwrap();
+    assert_eq!(
+        *lifted.lock().unwrap(),
+        Some(1),
+        "a turn that ends at once is not lifted after its end"
+    );
+    assert_eq!(waits(&around), (1, 0));
+}
+
+#[tokio::test]
+async fn a_question_that_stays_in_the_input_leaves_the_agent_waiting() {
+    let (around, uc) = open_on(FakeHarness {
+        deaf_to: 3,
+        ..FakeHarness::default()
+    })
+    .await;
+    around.runs.awaits(&around.last().0);
+    // The Run follows each event, as its log would.
+    let runs = around.runs.clone();
+    let run_id = around.last().0;
+    *around.waits.on_resumed.lock().unwrap() = Some(Box::new(move || runs.works(&run_id)));
+    assert_eq!(
+        uc.ask(&alice(), "which Runs wait?").await,
+        Err(SupportError::NotDelivered)
+    );
+    assert_eq!(waits(&around), (1, 1));
+    let again = around.waits.awaiting.lock().unwrap()[0].3.clone();
+    assert_eq!(again, serde_json::json!({ "cause": "turn_ended" }));
+}
+
+/// The agent of alice, set aside, whose resume stays under way.
+async fn slow_to_resume() -> (Around, Support, String) {
+    let (around, uc) = open_on(FakeHarness::default()).await;
+    let run_id = around.last().0;
+    around.runs.set_aside(&run_id);
+    *around.runs.resumes_slowly.lock().unwrap() = true;
+    (around, uc, run_id)
+}
+
+fn resumes(around: &Around) -> Vec<String> {
+    let gestures = around.runs.gestures();
+    gestures
+        .into_iter()
+        .filter(|gesture| gesture.starts_with("resume "))
+        .collect()
+}
+
+#[tokio::test]
+async fn of_two_questions_asked_at_once_one_resumes_it_and_the_other_follows() {
+    let (around, uc, run_id) = slow_to_resume().await;
+    let asker = alice();
+    let back = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        around.runs.back(&run_id);
+    };
+    let (first, second, ()) = tokio::join!(
+        uc.ask(&asker, "which Runs wait?"),
+        uc.ask(&asker, "since when?"),
+        back
+    );
+    assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
+    assert_eq!(
+        resumes(&around),
+        [format!("resume `which Runs wait?` {run_id}")]
+    );
+    assert_eq!(around.received(), received("since when?"));
+}
+
+#[tokio::test]
+async fn behind_a_resume_that_lasts_or_is_refused_the_second_question_is_refused() {
+    let (around, uc, run_id) = slow_to_resume().await;
+    uc.ask(&alice(), "which Runs wait?").await.unwrap();
+    assert_eq!(
+        uc.ask(&alice(), "since when?").await,
+        Err(SupportError::NotReading)
+    );
+
+    let asker = alice();
+    let refused = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        around.runs.resume_refused(&run_id, "no Runner");
+    };
+    let (second, ()) = tokio::join!(uc.ask(&asker, "since when?"), refused);
+    assert_eq!(second, Err(SupportError::NotResumed("no Runner".into())));
+    assert_eq!(
+        resumes(&around),
+        [format!("resume `which Runs wait?` {run_id}")],
+        "the first one is still kept"
+    );
+    assert_eq!(
+        uc.status(&alice()).await.last_question.as_deref(),
+        Some("which Runs wait?")
+    );
+}
+
+#[tokio::test]
+async fn a_question_goes_with_a_resume_asked_without_one() {
+    let (around, uc, run_id) = slow_to_resume().await;
+    uc.resume(&alice()).await.unwrap();
+    uc.ask(&alice(), "which Runs wait?").await.unwrap();
+    assert_eq!(
+        resumes(&around),
+        [
+            format!("resume {run_id}"),
+            format!("resume `which Runs wait?` {run_id}")
+        ]
     );
 }

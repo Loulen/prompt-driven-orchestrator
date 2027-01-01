@@ -1,6 +1,6 @@
 //! The Run that executes the Agent de support of an Actor now.
 
-use pdo_extension_api::HostedState;
+use pdo_extension_api::{HostedAsidePhase, HostedState};
 
 use super::Support;
 use crate::domain::hosted::HostedRecord;
@@ -31,6 +31,17 @@ impl Live {
 
     pub(super) fn is_set_aside(&self) -> bool {
         self.record.is_set_aside()
+    }
+
+    /// Whether it resumes, a question kept for it to read first.
+    pub(super) fn resumes_with_a_question(&self) -> bool {
+        let aside = self.record.session.set_aside.as_ref();
+        aside.is_some_and(|aside| aside.answered && aside.phase != HostedAsidePhase::SetAside)
+    }
+
+    /// Why its last resume was refused, while it is set aside since.
+    pub(super) fn resume_refusal(&self) -> Option<String> {
+        self.record.session.set_aside.as_ref()?.refusal.clone()
     }
 
     /// Whether its agent waits for its person.

@@ -9,6 +9,7 @@ import type { SupportRefusalView } from "../../shared/generated/SupportRefusalVi
 import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
 import type { HarnessCatalog } from "../../harness/model/catalog";
 import type { AgentCombination } from "../../settings/model/settings";
+import { ApiError } from "../../shared/http/client";
 import { DEFAULT_PROFILE_ID } from "../../settings/model/agentProfiles";
 
 /** The catalogue the window offers from: with Runners provided, an agent may run
@@ -106,6 +107,11 @@ export function refusalBanner({ code, harness, reason, remedy }: SupportRefusalV
   if (CHOICE_CODES.has(code)) return { title: "This agent cannot open", text };
   return { title: "The support agent has no Runner to run on", text };
 }
+
+/** Whether the « Open support agent » window says `error` itself: no Runner
+ *  takes the agent. */
+export const saidByTheWindow = (error: unknown): boolean =>
+  error instanceof ApiError && !!(error.body as { refusal?: unknown } | null | undefined)?.refusal;
 
 /** The refusals of the choice itself, whatever the Runners. */
 const CHOICE_CODES = new Set(["agent_required", "unknown_profile", "unknown_harness", "profiles_unreadable"]);

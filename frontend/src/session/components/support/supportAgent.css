@@ -116,6 +116,13 @@
   white-space: pre-wrap;
   color: var(--text);
 }
+/* Under its terminal: a question it does not read yet, or that was not sent. */
+.sa-asking {
+  flex: none;
+  background: var(--surface-1);
+  border-top: 1px solid var(--line);
+  color: var(--text);
+}
 /* « Still there? »: the sentence, then the countdown. */
 .sa-still {
   display: flex;

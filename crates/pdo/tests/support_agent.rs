@@ -238,8 +238,10 @@ async fn an_actor_opens_asks_and_closes_its_own_support_agent() {
 }
 
 /// Draws its input box a second after it started, what was typed before lost,
-/// then writes each line submitted to `<file>`.
-fn slow_harness(file: &Path) -> String {
+/// then writes each line submitted to `<file>` and ends its turn, before its
+/// box is drawn empty.
+pub(crate) fn slow_harness(file: &Path) -> String {
+    crate::common::ensure_pdo_on_path();
     format!(
         r#"exec bash -c '
 stty -echo; sleep 1; while read -rsn1 -t 0.01 _; do :; done
@@ -247,7 +249,7 @@ rule=$(printf "─%.0s" {{1..40}}); typed=
 while :; do
   printf "\033[2J\033[H%s\n%s\n%s\n" "$rule" "$typed" "$rule"
   IFS= read -rsn1 key || exit
-  if [ -z "$key" ]; then echo "$typed" >> "{}"; typed=; else typed+=$key; fi
+  if [ -z "$key" ]; then echo "$typed" >> "{}"; pdo wait-user --turn-ended; typed=; else typed+=$key; fi
 done'"#,
         file.display()
     )
@@ -273,6 +275,11 @@ async fn a_question_asked_as_it_opens_reaches_a_harness_slow_to_read_its_input()
         let (status, asked) = post("/sessions/support/ask", json!({ "question": question })).await;
         assert_eq!(status, 200, "{asked}");
         assert_eq!(asked["last_question"], question);
+        // Its turn ended before its screen showed the question gone.
+        let run_id = asked["run_id"].as_str().unwrap();
+        let run = daemon.get_json(&format!("/runs/{run_id}")).await;
+        let status = &run["nodes"]["__session__"]["status"];
+        assert_eq!(status, "awaiting_user", "{run:#}");
     }
     let said = std::fs::read_to_string(&received).unwrap();
     assert_eq!(said, "which Runs wait?\nand now?\n");

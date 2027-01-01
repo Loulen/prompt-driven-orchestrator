@@ -167,6 +167,9 @@ pub struct FakeHarness {
     pub input: String,
     /// The messages it received.
     pub received: Vec<String>,
+    /// Runs as it takes a message, before its screen shows an empty input.
+    #[allow(clippy::type_complexity)]
+    pub on_received: Option<Box<dyn Fn() + Send>>,
 }
 
 impl FakeHarness {
@@ -181,6 +184,9 @@ impl FakeHarness {
     fn enter(&mut self) {
         if self.starting == 0 && self.deaf_to == 0 {
             self.received.push(std::mem::take(&mut self.input));
+            if let Some(hook) = &self.on_received {
+                hook();
+            }
         }
         self.deaf_to = self.deaf_to.saturating_sub(1);
     }
@@ -393,6 +399,9 @@ pub struct Waits {
     /// The take-overs and turns of speech recorded on the nodes' terminals.
     pub gestures: Mutex<Vec<RecordedGesture>>,
     pub refuse_writes: Mutex<bool>,
+    /// Runs at each resumption recorded.
+    #[allow(clippy::type_complexity)]
+    pub on_resumed: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// What the transcript says of the agent's background work (CORE-496).
     pub background_work: Mutex<bool>,
 }
@@ -488,6 +497,9 @@ impl NodeWaits for Waits {
                 .lock()
                 .unwrap()
                 .push((run_id.into(), node_id.into(), iter, payload));
+            if let Some(hook) = self.on_resumed.lock().unwrap().as_ref() {
+                hook();
+            }
             // The node runs again, as the projection would fold it.
             let mut facts = self.facts.lock().unwrap();
             if let Some(node) = facts

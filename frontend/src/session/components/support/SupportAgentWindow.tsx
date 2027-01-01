@@ -12,6 +12,7 @@ import { agentTag } from "../../model/supportAgent";
 import { SESSION_ITER, SESSION_NODE } from "../../model/sessionRun";
 import { useSupportAgent, type Opening } from "../../store/supportAgentStore";
 import SessionTerminal from "../SessionTerminal";
+import SupportAsking from "./SupportAsking";
 import SupportAsideFooter from "./SupportAsideFooter";
 import SupportPreparing from "./SupportPreparing";
 
@@ -38,7 +39,8 @@ function Identity({ agent }: { agent: ShownAgent | null }) {
  * its harness, « Support agent » and its combination at the head of the bar.
  * While its Runner prepares it, where it is prepared and the question it
  * answers first; then its terminal; set aside, its last screen and what resumes
- * it. Minimize (or Escape, or the backdrop) hides it and the agent goes on; End
+ * it. The questions it does not read yet, or that were not sent, are under it.
+ * Minimize (or Escape, or the backdrop) hides it and the agent goes on; End
  * session ends it, without confirmation.
  */
 export default function SupportAgentWindow({
@@ -51,6 +53,7 @@ export default function SupportAgentWindow({
   const collapse = useSupportAgent((s) => s.collapse);
   const end = useSupportAgent((s) => s.end);
   const pending = useSupportAgent((s) => s.pending);
+  const asking = useSupportAgent((s) => s.asking);
   const stableCollapse = useCallback(() => collapse(), [collapse]);
   const { frameRef, onFramePointerDownCapture, onBackdropPointerDown, onBackdropPointerUp } = useEnlargedTerminal(
     true,
@@ -97,6 +100,7 @@ export default function SupportAgentWindow({
         onPointerDownCapture={onFramePointerDownCapture}
       >
         {body(status, opening, { identity, endButton, minimize: stableCollapse })}
+        {!opening && asking.map((one) => <SupportAsking key={one.id} asking={one} />)}
       </div>
     </>
   );

@@ -4,7 +4,9 @@
 //! A harness that starts is live before it reads: what is pasted then stays in
 //! its input, never submitted. So the question waits for the input box of the
 //! harness's Profil de saisie to show, goes as the person would paste it, then
-//! Enter, and counts as asked once the box holds it no more.
+//! Enter, and counts as asked once the box holds it no more. Its wait is
+//! lifted before that Enter: the turn it starts may end at once, and its end
+//! is what the agent waits on next.
 
 use std::time::Duration;
 
@@ -17,6 +19,7 @@ use super::live::Live;
 use super::{Support, SupportError};
 use crate::application::agent_input::{press, TYPING_PACE};
 use crate::application::ports::{QuestionLookup, Tmux};
+use crate::domain::declared_wait::{CAUSE_DECLARED, CAUSE_TURN_ENDED};
 use crate::domain::names::HOSTED_NODE;
 
 /// How many times Enter is pressed on a question that stays in the input.
@@ -45,8 +48,8 @@ impl Default for Patience {
 
 impl Support {
     /// Type `question` into the live agent of `session` and submit it: its
-    /// agent then works, it no longer waits for its person. `false`, nothing
-    /// typed, while it reads no input yet, or when it was set aside or
+    /// agent no longer waits for its person, until its turn ends. `false`,
+    /// nothing typed, while it reads no input yet, or when it was set aside or
     /// replaced meanwhile: look again. An `Err` left nothing of the question in
     /// its input.
     pub(super) async fn type_question(
@@ -66,10 +69,10 @@ impl Support {
         let inputs = &self.sessions.inputs;
         let submitted = match inputs.input_profile(&run_id, HOSTED_NODE).await {
             Some(profile) => match self.input_box(&live.terminal, &profile).await {
-                Some(held) => self.submit(&live.terminal, &profile, &held, question).await,
+                Some(held) => self.submit(actor, &live, &profile, &held, question).await,
                 // Its dialog takes the paste as one input.
                 None if self.native_question_open(&run_id).await => {
-                    self.paste(&live.terminal, question).await && self.enter(&live.terminal).await
+                    self.submit_unread(actor, &live, question).await
                 }
                 None => return Ok(false),
             },
@@ -79,14 +82,26 @@ impl Support {
                 if !self.on_tmux(move |t| t.session_exists(&terminal)).await {
                     return Ok(false);
                 }
-                self.paste(&live.terminal, question).await && self.enter(&live.terminal).await
+                self.submit_unread(actor, &live, question).await
             }
         };
         if !submitted {
             return Err(SupportError::NotDelivered);
         }
-        self.no_longer_awaits(actor, &live).await;
         Ok(true)
+    }
+
+    /// Paste `question`, then Enter, in a terminal whose input cannot be read.
+    async fn submit_unread(&self, actor: &Actor, live: &Live, question: &str) -> bool {
+        if !self.paste(&live.terminal, question).await {
+            return false;
+        }
+        let lifted = self.lift_wait(actor, live).await;
+        let entered = self.enter(&live.terminal).await;
+        if lifted && !entered {
+            self.awaits_again(live).await;
+        }
+        entered
     }
 
     /// Paste `question` into the input box, which shows `before`, then press
@@ -94,27 +109,24 @@ impl Support {
     /// then emptied, so that asking again does not send it twice.
     async fn submit(
         &self,
-        terminal: &str,
+        actor: &Actor,
+        live: &Live,
         profile: &InputProfile,
         before: &InputOnScreen,
         question: &str,
     ) -> bool {
+        let terminal = live.terminal.as_str();
         if !self.paste(terminal, question).await {
             return false;
         }
         let pasted = self.once_not(terminal, profile, &before.text).await;
         if let Ok(pasted) = pasted {
-            // Taller than the screen, the box cannot be read: nothing to check.
-            let Some(pasted) = pasted else {
-                return self.enter(terminal).await;
-            };
-            for _ in 0..ENTERS {
-                if !self.enter(terminal).await {
-                    break;
-                }
-                if self.once_not(terminal, profile, &pasted.text).await.is_ok() {
-                    return true;
-                }
+            let lifted = self.lift_wait(actor, live).await;
+            if self.entered(terminal, profile, pasted).await {
+                return true;
+            }
+            if lifted {
+                self.awaits_again(live).await;
             }
         }
         warn!("Support agent in {terminal}: the question stayed in its input, which is emptied");
@@ -122,6 +134,29 @@ impl Support {
         let lines = held.map_or(0, |held| held.lines);
         let keys = profile.clear_keys(lines.max(before.lines + question.lines().count()));
         press(self.sessions.tmux.as_ref(), terminal, &keys, TYPING_PACE).await;
+        false
+    }
+
+    /// Press Enter until the box no longer holds what it shows, `pasted`;
+    /// `false` when it stays.
+    async fn entered(
+        &self,
+        terminal: &str,
+        profile: &InputProfile,
+        pasted: Option<InputOnScreen>,
+    ) -> bool {
+        // Taller than the screen, the box cannot be read: nothing to check.
+        let Some(pasted) = pasted else {
+            return self.enter(terminal).await;
+        };
+        for _ in 0..ENTERS {
+            if !self.enter(terminal).await {
+                return false;
+            }
+            if self.once_not(terminal, profile, &pasted.text).await.is_ok() {
+                return true;
+            }
+        }
         false
     }
 
@@ -139,7 +174,9 @@ impl Support {
         let mut seen = None;
         loop {
             let held = self.input_box(terminal, profile).await;
-            let changed = held.as_ref().is_none_or(|held| held.text != text);
+            let changed = held
+                .as_ref()
+                .is_none_or(|held| !same_text(&held.text, text));
             if changed && seen.as_ref() == Some(&held) {
                 return Ok(held);
             }
@@ -193,15 +230,59 @@ impl Support {
         asked.await.unwrap_or_default()
     }
 
-    async fn no_longer_awaits(&self, actor: &Actor, live: &Live) {
-        if !live.awaits() {
-            return;
+    /// Its agent no longer waits for its person; whether it did, as read now:
+    /// its turn may have ended since `live` was.
+    async fn lift_wait(&self, actor: &Actor, live: &Live) -> bool {
+        if !self.awaits_now(live) {
+            return false;
         }
         let payload = serde_json::json!({ "source": "pty_enter", "actor": actor });
         let waits = &self.sessions.waits;
         let resumed = waits.record_resumed(&live.run_id, HOSTED_NODE, 1, payload);
         if let Err(e) = resumed.await {
             warn!("run {}: its wait was not lifted: {e}", live.run_id);
+            return false;
         }
+        true
+    }
+
+    /// The question did not leave: its agent waits as it did.
+    async fn awaits_again(&self, live: &Live) {
+        if self.awaits_now(live) {
+            return;
+        }
+        let payload = match &live.record.session.wait_message {
+            Some(said) => serde_json::json!({ "cause": CAUSE_DECLARED, "message": said }),
+            None => serde_json::json!({ "cause": CAUSE_TURN_ENDED }),
+        };
+        let waits = &self.sessions.waits;
+        let awaiting = waits.record_awaiting(&live.run_id, HOSTED_NODE, 1, payload);
+        if let Err(e) = awaiting.await {
+            warn!("run {}: it does not wait again: {e}", live.run_id);
+        }
+    }
+
+    fn awaits_now(&self, live: &Live) -> bool {
+        self.live(&live.record.session.key)
+            .is_some_and(|now| now.run_id == live.run_id && now.awaits())
+    }
+}
+
+/// Whether two looks at an input box read the same text: a terminal resized
+/// meanwhile (its window opens) wraps it elsewhere.
+fn same_text(one: &str, other: &str) -> bool {
+    let letters = |text: &str| -> String { text.split_whitespace().collect() };
+    letters(one) == letters(other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_text;
+
+    #[test]
+    fn a_text_wrapped_elsewhere_is_the_same_and_an_emptied_box_is_not() {
+        assert!(same_text("which Runs wait?", "which Runs\nwait?"));
+        assert!(same_text("a-very-long-word", "a-very-\nlong-word"));
+        assert!(!same_text("which Runs wait?", ""));
     }
 }

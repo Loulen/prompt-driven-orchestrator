@@ -42,6 +42,14 @@ impl FakeRuns {
         .unwrap();
     }
 
+    /// The agent of `run_id` waits no more.
+    pub fn works(&self, run_id: &str) {
+        self.on("works", run_id, |record| {
+            record.resume("t");
+        })
+        .unwrap();
+    }
+
     /// The process of `run_id` is gone.
     pub fn gone(&self, run_id: &str) {
         self.on("gone", run_id, |record| {

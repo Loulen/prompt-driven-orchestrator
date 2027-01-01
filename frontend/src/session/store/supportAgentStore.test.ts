@@ -29,6 +29,7 @@ beforeEach(() => {
     status: null,
     dialog: null,
     opening: null,
+    asking: [],
     expanded: false,
     pending: false,
     stillThere: null,
@@ -159,6 +160,63 @@ describe("support agent store", () => {
     expect(useSupportAgent.getState().expanded).toBe(true);
     await useSupportAgent.getState().end();
     expect(useSupportAgent.getState()).toMatchObject({ status: closed, expanded: false });
+  });
+
+  it("shows the window as soon as a question is asked, and ends it while it waits", async () => {
+    useSupportAgent.setState({ status: live });
+    let answer: (status: typeof live) => void = () => {};
+    api.askSupportAgent.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const asked = useSupportAgent.getState().ask("how many?");
+    expect(useSupportAgent.getState()).toMatchObject({ expanded: true, asking: [{ question: "how many?", refusal: null }] });
+    await vi.waitFor(() => expect(api.askSupportAgent).toHaveBeenCalled());
+
+    api.closeSupportAgent.mockResolvedValue(closed);
+    await useSupportAgent.getState().end();
+    answer(live);
+    await asked;
+    expect(useSupportAgent.getState()).toMatchObject({ status: closed, expanded: false, asking: [] });
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("sends the questions one after the other, and keeps each one refused with why", async () => {
+    useSupportAgent.setState({ status: live });
+    api.fetchSupportAgent.mockResolvedValue(live);
+    let refuse: (error: Error) => void = () => {};
+    api.askSupportAgent.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject))).mockResolvedValueOnce(live);
+    const first = useSupportAgent.getState().ask("one?");
+    const second = useSupportAgent.getState().ask("two?");
+    await vi.waitFor(() => expect(api.askSupportAgent).toHaveBeenCalledTimes(1));
+    refuse(new Error("a dialog holds its terminal"));
+    expect([await first, await second]).toEqual([false, true]);
+    expect(api.askSupportAgent.mock.calls).toEqual([["one?"], ["two?"]]);
+    const { asking } = useSupportAgent.getState();
+    expect(asking).toMatchObject([{ question: "one?", refusal: "a dialog holds its terminal" }]);
+    expect(toast).not.toHaveBeenCalled();
+    useSupportAgent.getState().dismissAsking(asking[0].id);
+    expect(useSupportAgent.getState().asking).toEqual([]);
+  });
+
+  it("minimized, a question that was not sent is told once, and shown on demand", async () => {
+    useSupportAgent.setState({ status: live });
+    api.fetchSupportAgent.mockResolvedValue(live);
+    api.askSupportAgent.mockRejectedValue(new Error("a dialog holds its terminal"));
+    const asked = useSupportAgent.getState().ask("one?");
+    useSupportAgent.getState().collapse();
+    await asked;
+    expect(toast).toHaveBeenCalledTimes(1);
+    const [text, kind, { onAction }] = toast.mock.calls[0];
+    expect([text, kind]).toEqual(["Your question was not sent to the support agent", "error"]);
+    onAction();
+    expect(useSupportAgent.getState()).toMatchObject({ expanded: true, asking: [{ refusal: "a dialog holds its terminal" }] });
+  });
+
+  it("asked of an agent that is gone, the question goes back to the window that opens one", async () => {
+    useSupportAgent.setState({ status: live });
+    api.fetchSupportAgent.mockResolvedValue(closed);
+    api.askSupportAgent.mockRejectedValue(new Error("no support agent is open"));
+    expect(await useSupportAgent.getState().ask("one?")).toBe(false);
+    expect(useSupportAgent.getState()).toMatchObject({ expanded: false, asking: [], dialog: { question: "one?" } });
+    expect(toast).toHaveBeenCalledWith("no support agent is open", "error");
   });
 
   it("minimizes without ending, and expands only a live agent", async () => {

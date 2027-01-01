@@ -19,6 +19,7 @@ use crate::provided_runner::{run_state, Fixture};
 use crate::provided_runner_resume_point::until;
 use crate::session_runs::press;
 use crate::session_runs_on_runner::{speaks, SHELL};
+use crate::support_agent::slow_harness;
 use crate::support_agent_sources::{origin, tag};
 use crate::test_extension::runners::{
     sessions_under, Answer, RunnerSetup, REFUSAL_CODE, RUNNER, RUNNER_NAME,
@@ -34,6 +35,11 @@ const OPERATOR: &str = "";
 /// A daemon whose Runs go to the Runner of the test extension, and whose core's
 /// code is a repository under its root.
 async fn fixture() -> Fixture {
+    fixture_running(SHELL.into()).await
+}
+
+/// The same, whose every agent runs `tail`.
+async fn fixture_running(tail: String) -> Fixture {
     crate::common::ensure_pdo_on_path();
     let (extension, control) = TestExtension::new(Refusal::Nothing);
     let daemon = TestDaemon::spawn_configured(
@@ -51,7 +57,7 @@ async fn fixture() -> Fixture {
     .await
     .unwrap();
     let mut setup = RunnerSetup::under(daemon.repo_root());
-    setup.tmux_cmd = Some(SHELL.into());
+    setup.tmux_cmd = Some(tail);
     setup.completion_wait_ms = 1_500;
     control.runners.enable(setup);
     Fixture { daemon, control }
@@ -81,6 +87,17 @@ async fn agent_when(f: &Fixture, who: &str, check: impl Fn(&Value) -> bool) -> V
 
 async fn ready(f: &Fixture, who: &str) -> Value {
     agent_when(f, who, |s| s["phase"] == "ready").await
+}
+
+/// An agent is idle after a second without a question.
+async fn idle_after_a_second(f: &Fixture) {
+    let settled = reqwest::Client::new()
+        .put(format!("{}/settings", f.daemon.url()))
+        .json(&json!({ "support_idle_timeout_secs": 1 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(settled.status(), 200);
 }
 
 /// The folder its agent works in, on its Runner.
@@ -203,14 +220,7 @@ async fn idle_it_is_set_aside_and_a_question_resumes_its_conversation() {
     let terminal = agent["terminal"].as_str().unwrap();
     press(&f.daemon, terminal, b"pdo wait-user --turn-ended\r").await;
 
-    let settings = json!({ "support_idle_timeout_secs": 1 });
-    let settled = reqwest::Client::new()
-        .put(format!("{url}/settings"))
-        .json(&settings)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(settled.status(), 200);
+    idle_after_a_second(&f).await;
     let aside = agent_when(&f, "alice", |s| s["phase"] == "set_aside").await;
     assert_eq!(aside["alive"], true, "{aside:#}");
     assert_eq!(aside["still_there"], Value::Null, "{aside:#}");
@@ -274,6 +284,40 @@ async fn idle_it_is_set_aside_and_a_question_resumes_its_conversation() {
     assert_eq!(status, 200, "{again}");
     let back = agent_when(&f, "alice", |s| s["phase"] == "ready").await;
     assert_eq!(back["run_id"], run_id, "{back:#}");
+}
+
+#[tokio::test]
+async fn two_questions_asked_at_once_of_one_set_aside_both_reach_it() {
+    let outside = tempfile::tempdir().unwrap();
+    let received = outside.path().join("received");
+    let f = fixture_running(slow_harness(&received)).await;
+    let url = f.daemon.url();
+    let (status, opened) = open(&f, "alice", "first").await;
+    assert_eq!(status, 201, "{opened}");
+    let agent = ready(&f, "alice").await;
+    let run_id = agent["run_id"].as_str().unwrap();
+    let before = folder(&f, run_id).await;
+    speaks(&f, run_id, &before).await;
+    idle_after_a_second(&f).await;
+
+    let ask = |question: &'static str| {
+        let body = json!({ "question": question });
+        post_as(&url, "/sessions/support/ask", "alice", Some(body))
+    };
+    let (status, asked) = ask("which Runs wait?").await;
+    assert_eq!(status, 200, "{asked}");
+    // Its turn ended as soon as it read it: it is set aside all the same.
+    agent_when(&f, "alice", |s| s["phase"] == "set_aside").await;
+
+    let (one, other) = tokio::join!(ask("since when?"), ask("on which Runner?"));
+    assert_eq!((one.0, other.0), (200, 200), "{one:?} {other:?}");
+    let there = folder(&f, run_id).await;
+    let read = first_message(&there, "__session__-iter-1.resume.md").await;
+    let typed = std::fs::read_to_string(&received).unwrap();
+    let said = format!("{typed}{read}");
+    for question in ["since when?", "on which Runner?"] {
+        assert_eq!(said.matches(question).count(), 1, "{question}: {said}");
+    }
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@ import { Moon, Play, SendHorizontal } from "lucide-react";
 import type { SupportAsideView } from "../../../shared/generated/SupportAsideView";
 import { Button, TextInput } from "../../../shared/ui/kit";
 import { asideLine } from "../../model/supportAgent";
-import { useSupportAgent } from "../../store/supportAgentStore";
+import { isAsking, useSupportAgent } from "../../store/supportAgentStore";
 import "../run/sessionRun.css";
 
 /** Why Ask is greyed while the field is empty (ADR-0099). */
@@ -16,7 +16,9 @@ export const QUESTION_EMPTY_REASON = "Write a question first";
 export default function SupportAsideFooter({ setAside, runner }: { setAside: SupportAsideView | null; runner: string | null }) {
   const ask = useSupportAgent((s) => s.ask);
   const resume = useSupportAgent((s) => s.resume);
-  const pending = useSupportAgent((s) => s.pending);
+  const pending = useSupportAgent((s) => s.pending || isAsking(s));
+  // The question that was not sent says why, under this foot.
+  const said = useSupportAgent((s) => s.asking.some((a) => a.refusal !== null));
   const [question, setQuestion] = useState("");
   const aside = setAside ?? { idle_secs: null, resuming: false, refusal: null };
   const empty = question.trim() === "";
@@ -72,7 +74,7 @@ export default function SupportAsideFooter({ setAside, runner }: { setAside: Sup
           </>
         )}
       </div>
-      {aside.refusal && !aside.resuming && (
+      {aside.refusal && !aside.resuming && !said && (
         <p className="sr-foot__status" role="alert" data-kind="refused" data-testid="support-aside-refusal">
           Resume refused: {aside.refusal}
         </p>

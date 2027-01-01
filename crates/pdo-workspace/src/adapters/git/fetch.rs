@@ -14,6 +14,7 @@ use crate::domain::branches::{classify_fetch_error, FetchError, FetchErrorKind};
 
 use super::branches::git_remote_names;
 use super::fetch_head::{fetch_head_of, FetchAttempt};
+use super::network::{network_git, NetworkGit};
 
 /// A fetch in flight: its repo, and a digest of the environment it runs with
 /// and of its bound, so two callers with different credentials, or with
@@ -235,11 +236,11 @@ async fn run_git_fetch(
     // Non-interactive, the operator's own `GIT_SSH_COMMAND` kept with the batch
     // flag added: replacing it would break the very setups that need a custom
     // command, in the name of not prompting.
-    let mut cmd = super::clone::network_git(&["fetch", "--all", "--prune", "--quiet"], env);
+    let mut cmd = network_git(&["fetch", "--all", "--prune", "--quiet"], env);
     cmd.current_dir(repo);
 
-    let spawned = match cmd.spawn() {
-        Ok(child) => child,
+    let git = match NetworkGit::start(&mut cmd) {
+        Ok(git) => git,
         Err(e) => {
             return Some(FetchError {
                 kind: FetchErrorKind::Failed,
@@ -248,7 +249,7 @@ async fn run_git_fetch(
         }
     };
 
-    match timeout_at(bound.deadline, spawned.wait_with_output()).await {
+    match timeout_at(bound.deadline, git.output()).await {
         Ok(Ok(output)) if output.status.success() => {
             if let Some(attempt) = attempt {
                 attempt.succeeded();
@@ -290,10 +291,10 @@ async fn learn_remote_heads(repo: &Path, env: &BTreeMap<String, String>, deadlin
         if super::repository::ref_exists(repo, &format!("refs/remotes/{remote}/HEAD")) {
             continue;
         }
-        let mut cmd = super::clone::network_git(&["remote", "set-head", &remote, "--auto"], env);
+        let mut cmd = network_git(&["remote", "set-head", &remote, "--auto"], env);
         cmd.current_dir(repo);
-        if let Ok(child) = cmd.spawn() {
-            let _ = timeout_at(deadline, child.wait_with_output()).await;
+        if let Ok(git) = NetworkGit::start(&mut cmd) {
+            let _ = timeout_at(deadline, git.output()).await;
         }
     }
 }

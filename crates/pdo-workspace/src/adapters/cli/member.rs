@@ -8,15 +8,24 @@ use pdo_platform::adapters::cli::daemon::{
 };
 use serde_json::json;
 
-use super::render::{branch_line, members_line, role_line};
+use super::clone::{add_by_url, names_a_url};
+use super::render::{branch_line, member_done, role_line};
 
 #[derive(Subcommand, Debug)]
 pub enum MemberAction {
-    /// Attach a repository to the Project (a no-op when it already is one).
-    /// Its path must be a folder on the daemon's machine.
+    /// Attach a repository to the Project, by its path or its URL (a no-op
+    /// when it already is a member).
     Add {
         id: String,
-        path: String,
+        /// A folder on the daemon's machine, or the URL of a repository
+        /// (https, ssh, git@host:owner/name, file). A URL is cloned on the
+        /// daemon's machine, into a folder of its name in the clones folder
+        /// of Settings, with the git credentials the daemon has for you,
+        /// never those of your own machine; an existing clone of it is
+        /// reused. The command waits for the clone and prints its path.
+        /// Ctrl+C cancels the clone: nothing is kept, nothing is added.
+        #[arg(value_name = "PATH_OR_URL")]
+        repository: String,
         #[arg(long)]
         json: bool,
     },
@@ -82,7 +91,16 @@ impl RoleArg {
 
 pub(super) fn member(daemon: &Daemon, action: MemberAction) -> Result<()> {
     let (id, path, json, verb) = match action {
-        MemberAction::Add { id, path, json } => (id, path, json, "added"),
+        MemberAction::Add {
+            id,
+            repository,
+            json,
+        } if names_a_url(&repository) => return add_by_url(daemon, &id, &repository, json),
+        MemberAction::Add {
+            id,
+            repository,
+            json,
+        } => (id, repository, json, "added"),
         MemberAction::Remove { id, path, json } => (id, path, json, "removed"),
         MemberAction::Role {
             id,
@@ -136,13 +154,6 @@ pub(super) fn member(daemon: &Daemon, action: MemberAction) -> Result<()> {
         daemon.delete(&format!("/projects/{}/members", segment(&id)), Some(&body))?
     };
     let project = answer.ok()?.json()?;
-    if json {
-        print_json(&project);
-    } else if project.is_null() {
-        // The member was a path no Projet kept: nothing left to show.
-        println!("{path} {verb}");
-    } else {
-        println!("{path} {verb}: {}", members_line(&project));
-    }
+    member_done(&project, &path, verb, json);
     Ok(())
 }

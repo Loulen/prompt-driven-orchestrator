@@ -17,6 +17,7 @@ mod git_recreated_worktree;
 mod git_repository;
 mod git_retention;
 mod git_scaffold;
+mod git_stopped;
 mod git_worktrees;
 mod sqlite_projects;
 mod sqlite_provisioning_rules;

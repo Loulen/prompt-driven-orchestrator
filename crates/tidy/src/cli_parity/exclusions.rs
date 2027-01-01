@@ -106,8 +106,8 @@ pub const EXCLUDED: &[Excluded] = &[
     },
     Excluded {
         reason: "the browser's stand-in for a shell: browsing folders, a repository's \
-                 branches, remote and validity, fetch, fast-forward, clone, create, the \
-                 recent list of the launch form. From a shell, `ls` and `git`; a \
+                 branches, remote and validity, fetch, fast-forward, create, the recent \
+                 list of the launch form. From a shell, `ls` and `git`; a \
                  repository joins a Projet with `pdo project member add`",
         routes: &[
             ("GET", "/fs/browse"),
@@ -117,13 +117,14 @@ pub const EXCLUDED: &[Excluded] = &[
             ("GET", "/repos/validate"),
             ("GET", "/repos/remote"),
             ("POST", "/repos/create"),
-            ("GET", "/repos/clone-target"),
-            ("GET", "/repos/clones"),
-            ("POST", "/repos/clones"),
-            ("GET", "/repos/clones/{id}"),
-            ("DELETE", "/repos/clones/{id}"),
             ("GET", "/repos/recent"),
         ],
+    },
+    Excluded {
+        reason: "what the UI asks around a clone: where it would go, as its URL is typed, \
+                 and which ones run, when a page opens. `pdo project member add <id> <url>` \
+                 prints the path of its clone and follows it to its end",
+        routes: &[("GET", "/repos/clone-target"), ("GET", "/repos/clones")],
     },
 ];
 

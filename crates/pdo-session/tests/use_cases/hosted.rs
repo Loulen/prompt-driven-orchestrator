@@ -780,3 +780,16 @@ async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_ges
         );
     }
 }
+
+#[tokio::test]
+async fn a_session_is_read_by_its_key_and_a_refusal_says_no_more_than_an_unknown_key() {
+    let w = World::new();
+    let session = w.opened(OpenSession::agent("a")).await;
+    let read = w.hosted.read_by_key(&bob(), EXT, "a").unwrap();
+    assert_eq!(read.id(), session.id);
+    assert_eq!(w.host.asked().last().unwrap().verb, Verb::Read);
+    for (extension, key) in [(EXT, "b"), ("other", "a"), (EXT, session.id.as_str())] {
+        let unknown = w.hosted.read_by_key(&bob(), extension, key).unwrap_err();
+        assert_eq!(unknown.status, 404, "{extension} {key}");
+    }
+}

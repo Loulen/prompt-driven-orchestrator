@@ -152,6 +152,12 @@ async fn the_first_start_after_the_update_stops_what_ran_outside_a_run_and_nothi
     assert_eq!(back["terminal_zoom"], 150);
     assert_eq!(back["started_by"]["id"], "bob");
     assert!(!held.exists(), "its record is the Run's");
+    // A page that kept its id finds it by its key.
+    let (status, _) = get_as(&url, &format!("/sessions/{WAITS}/hosted"), "alice").await;
+    assert_eq!(status, 404);
+    let by_key = "/sessions/hosted?extension=test&key=old";
+    let (status, found) = get_as(&url, by_key, "alice").await;
+    assert_eq!((status, &found["id"]), (200, &back["id"]), "{found}");
     let (_, all) = call_as(
         &url,
         reqwest::Method::GET,

@@ -12,6 +12,12 @@ export function fetchHostedSession(id: string): Promise<HostedSessionView> {
   return request<HostedSessionView>("GET", `${base(id)}/hosted`, { label: "hosted session" });
 }
 
+/** The session that has `key` among those of `extension`, as it stands now. */
+export function fetchHostedSessionByKey(extension: string, key: string): Promise<HostedSessionView> {
+  const query = new URLSearchParams({ extension, key });
+  return request<HostedSessionView>("GET", `/sessions/hosted?${query}`, { label: "hosted session" });
+}
+
 export function terminateHostedSession(id: string): Promise<HostedSession> {
   return request<HostedSession>("POST", `${base(id)}/terminate`, { label: "Terminating session" });
 }

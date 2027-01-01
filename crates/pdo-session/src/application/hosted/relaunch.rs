@@ -150,7 +150,7 @@ impl Hosted {
     ) -> Result<HostedRecord, HostedRefusal> {
         self.registry
             .find(extension, key)
-            .ok_or_else(|| HostedRefusal::new(404, format!("no hosted session `{key}`")))
+            .ok_or_else(|| no_key(key))
     }
 
     /// The Operation `session` × `action` on `record`, in its Projet, for
@@ -190,4 +190,9 @@ impl Hosted {
         let operation = self.registry.operation_on(id, Verb::Action(action.into()));
         authorize(self.host.as_ref(), actor, &operation)
     }
+}
+
+/// The refusal for a key no session has.
+pub(super) fn no_key(key: &str) -> HostedRefusal {
+    HostedRefusal::new(404, format!("no hosted session `{key}`"))
 }

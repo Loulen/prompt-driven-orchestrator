@@ -1151,7 +1151,21 @@ async fn a_concealed_session_answers_like_an_unknown_one() {
     let (status, _) = get_as(&url, &format!("/sessions/{id}/hosted"), "alice").await;
     assert_eq!(status, 200);
 
-    control.set(Refusal::parse("session:read@p1~bob").unwrap());
+    let by_key = |key: &str| format!("/sessions/hosted?extension=test&key={key}");
+    let (status, read) = get_as(&url, &by_key("hidden"), "alice").await;
+    assert_eq!((status, &read["id"]), (200, &json!(id)), "{read}");
+    assert!(read.get("driving").is_some(), "{read}");
+    let (_, never) = get_as(&url, &by_key("nobody"), "bob").await;
+    let never = never.to_string().replace("nobody", "hidden");
+    for refusal in ["session:read@p1~bob?", "session:read@p1~bob"] {
+        control.set(Refusal::parse(refusal).unwrap());
+        let (status, seen) = get_as(&url, &by_key("hidden"), "bob").await;
+        assert_eq!(
+            (status, seen.to_string()),
+            (404, never.clone()),
+            "a key is easy to guess"
+        );
+    }
     let (status, _) = get_as(&url, &format!("/sessions/{id}/hosted"), "bob").await;
     assert_eq!(status, 403, "without the mark, the refusal stays readable");
 }

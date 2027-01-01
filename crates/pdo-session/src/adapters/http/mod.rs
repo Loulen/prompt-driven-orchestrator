@@ -106,6 +106,7 @@ pub fn router(session: Arc<Session>) -> Router {
         )
         // CORE-125: a Session hébergée by its id, for the detail of a session.
         .route("/sessions/{session_id}/hosted", get(hosted::read))
+        .route("/sessions/hosted", get(hosted::read_by_key))
         .route("/sessions/{session_id}/terminate", post(hosted::terminate))
         .route("/sessions/{session_id}/relaunch", post(hosted::relaunch))
         .route("/sessions/{session_id}/config", put(hosted::configure))

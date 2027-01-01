@@ -1650,7 +1650,8 @@ import {
 relaunched (its relaunch opens a Run, see
 [Relaunching](extension-api.md#sessions-hébergées-019)): the bricks, `useHostedSession`,
 `SessionTerminal`, `TerminalZoom` and `useTerminalZoom` follow it from the id they were given, whoever
-relaunched it, while the page is open. What you do yourself with an id (a route, a comparison with an
+relaunched it, while the page is open; a relaunch made while the page had lost the daemon is followed
+once it is back. What you do yourself with an id (a route, a comparison with an
 event) takes `useHostedSession(id).session.id`, or the session read again by its key. Record the
 **key** of a session, never its `id`: the daemon answers `404` for the former one.
 
@@ -1674,6 +1675,7 @@ its sentence, `404` when its refusal is concealed):
 | Route | Opération | Answers |
 | --- | --- | --- |
 | `GET /sessions/<id>/hosted` | `read` | the session and `driving` |
+| `GET /sessions/hosted?extension=<id>&key=<key>` | `read` | the same, for the session that has this key now; a refusal answers `404`, as for a key no session has |
 | `POST /sessions/<id>/terminate` | `terminate` | the session; an ended one as it is |
 | `POST /sessions/<id>/relaunch` | `relaunch` | the session; `409` while it lives |
 | `PUT /sessions/<id>/config` | `configure` | the session; the body is the whole configuration (`{"harness", "model", "effort", "prompt"}`) |

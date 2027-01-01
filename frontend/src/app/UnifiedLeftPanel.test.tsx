@@ -2035,9 +2035,9 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
   });
 
   /** The daemon gives the renamed pipeline a new id, thus a new row. */
-  const renamedByDaemon = (delay = 0) => {
+  const renamedByDaemon = (answered: Promise<void> = Promise.resolve()) => {
     mockRenamePipeline.mockImplementationOnce(async () => {
-      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      await answered;
       return { ok: true, id: "new-name", name: "New name" };
     });
     mockFetchPipelines.mockResolvedValueOnce([pipeline("new-name", "New name"), pipeline("other", "other")]);
@@ -2055,7 +2055,7 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
 
   it("on a pipeline's row clicked to end its Rename", async () => {
     const user = await rename(await openPipelines(), "library-rename-input");
-    renamedByDaemon(50);
+    renamedByDaemon(new Promise((resolve) => setTimeout(resolve, 50)));
     await user.click(screen.getByTestId("library-row-old"));
     await waitFor(() => expect(screen.getByTestId("library-row-new-name")).toHaveFocus());
     expect(mockRenamePipeline).toHaveBeenCalledTimes(1);
@@ -2063,8 +2063,10 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
 
   it("in a second Rename of the same pipeline, started before the daemon answered the first", async () => {
     const user = await rename(await openPipelines(), "library-rename-input");
-    renamedByDaemon(50);
+    let answer = () => {};
+    renamedByDaemon(new Promise((resolve) => (answer = resolve)));
     await user.keyboard("{Enter}{F2}{Control>}a{/Control}Again");
+    await act(async () => answer());
     await screen.findByTestId("library-row-new-name");
     await waitFor(() => expect(screen.getByTestId("library-rename-input")).toHaveFocus());
     expect(screen.getByTestId("library-rename-input")).toHaveValue("Again");

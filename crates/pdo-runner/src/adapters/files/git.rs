@@ -10,8 +10,11 @@ use pdo_kernel::extension_host::{GitAddress, GitCredentials};
 use pdo_workspace::adapters::git::addresses::{reached_by_url, remote_address};
 use tracing::warn;
 
+use crate::adapters::runner_mode::reference::redact;
+
 /// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr,
-/// in English: the daemon reads a refusal in it.
+/// in English: the daemon reads a refusal in it. An error names a repository
+/// address by its host and path, without what it holds before its host.
 pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Result<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -21,16 +24,47 @@ pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Resul
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .output()
-        .with_context(|| format!("run git {}", args.join(" ")))?;
+        .with_context(|| format!("run git {}", shown_args(args)))?;
     if !out.status.success() {
         bail!(
             "git {} failed in {}: {}",
-            args.join(" "),
+            shown_args(args),
             dir.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
+            shown_output(String::from_utf8_lossy(&out.stderr).trim(), args)
         );
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// `args` as an error shows them.
+fn shown_args(args: &[&str]) -> String {
+    let shown: Vec<_> = args.iter().map(|arg| shown(&redact(arg))).collect();
+    shown.join(" ")
+}
+
+/// What git said when given `args`, as an error shows it: the addresses among
+/// them first, whole, then any other it names.
+fn shown_output(said: &str, args: &[&str]) -> String {
+    let addresses = args.iter().filter(|arg| arg.contains("://"));
+    let said = addresses.fold(said.to_string(), |said, arg| {
+        said.replace(arg, &redact(arg))
+    });
+    shown(&said)
+}
+
+/// `text`, each address it names [redacted](redact).
+fn shown(text: &str) -> String {
+    let in_scheme = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
+    let ends = |c: char| c.is_whitespace() || "'\"<>".contains(c);
+    let (mut shown, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find("://") {
+        let start = rest[..at].trim_end_matches(in_scheme).len();
+        let end = rest[at..].find(ends).map_or(rest.len(), |end| at + end);
+        shown.push_str(&rest[..start]);
+        shown.push_str(&redact(&rest[start..end]));
+        rest = &rest[end..];
+    }
+    shown + rest
 }
 
 /// Where the branch of a Run goes: the `origin` of its repository, as it is
@@ -157,8 +191,9 @@ pub fn follow_branch(
     let fetched = git(worktree, &["rev-parse", "FETCH_HEAD"], &[])?;
     if git(worktree, &["merge", "--ff-only", "--quiet", &fetched], &[]).is_err() {
         warn!(
-            "{} diverged from {url} {branch}: reset to the Runner's {fetched}",
-            worktree.display()
+            "{} diverged from {} {branch}: reset to the Runner's {fetched}",
+            worktree.display(),
+            redact(url)
         );
         git(worktree, &["reset", "--hard", "--quiet", &fetched], &[])?;
     }
@@ -192,6 +227,65 @@ mod tests {
             git(tmp.path(), &["config", key, value], &[]).unwrap();
         }
         tmp
+    }
+
+    /// An address holding a user and a token before its host.
+    const HOLDING: &str = "https://someone:t0ken@127.0.0.1:1/acme/app.git";
+
+    fn failure(dir: &Path, args: &[&str]) -> String {
+        let error = format!("{:#}", git(dir, args, &[]).unwrap_err());
+        assert!(
+            !error.contains("t0ken") && !error.contains("someone"),
+            "{error}"
+        );
+        error
+    }
+
+    #[test]
+    fn an_error_leaves_out_the_credentials_of_a_repository_address() {
+        let tmp = repo(&[]);
+        let error = failure(tmp.path(), &["push", "--quiet", HOLDING, "main"]);
+        let error_of_fetch = failure(tmp.path(), &["fetch", "--quiet", HOLDING, "main"]);
+        for error in [error, error_of_fetch] {
+            assert!(
+                error.contains("https://127.0.0.1:1/acme/app.git"),
+                "{error}"
+            );
+        }
+    }
+
+    /// An address git reads in the settings is not in its arguments.
+    #[test]
+    fn an_error_leaves_out_the_credentials_of_an_address_only_git_names() {
+        let rule = "url.https://someone:t0ken@127.0.0.1:1/.insteadOf";
+        let tmp = repo(&[(rule, "https://forge.test/")]);
+        let error = failure(tmp.path(), &["fetch", "--quiet", WRITTEN, "main"]);
+        assert!(error.contains(WRITTEN), "{error}");
+        assert!(error.contains("https://127.0.0.1:1/app.git"), "{error}");
+    }
+
+    #[test]
+    fn an_error_leaves_out_the_credentials_when_git_does_not_launch() {
+        let nul = ["fetch", HOLDING, "a\0b"];
+        let error = failure(Path::new("."), &nul);
+        assert!(error.starts_with("run git fetch https://127.0.0.1:1/acme/app.git"));
+    }
+
+    #[test]
+    fn a_password_git_asks_for_is_asked_without_its_user() {
+        let asked = "fatal: could not read Password for 'https://t0ken@forge.test': \
+                     terminal prompts disabled";
+        assert_eq!(
+            shown_output(asked, &[]),
+            "fatal: could not read Password for 'https://forge.test': terminal prompts disabled"
+        );
+        // A quote or a space in the address given: it is replaced whole.
+        let odd = "https://a:it's a t0ken@forge.test/app.git";
+        assert_eq!(
+            shown_output(&format!("unable to access '{odd}/': refused"), &[odd]),
+            "unable to access 'https://forge.test/app.git/': refused"
+        );
+        assert_eq!(shown("é://u:p@h/x and git@h:x"), "é://h/x and git@h:x");
     }
 
     fn rewritten(to: &str) -> GitAddress {

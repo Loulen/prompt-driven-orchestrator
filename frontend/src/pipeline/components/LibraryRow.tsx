@@ -51,7 +51,7 @@ interface Props {
   onDelete: () => void;
   deleteTitle: string;
   testId?: string;
-  /** Marks the row (`data-pipeline-row`), for the focus a rename gives back. */
+  /** Marks the row (`data-pipeline-row`). */
   pipelineId?: string;
   /**
    * Multi-select (#577). When `onToggleSelect` is provided the row's lead icon

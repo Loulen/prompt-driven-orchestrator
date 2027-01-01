@@ -217,7 +217,7 @@ where
         Commands::Node { action } => exit_code(run_node(action)),
         Commands::Pipeline { action } => exit_code(run_pipeline(action)),
         Commands::Session { action } => exit_code(run_session(action)),
-        Commands::Support { action } => exit_code(run_support(action)),
+        Commands::Support { action } => exit_code(run_support(action, &clone_core)),
         Commands::Settings { action } => exit_code(run_settings(*action)),
         Commands::Stats { action } => exit_code(run_stats(*action)),
         Commands::Skill { action } => exit_code(run_skill(*action)),
@@ -228,6 +228,13 @@ where
         Commands::StarterPipelines { action } => exit_code(run_starter_pipelines(action)),
         Commands::Whoami { json } => exit_code(run_whoami(json)),
     }
+}
+
+/// The core cloned at a tag on this machine, for the support agent that runs
+/// here: the same clone as the daemon's.
+fn clone_core(repository: &str, tag: &str, dir: &std::path::Path) -> Result<(), String> {
+    let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    runtime.block_on(crate::ports::session::clone_core_at(repository, tag, dir))
 }
 
 /// The plain mapping of a subcommand without an exit-code contract: `0`, or

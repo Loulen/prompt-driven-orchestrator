@@ -4,7 +4,9 @@
 //! question, no « Keep ». Once the instance's idle timeout runs out, the
 //! daemon asks « Still there? » in every tab of the Actor; « Keep » starts the
 //! clock over; nobody answering within [`STILL_THERE_GRACE`], the daemon
-//! closes the agent, with no tab open as well.
+//! closes the agent, with no tab open as well. On a Runner an extension
+//! provides, nothing is asked: the agent is set aside, and keeps its
+//! conversation.
 
 use std::time::Duration;
 
@@ -66,6 +68,11 @@ impl Idleness {
             .map(|at| u32::try_from((at - now).num_seconds().max(0)).unwrap_or(u32::MAX))
     }
 
+    /// Whether no input came for `timeout`, at `now`.
+    pub fn ran_out(&self, now: DateTime<Utc>, timeout: Duration) -> bool {
+        now >= self.last_input + chrono_duration(timeout)
+    }
+
     /// The step at `now`, `timeout` being the instance's idle timeout: ask
     /// once the timeout ran out since the last input, close once the question
     /// went unanswered for [`STILL_THERE_GRACE`]. Asking is recorded.
@@ -73,7 +80,7 @@ impl Idleness {
         match self.asked_at {
             Some(asked) if now >= asked + grace() => IdleStep::Close,
             Some(_) => IdleStep::Wait,
-            None if now >= self.last_input + chrono_duration(timeout) => {
+            None if self.ran_out(now, timeout) => {
                 self.asked_at = Some(now);
                 IdleStep::Ask {
                     closes_at: now + grace(),
@@ -113,6 +120,8 @@ pub enum SupportChange {
     /// It wrote in its terminal, at `last_output_at` (RFC 3339): a new answer
     /// for a tab that does not show it.
     Answered { last_output_at: String },
+    /// It was set aside, after `idle_secs` without input.
+    SetAside { idle_secs: u32 },
     /// It ended: closed for idleness (`idle`), or by its person or its harness.
     Closed { idle: bool },
 }

@@ -30,11 +30,13 @@ pub enum SessionKind {
     LibraryAssistant,
     /// The shell of a Run, opened by hand: no agent.
     Shell,
-    /// A Session hébergée (API 0.19): an agent or a shell an extension has
-    /// the core hold outside any Run.
+    /// A Session hébergée (API 0.19): the agent of an extension, in a Run of
+    /// its own.
     Hosted,
-    /// An Agent de support: an interactive agent the core holds outside any
-    /// Run, one per Actor, with the rights of the Actor who opens it.
+    /// An Agent de support: an interactive agent, one per Actor, in a Run of its
+    /// own, with the rights of the Actor who opens it. Its
+    /// [`id`](SessionRef::id) is the name of its person's agent
+    /// (`pdo-support-…`), the same whatever the Run, not that of its terminal.
     SupportAgent,
 }
 

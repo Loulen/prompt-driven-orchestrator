@@ -30,7 +30,7 @@ pub(crate) async fn readable_runs(
     Ok(Some(
         runs.into_iter()
             .filter(|run| {
-                let read = read_of(&run.run_id, run.project_id.as_deref(), run.session);
+                let read = read_of(&run.run_id, run.project_id.as_deref(), run.session.as_ref());
                 authorize_read(host, actor, &read).is_ok()
             })
             .map(|run| run.run_id)

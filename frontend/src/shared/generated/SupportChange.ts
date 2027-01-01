@@ -4,4 +4,4 @@
  * What changed of an Agent de support, as `/ws` tells every tab of its Actor
  * (`{"type": "support_agent_changed", "support_session": …, "support": …}`).
  */
-export type SupportChange = { "change": "opened" } | { "change": "idle", closes_at: string, closes_in_secs: number, idle_timeout_secs: number, } | { "change": "active" } | { "change": "answered", last_output_at: string, } | { "change": "closed", idle: boolean, };
+export type SupportChange = { "change": "opened" } | { "change": "idle", closes_at: string, closes_in_secs: number, idle_timeout_secs: number, } | { "change": "active" } | { "change": "answered", last_output_at: string, } | { "change": "set_aside", idle_secs: number, } | { "change": "closed", idle: boolean, };

@@ -61,6 +61,68 @@
   background: var(--color-st-await);
   box-shadow: 0 0 0 1.5px var(--surface-2);
 }
+/* Set aside: a moon at the bottom right of the logo, cut out of the bar. */
+.sa-entry__moon {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  box-sizing: content-box;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+/* Before its terminal exists: the enlarged frame, its bar, and where it is
+   prepared in the middle. */
+.sa-prep {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-1);
+}
+.sa-prep__tools {
+  gap: var(--g-3);
+}
+.sa-prep__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--g-3);
+  min-height: 0;
+  padding: var(--pad-x);
+  overflow: auto;
+  text-align: center;
+  color: var(--text-2);
+}
+.sa-prep__ring {
+  flex: none;
+  color: var(--text-3);
+}
+.sa-prep__where,
+.sa-prep__first {
+  margin: 0;
+}
+.sa-prep__first {
+  display: flex;
+  flex-direction: column;
+  color: var(--text-3);
+}
+.sa-prep__question {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+/* Under its terminal: a question it does not read yet, or that was not sent. */
+.sa-asking {
+  flex: none;
+  background: var(--surface-1);
+  border-top: 1px solid var(--line);
+  color: var(--text);
+}
 /* « Still there? »: the sentence, then the countdown. */
 .sa-still {
   display: flex;

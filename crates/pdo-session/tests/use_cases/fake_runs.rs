@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pdo_extension_api::{
-    EndReason, HostedConfig, HostedRefusal, HostedSetAside, OpenSession, WaitReason,
+    AssignmentRefusal, EndReason, HostedAsidePhase, HostedConfig, HostedRefusal, HostedSetAside,
+    OpenSession, WaitReason,
 };
 use pdo_kernel::Actor;
 use pdo_session::application::hosted::{HostedRegistry, HostedRuns};
@@ -30,6 +31,20 @@ pub struct FakeRuns {
     pub path_refused: Mutex<Option<String>>,
     /// The places the records without a Run gave back.
     pub freed: Mutex<usize>,
+    /// The provided Runner that takes every Run, by its name; `None`: the
+    /// daemon's machine does.
+    pub runner: Mutex<Option<String>>,
+    /// Why no Runner takes an agent that opens.
+    pub nowhere: Mutex<Option<AssignmentRefusal>>,
+    /// Another gesture brings a session back just before the next resume.
+    pub back_already: Mutex<bool>,
+    /// A Run that resumes stays under way, until [`Self::back`].
+    pub resumes_slowly: Mutex<bool>,
+    /// A Run that opens stays in preparation.
+    pub preparing: Mutex<bool>,
+    /// Runs once, when a Run is next asked where it is.
+    #[allow(clippy::type_complexity)]
+    pub on_next_place: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     root: tempfile::TempDir,
 }
 
@@ -44,11 +59,21 @@ impl FakeRuns {
             refuse_next: Mutex::default(),
             path_refused: Mutex::default(),
             freed: Mutex::default(),
+            runner: Mutex::default(),
+            nowhere: Mutex::default(),
+            back_already: Mutex::default(),
+            resumes_slowly: Mutex::default(),
+            preparing: Mutex::default(),
+            on_next_place: Mutex::default(),
             root: tempfile::tempdir().unwrap(),
         })
     }
 
-    fn registry(&self) -> &Arc<HostedRegistry> {
+    pub(crate) fn tmux_of(&self) -> &FakeTmux {
+        &self.tmux
+    }
+
+    pub(crate) fn registry(&self) -> &Arc<HostedRegistry> {
         self.registry.get().expect("the registry is plugged in")
     }
 
@@ -60,13 +85,13 @@ impl FakeRuns {
         self.root.path().join(run_id).join("live")
     }
 
-    fn next(&self) -> i64 {
+    pub(crate) fn next(&self) -> i64 {
         self.seq.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// Record `gesture` on the Run `run_id` unless it is refused, then what it
     /// `changes` in its session.
-    fn on(
+    pub(crate) fn on(
         &self,
         gesture: &str,
         run_id: &str,
@@ -95,13 +120,32 @@ impl FakeRuns {
         .unwrap();
     }
 
+    /// The Run `run_id`, which resumes, is back on its Runner.
+    pub fn back(&self, run_id: &str) {
+        self.on("back", run_id, |record| {
+            record.come_back("t");
+            self.start(record);
+        })
+        .unwrap();
+    }
+
+    /// The resume of `run_id` under way is refused, `why`: it stays set aside.
+    pub fn resume_refused(&self, run_id: &str, why: &str) {
+        self.on("resume_refused", run_id, |record| {
+            let aside = record.session.set_aside.as_mut().unwrap();
+            aside.phase = HostedAsidePhase::SetAside;
+            aside.refusal = Some(why.into());
+        })
+        .unwrap();
+    }
+
     fn record(&self, run_id: &str) -> HostedRecord {
         self.registry()
             .by_id(&session_run_session_name(run_id))
             .expect("the session of a Run")
     }
 
-    fn start(&self, record: &mut HostedRecord) {
+    pub(crate) fn start(&self, record: &mut HostedRecord) {
         self.tmux
             .sessions
             .lock()
@@ -166,11 +210,27 @@ impl HostedRuns for FakeRuns {
         answer: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), HostedRefusal>> {
         Box::pin(async move {
-            let gesture = answer.map_or("resume".into(), |said| format!("resume `{said}`"));
+            let back = std::mem::take(&mut *self.back_already.lock().unwrap());
+            let gesture = match answer {
+                Some(said) if !back => format!("resume `{said}`"),
+                _ => "resume".into(),
+            };
+            let slowly = *self.resumes_slowly.lock().unwrap();
             self.on(&gesture, run_id, |record| {
+                if slowly {
+                    let aside = record.session.set_aside.as_mut().unwrap();
+                    aside.phase = HostedAsidePhase::Resuming;
+                    aside.answered |= answer.is_some();
+                    aside.refusal = None;
+                    return;
+                }
                 record.come_back("t");
                 self.start(record);
-            })
+            })?;
+            match back {
+                true => Err(HostedRefusal::new(409, "the session is not set aside")),
+                false => Ok(()),
+            }
         })
     }
 

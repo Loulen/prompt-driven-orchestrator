@@ -179,7 +179,7 @@ impl RunEvents for Events {
                 runs.push(RunProject {
                     run_id: run_id.clone(),
                     project_id: payload["project_id"].as_str().map(str::to_string),
-                    session: SessionRun::of_started(payload).is_some(),
+                    session: SessionRun::of_started(payload).map(|s| s.target(run_id)),
                 });
             }
         }

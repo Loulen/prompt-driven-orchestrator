@@ -44,7 +44,7 @@ fn not_ended() -> HostedRefusal {
 }
 
 /// Why `record` ended, as its journal says it.
-fn last_word(record: &HostedRecord) -> String {
+pub(super) fn last_word(record: &HostedRecord) -> String {
     let said = record.journal.last().and_then(|last| last.message.clone());
     said.unwrap_or_else(|| "its agent did not start".into())
 }

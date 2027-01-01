@@ -47,8 +47,10 @@ impl RunProjects for Guarded {
         Box::pin(async { Vec::new() })
     }
 
-    fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
-        vec!["p1".into()]
+    fn operation_on_hosted(&self, session: &str, verb: Verb) -> Operation {
+        Operation::new(ResourceKind::Session, verb)
+            .on(session)
+            .in_projects(["p1"])
     }
 
     fn pilot_guard_of_hosted(&self, _session: &str) -> Option<Operation> {

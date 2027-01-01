@@ -15,6 +15,7 @@ mod disk;
 mod drain;
 mod embedded;
 mod end_of_run;
+mod no_place;
 mod placed;
 mod ports;
 mod provided;
@@ -163,13 +164,26 @@ impl RunnerRegistry {
     /// Tell the provider the Affectation of `run_id` to `runner` is
     /// forgotten; a panic of the provider is a warning.
     fn tell_forgotten(&self, run_id: &str, runner: &RunnerId) {
-        if let Some(provider) = &self.provider {
-            let told =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.forget(run_id)));
-            if told.is_err() {
-                warn!("the Runner provider panicked forgetting run {run_id} on `{runner}`");
-            }
+        if !self.told_to_forget(run_id) {
+            warn!("the Runner provider panicked forgetting run {run_id} on `{runner}`");
         }
+    }
+
+    /// The provider had the Run `run_id` wait, which waits for nothing: it is
+    /// told so.
+    fn tell_nothing_waits(&self, run_id: &str) {
+        if !self.told_to_forget(run_id) {
+            warn!("the Runner provider panicked forgetting run {run_id}, which does not wait");
+        }
+    }
+
+    /// The provider told to forget `run_id`; `false` when it panicked.
+    fn told_to_forget(&self, run_id: &str) -> bool {
+        let Some(provider) = &self.provider else {
+            return true;
+        };
+        let told = std::panic::AssertUnwindSafe(|| provider.forget(run_id));
+        std::panic::catch_unwind(told).is_ok()
     }
 
     /// Remember a Run already cloned on a provided Runner (a daemon restart).

@@ -15,7 +15,9 @@ use pdo_extension_api::{HostedConfig, OpenSession};
 use pdo_harness::agent_choice::AgentChoice;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline::{parse_pipeline, PipelineDef};
-use pdo_session::domain::names::HOSTED_NODE;
+use pdo_session::domain::hosted_target::HostedTarget;
+use pdo_session::domain::names::{session_run_session_name, HOSTED_NODE};
+use pdo_session::domain::support::SUPPORT_OPENER;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::event::{Event, EventKind};
@@ -61,6 +63,21 @@ impl SessionRun {
     /// The session a `RunStarted` payload opens; `None` for any other Run.
     pub fn of_started(payload: &serde_json::Value) -> Option<Self> {
         serde_json::from_value(payload.get(SESSION)?.clone()).ok()
+    }
+
+    /// Whether it is an Agent de support, which the core opens for a person.
+    pub fn is_support(&self) -> bool {
+        self.extension == SUPPORT_OPENER
+    }
+
+    /// What the Operations on the session of the Run `run_id` are asked on.
+    pub fn target(&self, run_id: &str) -> HostedTarget {
+        HostedTarget::new(
+            &session_run_session_name(run_id),
+            &self.extension,
+            &self.open.key,
+            self.open.project.as_deref(),
+        )
     }
 
     /// The name of its Run, as people read it: the title its extension gave,

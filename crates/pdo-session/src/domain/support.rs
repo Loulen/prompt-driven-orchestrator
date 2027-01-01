@@ -1,5 +1,5 @@
-//! The Agent de support: an interactive agent the core holds outside any Run,
-//! one per Actor, with the rights of its Actor. What it reads (its
+//! The Agent de support: an interactive agent a Run de session executes, one
+//! per Actor, in no Projet, with the rights of its Actor. What it reads (its
 //! instructions, the embedded prompt, in the files its harness loads from its
 //! working folder; then the person's first question as its first message),
 //! where its folder is, and what that folder remembers across a restart of the
@@ -13,6 +13,15 @@ use serde::{Deserialize, Serialize};
 /// The prompt every Agent de support reads first, embedded in the binary: its
 /// role, the confirmation it asks before any change, where it looks.
 pub const SUPPORT_AGENT_PROMPT: &str = include_str!("../../../../prompts/builtin/support-agent.md");
+
+/// What opens the Run de session of an Agent de support, where a Run de
+/// session names its extension: the core itself, under a name no extension may
+/// have.
+pub const SUPPORT_OPENER: &str = "core:support-agent";
+
+/// How people name it: its Run, and what its sessions and their cost are
+/// listed under.
+pub const SUPPORT_TITLE: &str = "Support agent";
 
 /// What an Agent de support was opened with: the choice of agent, and what it
 /// resolved to.
@@ -39,6 +48,13 @@ pub struct SupportRecord {
     pub agent: Option<SupportAgent>,
     #[serde(default)]
     pub last_choice: Option<AgentChoice>,
+    /// The last question the Actor gave one, at its opening or later.
+    #[serde(default)]
+    pub last_question: Option<String>,
+    /// How long the agent open now had gone without a question when it was
+    /// set aside for it.
+    #[serde(default)]
+    pub aside_after_secs: Option<u32>,
 }
 
 /// The working folder of the Agent de support `session`, under `root` (the

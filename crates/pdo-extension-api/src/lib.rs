@@ -52,6 +52,7 @@
 mod actor;
 mod admission;
 mod assignment_refusal;
+mod assignment_request;
 mod authorization;
 mod bug_report;
 mod call;
@@ -105,6 +106,7 @@ mod wait_reason;
 pub use actor::Actor;
 pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
 pub use assignment_refusal::AssignmentRefusal;
+pub use assignment_request::AssignmentRequest;
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
 pub use call::{
@@ -170,7 +172,7 @@ pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
-pub use runner::{Assignment, AssignmentRequest, RunnerId, RunnerProvider};
+pub use runner::{Assignment, RunnerId, RunnerProvider};
 pub use runner_capacity::{RunnerCapacity, RunnerCapacityLine, RunnerCapacityTone};
 pub use runner_link::{FrameLink, FrameSink, LinkDown, RunnerFrame};
 pub use runner_mode_args::RunnerModeArgs;
@@ -279,5 +281,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `Host::hosted_path_refused`, `HostedSession::waiting`, `question_hooks` and
 /// `run_id`, and `AssignmentRequest::session`; a session set aside only added
 /// `HostedSession::set_aside`, `HostedSetAside`, `HostedAsidePhase` and
-/// `Host::resume_session`).
+/// `Host::resume_session`; the support agent executed by a Run only added
+/// `AssignmentRequest::holds_no_place`, `RunnerProvider::would_assign` and
+/// `AssignmentRefusal::HARNESS_NOT_CARRIED`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

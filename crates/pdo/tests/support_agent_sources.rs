@@ -16,7 +16,7 @@ use crate::common::TestDaemon;
 use crate::test_extension::{Refusal, TestExtension, SKILL_NAME};
 
 /// The tag the core of this binary was released at.
-fn tag() -> String {
+pub(crate) fn tag() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
@@ -50,7 +50,7 @@ async fn daemon(origin: String) -> TestDaemon {
 
 /// A repository standing in for the core's, with one commit, tagged `tag`
 /// when given.
-fn origin(dir: &Path, tag: Option<&str>) -> String {
+pub(crate) fn origin(dir: &Path, tag: Option<&str>) -> String {
     git_init(dir).unwrap();
     std::fs::write(
         dir.join("public_url.rs"),
@@ -76,11 +76,14 @@ async fn open(daemon: &TestDaemon) -> Value {
     resp.json().await.unwrap()
 }
 
+/// The folder its agent works in.
 fn folder(daemon: &TestDaemon, opened: &Value) -> PathBuf {
+    let run_id = opened["run_id"].as_str().unwrap();
     daemon
         .repo_root()
-        .join("home/.pdo/support")
-        .join(opened["session"].as_str().unwrap())
+        .join("home/.pdo/runs")
+        .join(run_id)
+        .join("work")
 }
 
 #[tokio::test]

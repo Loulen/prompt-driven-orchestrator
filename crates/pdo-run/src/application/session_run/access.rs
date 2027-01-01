@@ -7,7 +7,6 @@
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_session::domain::hosted::{HostedRecord, FORGET};
-use pdo_session::domain::names::session_run_session_name;
 use pdo_session::domain::set_aside::{RESUME, SET_ASIDE};
 
 use crate::application::operations::run_of;
@@ -19,16 +18,6 @@ const DRIVEN_BY_ITS_SESSION: &str = "this run executes a session: it is driven f
 
 /// Why a live Run de session is not archived: its archive would stop its agent.
 pub(crate) const NOT_ENDED: &str = "the session is not ended: terminate it first";
-
-/// Reading the session the Run `run_id` executes, in `projects`.
-pub(crate) fn read_session<P: Into<String>>(
-    run_id: &str,
-    projects: impl IntoIterator<Item = P>,
-) -> Operation {
-    Operation::new(ResourceKind::Session, Verb::Read)
-        .on(session_run_session_name(run_id))
-        .in_projects(projects)
-}
 
 /// Whether `operation` keeps house: what is left to do to an ended Run, its
 /// folders and its log.
@@ -62,12 +51,12 @@ impl Runs {
     /// refused, whoever makes it.
     pub async fn as_asked(&self, operation: Operation) -> Result<Operation, Denied> {
         let session = run_of(&operation)
-            .and_then(|run_id| Some((run_id, self.session_runs.projects_of(run_id)?)));
-        let Some((run_id, projects)) = session else {
+            .and_then(|run_id| Some((run_id, self.session_runs.target_of(run_id)?)));
+        let Some((run_id, target)) = session else {
             return Ok(self.scoped(operation).await);
         };
         if operation.verb == Verb::Read {
-            return Ok(read_session(run_id, projects));
+            return Ok(target.operation(Verb::Read));
         }
         let action = if keeps_house(&operation) {
             Some(FORGET)
@@ -78,11 +67,7 @@ impl Runs {
         let Some(action) = action else {
             return Err(Denied::new(DRIVEN_BY_ITS_SESSION).saying(DRIVEN_BY_ITS_SESSION));
         };
-        Ok(
-            Operation::new(ResourceKind::Session, Verb::Action(action.into()))
-                .on(session_run_session_name(run_id))
-                .in_projects(projects),
-        )
+        Ok(target.operation(Verb::Action(action.into())))
     }
 
     /// Ask the extensions whether `actor` may run `operation`: every gesture

@@ -34,7 +34,7 @@ mod options;
 mod ports;
 mod prepare;
 mod probed;
-mod reference;
+pub(crate) mod reference;
 mod relay;
 mod resume_point;
 mod seed;

@@ -854,7 +854,9 @@ support agent and a Session hébergée of kind agent do too. `session_env` and `
   `session.extension` and `session.key` name it, absent for the other kinds), `support_agent`
   (0.30, the Agent de support), or `shell`, in the
   events only: a run shell runs no agent and asks no hook. `session.id` is the tmux session's name, the one the
-  terminals use (`/sessions/<id>/pty`).
+  terminals use (`/sessions/<id>/pty`), but for the support agent: there it is the name of its
+  person's agent (`pdo-support-…`), the same for each one they open, and the target of its
+  Operations. Its terminal is that of its Run.
 - `started_by`: who starts the session. A Node: the creator of its Run. The Pipeline Manager:
   the creator of the Run when it starts with the Run (`manager_enabled`), otherwise the Actor
   whose gesture starts it (its Start, `POST /runs/<id>/manager/start`; the sending of review
@@ -864,9 +866,9 @@ support agent and a Session hébergée of kind agent do too. `session_env` and `
 - `projects`: the Projet recorded on the Run (ADR-0087), or the Projet of a Session hébergée;
   none for a Run in no Projet and for the support agent.
 - `node`: for a Node, its `NodeLaunch` (above); `null` otherwise.
-- `working_dir` (0.34): the absolute path of the folder a session outside any Run runs in, the
-  folder its tmux session starts in. The Agent de support: its own folder,
-  `<home>/.pdo/support/<session>`. A
+- `working_dir` (0.34): the absolute path of the folder a session no Pipeline holds runs in, the
+  folder its tmux session starts in, on the machine of the Runner it is on. The Agent de support:
+  the empty folder of its Run, with its instructions and its skills. A
   Session hébergée: the folder it is opened in, resolved again at each relaunch (a relaunch
   publishes the folder of that launch). `null` for a Node (read `node.repository`) and for the
   Pipeline Manager. An extension that sets a `CLAUDE_CONFIG_DIR` reads it to trust that folder
@@ -1541,6 +1543,14 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     `embedded_excluded` (contract 1.8) says that the embedded Runner does not take this Run
     ([Imposing the Sandbox](#imposing-the-sandbox-contract-18)): name one of your Runners or
     answer `Wait`; an `Embedded` answer has it wait too.
+    `session` (contract 1.13) says that the Run is that of a session no Pipeline holds (a Session
+    hébergée, the support agent). `holds_no_place` (contract 1.18) says that it takes no place: see
+    [below](#a-run-that-holds-no-place-contract-118).
+  - `would_assign(&AssignmentRequest) -> Assignment` (contract 1.18; default: what `assign`
+    answers, then `forget` at once): where that Run would go if it were asked now. Reserve and
+    record nothing: the Run does not exist and may never. Asked as the support agent's window
+    opens, and at each change of its harness, so that a refusal reads before a question is
+    written. Keep it quick.
   - `runner_name(&RunnerId) -> String` (default: the id): how people read that Runner. Asked
     with each Affectation to it and recorded with it (`run_assigned`, `runner_name`); the core
     shows it wherever it names the Runner: the Run's Info tab, a refused creation, a node's cause.
@@ -1825,8 +1835,31 @@ What a Run on a provided Runner does differently:
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
-Sessions outside a Run (a Session hébergée, the support agent) always run
-in the daemon.
+A Session hébergée and the support agent are Runs of one agent: `assign` is asked for them as for
+any other, with `session` set.
+
+### A Run that holds no place (contract 1.18)
+
+The support agent of a person must open when the instance is full: that is when it is needed.
+Its Run asks for its Affectation with `holds_no_place` set (`session`, `without_repository` and no
+Projet with it), at its opening and each time it resumes after it was set aside. For such a
+request:
+
+- **Count it nowhere**: neither in the places of a Runner, nor in the Capacité you give, nor in
+  your queue. Name a Runner even when every place is taken, and keep the Runs that wait where
+  they are.
+- **Never answer `Wait`.** With no Runner able to carry it, answer `Refused` saying why: its person
+  reads the reason and the remedy in the window, before writing a question. The core takes a `Wait`
+  as a refusal (`no_runner`), then tells you to `forget` the Run. Resuming, the agent
+  stays set aside and says why.
+- **Say when only the harness is missing**: a refusal of code
+  `AssignmentRefusal::HARNESS_NOT_CARRIED` (`harness_not_carried`) reads « No Runner carries
+  <harness> », and choosing another agent lifts it. Any other code reads « The support agent has
+  no Runner to run on », with your reason.
+- It ends and is forgotten as any Run is. Idle, it is set aside by the core itself, and its
+  Reprise comes with `previous_runner`.
+
+On the embedded Runner it takes no slot of the session cap either.
 
 ### A Run that waits, a Run refused (0.46)
 
@@ -1926,8 +1959,8 @@ holds, and every extension that poses that one is named.
   "imposed_by": [{"id", "name"}]}`. New Run shows « Imposed by <name> » with the `name` of your
   manifest, words « Default » and « Off » by what they lead to, and warns when Docker is missing.
 
-It bears on Runs only: a session outside a Run (a Session hébergée, the support agent) runs on the
-daemon's machine without a Sandbox. It does nothing by default and with the `NeutralHost`. The
+It bears on every Run, those of the Sessions hébergées and of the support agents included. It does
+nothing by default and with the `NeutralHost`. The
 core's test extension poses it at `PUT /ext/test/sandbox-floor {"floor": "sandboxed" | null}`.
 
 ### A Run set aside (ADR-0133)

@@ -4,7 +4,7 @@
 
 use pdo_extension_api::HostedState;
 use pdo_kernel::authorization::{authorize, Denied};
-use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_kernel::{Actor, Verb};
 use tracing::info;
 
 use super::Hosted;
@@ -61,9 +61,9 @@ impl Hosted {
     ) -> Result<DeclareOutcome, HostedWaitError> {
         // Asked before the session is looked up: a refused caller learns
         // nothing of it.
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(WAIT_USER.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self
+            .registry
+            .operation_on(id, Verb::Action(WAIT_USER.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
         let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
         let holds_agent = matches!(
@@ -92,9 +92,9 @@ impl Hosted {
         actor: &Actor,
         id: &str,
     ) -> Result<DeclareOutcome, HostedWaitError> {
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(WAIT_USER.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self
+            .registry
+            .operation_on(id, Verb::Action(WAIT_USER.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
         let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
         // No hook was armed in a session recorded before the Runs de session.
@@ -177,9 +177,9 @@ impl Hosted {
     /// that dialog declared is lifted, published. Whether it was: a session
     /// that does not wait, or on something else, is left alone.
     pub async fn lift_on_answer(&self, actor: &Actor, id: &str) -> Result<bool, HostedWaitError> {
-        let operation = Operation::new(ResourceKind::Session, Verb::Action(WAIT_USER.into()))
-            .on(id)
-            .in_projects(self.registry.projects_of(id));
+        let operation = self
+            .registry
+            .operation_on(id, Verb::Action(WAIT_USER.into()));
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedWaitError::Refused)?;
         let record = self.registry.by_id(id).ok_or(HostedWaitError::NotFound)?;
         // No hook was armed in a session recorded before the Runs de session.

@@ -2,6 +2,8 @@
 import type { AgentChoice } from "./AgentChoice";
 import type { StillThereView } from "./StillThereView";
 import type { SupportAgentView } from "./SupportAgentView";
+import type { SupportAsideView } from "./SupportAsideView";
+import type { SupportPhaseView } from "./SupportPhaseView";
 
 /**
  * `GET /sessions/support`, and the answer of every gesture: the caller's
@@ -9,17 +11,52 @@ import type { SupportAgentView } from "./SupportAgentView";
  */
 export type SupportStatusResponse = { 
 /**
- * Its session's name, live or not.
+ * Its session's name, live or not: the same for each agent of the caller.
  */
-session: string, alive: boolean, 
+session: string, 
 /**
- * The agent it runs, while it lives.
+ * Whether it is open, whatever its phase.
+ */
+alive: boolean, 
+/**
+ * Where it is, while it is open.
+ */
+phase: SupportPhaseView | null, 
+/**
+ * The Run that executes it, while it is open.
+ */
+run_id: string | null, 
+/**
+ * The session its terminal is opened by (`/sessions/<terminal>/pty`),
+ * while it is open.
+ */
+terminal: string | null, 
+/**
+ * The Runner it is on, or is prepared on, by its name; null on the
+ * machine of the daemon.
+ */
+runner: string | null, 
+/**
+ * Whether an extension provides Runners: an agent may then be opened on a
+ * harness the daemon's machine lacks.
+ */
+runners_provided: boolean, 
+/**
+ * What to say of it while it is set aside.
+ */
+set_aside: SupportAsideView | null, 
+/**
+ * The agent it runs, while it is open.
  */
 agent: SupportAgentView | null, 
 /**
  * The choice the caller last opened one with.
  */
 last_choice: AgentChoice | null, 
+/**
+ * The last question the caller gave one, at its opening or later.
+ */
+last_question: string | null, 
 /**
  * The caller's last input into it (RFC 3339), while it lives.
  */

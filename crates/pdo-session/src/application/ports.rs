@@ -250,10 +250,11 @@ pub trait RunProjects: Send + Sync {
         Box::pin(async { None })
     }
 
-    /// The Projets of the Session hébergée `session`, from its record (never
-    /// from its name); none by default and for a session not recorded.
-    fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
-        Vec::new()
+    /// `verb` on the Session hébergée `session`, as its record (never its
+    /// name) has it asked; on that name, in no Projet, by default and for a
+    /// session not recorded.
+    fn operation_on_hosted(&self, session: &str, verb: Verb) -> Operation {
+        Operation::new(ResourceKind::Session, verb).on(session)
     }
 
     /// The Garde de pilotage of the Session hébergée `session`, from its
@@ -318,7 +319,9 @@ impl RunProjects for NoRunProjects {
 pub async fn projects_of_session(projects: &dyn RunProjects, session: &str) -> Vec<String> {
     use crate::domain::names::{is_hosted_session, parse_session_name};
     match parse_session_name(session) {
-        Some(_) if is_hosted_session(session) => projects.projects_of_hosted(session),
+        Some(_) if is_hosted_session(session) => {
+            projects.operation_on_hosted(session, Verb::Read).projects
+        }
         Some(parsed) => match parsed.run_id() {
             Some(run_id) => projects.projects_of_run(run_id).await,
             None => Vec::new(),
@@ -334,7 +337,10 @@ pub async fn operation_on_session(
     session: &str,
     verb: Verb,
 ) -> Operation {
-    use crate::domain::names::{parse_session_name, ParsedSession};
+    use crate::domain::names::{is_hosted_session, parse_session_name, ParsedSession};
+    if is_hosted_session(session) {
+        return projects.operation_on_hosted(session, verb);
+    }
     let operation = Operation::new(ResourceKind::Session, verb)
         .on(session)
         .in_projects(projects_of_session(projects, session).await);

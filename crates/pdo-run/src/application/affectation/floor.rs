@@ -61,16 +61,46 @@ impl UnderFloor {
     ) -> Result<Placed, String> {
         let excluded = self.excludes_embedded();
         let request = request.excluding_embedded(excluded);
+        let never_waits = request.holds_no_place;
         let runners = runners.clone();
         let placed = tokio::task::spawn_blocking(move || runners.assign(&request, &root))
             .await
             .map_err(|e| format!("its Affectation could not be asked: {e}"))?;
-        Ok(match placed {
+        Ok(self.ruled(placed, excluded, never_waits))
+    }
+
+    /// `placed`, once the floor is asked: where the embedded Runner is
+    /// `excluded`, the Run waits for another one, or is refused when it
+    /// `never_waits`.
+    fn ruled(&self, placed: Placed, excluded: bool, never_waits: bool) -> Placed {
+        match placed {
             Placed::On(affectation) if excluded && affectation.runner.is_none() => {
-                Placed::Waits(self.below.as_ref().map(not_taken))
+                let why = self.below.as_ref().map(not_taken);
+                match never_waits {
+                    true => Placed::Refused(RunnerRegistry::nowhere(why)),
+                    false => Placed::Waits(why),
+                }
             }
             placed => placed,
-        })
+        }
+    }
+
+    /// Where the Run of `request` would go if it were placed now, nothing
+    /// reserved: see [`Self::place`].
+    pub async fn preview(
+        &self,
+        runners: &Arc<RunnerRegistry>,
+        request: AssignmentRequest,
+        root: PathBuf,
+    ) -> Result<Placed, String> {
+        let excluded = self.excludes_embedded();
+        let request = request.excluding_embedded(excluded);
+        let never_waits = request.holds_no_place;
+        let runners = runners.clone();
+        let placed = tokio::task::spawn_blocking(move || runners.would_assign(&request, &root))
+            .await
+            .map_err(|e| format!("its Affectation could not be asked: {e}"))?;
+        Ok(self.ruled(placed, excluded, never_waits))
     }
 }
 

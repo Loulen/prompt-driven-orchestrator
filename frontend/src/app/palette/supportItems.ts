@@ -9,10 +9,19 @@ import { useEffect, useMemo } from "react";
 import { CircleHelp } from "lucide-react";
 import type { SupportStatusResponse } from "../../shared/generated/SupportStatusResponse";
 import { agentTag } from "../../session/model/supportAgent";
-import { useSupportAgent } from "../../session/store/supportAgentStore";
+import { useSupportAgent, whereIs, type SupportWhere } from "../../session/store/supportAgentStore";
 import type { BuildInput, Lead, PaletteItem } from "./paletteModel";
 
 const HELP: Lead = { kind: "icon", icon: CircleHelp };
+
+/** Where the live agent is, after its name. */
+const STATE_HINTS: Record<SupportWhere, string> = {
+  opening: "preparing",
+  preparing: "preparing",
+  ready: "open",
+  set_aside: "set aside",
+  resuming: "resuming",
+};
 
 export interface SupportGestures {
   showDialog: (question?: string) => void;
@@ -39,7 +48,7 @@ export function supportItems(text: string | null, status: SupportStatusResponse 
   }
   const live: Partial<PaletteItem> = {
     lead: agent ? { kind: "harness", harness: agent.harness } : HELP,
-    hint: agent ? `${agentTag(agent)} · open` : "open",
+    hint: [agent && agentTag(agent), STATE_HINTS[whereIs({ status, opening: null }) ?? "ready"]].filter(Boolean).join(" · "),
   };
   return text
     ? [

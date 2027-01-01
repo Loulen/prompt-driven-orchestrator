@@ -35,8 +35,9 @@ pub use pane::PaneResponse;
 pub use reply::ReplyResponse;
 pub use sessions::{AttachResponse, ShellResponse};
 pub use support::{
-    AskSupportRequest, CoreSourceResponse, OpenSupportRequest, StillThereView, SupportAgentView,
-    SupportStatusResponse,
+    AskSupportRequest, CheckSupportRequest, CheckSupportResponse, CoreSourceRequest,
+    CoreSourceResponse, OpenSupportRequest, StillThereView, SupportAgentView, SupportAsideView,
+    SupportPhaseView, SupportRefusalView, SupportStatusResponse,
 };
 pub use terminal_text::TerminalTextResponse;
 pub use terminal_zoom::TerminalZoomResponse;
@@ -130,7 +131,9 @@ pub fn router(session: Arc<Session>) -> Router {
                 .post(support::open)
                 .delete(support::close),
         )
+        .route("/sessions/support/check", post(support::check))
         .route("/sessions/support/ask", post(support::ask))
+        .route("/sessions/support/resume", post(support::resume))
         .route("/sessions/support/keep", post(support::keep))
         .route("/sessions/support/source", post(support::source))
         .with_state(session)

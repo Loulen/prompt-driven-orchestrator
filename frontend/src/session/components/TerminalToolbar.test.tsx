@@ -112,8 +112,12 @@ describe("TerminalToolbar's identity (« Identité du terminal »)", () => {
     expect(screen.queryByTestId("term-session-chip")).toBeNull();
   });
 
-  it("keeps the session name beside an identity given without a title (support agent)", () => {
-    renderBar({ session: "pdo-support-operator", identity: <span>Support agent</span> });
+  it("shows the name its person knows it by beside an identity (support agent)", () => {
+    renderBar({
+      session: "pdo-run1-__session__-iter-1",
+      sessionLabel: "pdo-support-operator",
+      identity: <span>Support agent</span>,
+    });
     expect(screen.getByTestId("term-session-name")).toHaveTextContent("pdo-support-operator");
     expect(screen.queryByTestId("term-session-chip")).toBeNull();
   });

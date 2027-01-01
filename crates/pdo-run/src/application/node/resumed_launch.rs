@@ -3,7 +3,7 @@
 
 use pdo_runner::domain::contract::HostedLaunch;
 
-use crate::application::node::extension_launch::{hosted_contribution, session_ref_of};
+use crate::application::node::extension_launch::hosted_contribution;
 use crate::application::session_run::book::place_of;
 use crate::domain::state;
 use crate::Runs;
@@ -104,8 +104,9 @@ pub(super) fn hosted_again(state: &Runs, run: &state::RunState) -> Option<Hosted
 /// (CORE-61), by the Run's creator, or by who started the session it executes.
 pub(super) fn tell_started(state: &Runs, run: &state::RunState, session_name: &str) {
     match &run.session {
-        Some(session) => state.sessions().started(
-            session_ref_of(&run.run_id, &session.extension, &session.open.key),
+        Some(session) => state.sessions().started_in(
+            session_name,
+            session.target(&run.run_id).session_ref(),
             session.starter.clone(),
         ),
         None => state

@@ -152,6 +152,50 @@ pub struct FakeTmux {
     /// Runs once, inside the next `list_pdo_sessions`, after the list is taken.
     #[allow(clippy::type_complexity)]
     pub on_next_list: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The harness every session runs, its screen in place of `sessions`'.
+    pub harness: Mutex<Option<FakeHarness>>,
+}
+
+/// Claude Code in a terminal: slow to read its input, it shows no input box
+/// for its first `starting` screens, and takes no Enter before.
+#[derive(Default)]
+pub struct FakeHarness {
+    pub starting: usize,
+    /// How many Enters it does not take once it reads.
+    pub deaf_to: usize,
+    /// Whether it is pi during a turn, and not Claude Code.
+    pub pi_at_work: bool,
+    /// What its input holds.
+    pub input: String,
+    /// The messages it received.
+    pub received: Vec<String>,
+    /// Runs as it takes a message, before its screen shows an empty input.
+    #[allow(clippy::type_complexity)]
+    pub on_received: Option<Box<dyn Fn() + Send>>,
+}
+
+impl FakeHarness {
+    fn screen(&mut self) -> String {
+        if self.starting > 0 {
+            self.starting -= 1;
+            return "Starting...".into();
+        }
+        if self.pi_at_work {
+            let (top, rule) = (format!("{:─<60}", "── ⠹ Working "), "─".repeat(60));
+            return format!("Looking.\n{top}\n{}\n{rule}\n~/work", self.input);
+        }
+        claude_screen(&self.input.lines().collect::<Vec<_>>())
+    }
+
+    fn enter(&mut self) {
+        if self.starting == 0 && self.deaf_to == 0 {
+            self.received.push(std::mem::take(&mut self.input));
+            if let Some(hook) = &self.on_received {
+                hook();
+            }
+        }
+        self.deaf_to = self.deaf_to.saturating_sub(1);
+    }
 }
 
 impl FakeTmux {
@@ -270,6 +314,9 @@ impl Tmux for FakeTmux {
     }
 
     fn capture(&self, name: &str) -> Option<String> {
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            return Some(harness.screen());
+        }
         self.sessions.lock().unwrap().get(name).cloned()
     }
 
@@ -290,6 +337,9 @@ impl Tmux for FakeTmux {
             .lock()
             .unwrap()
             .push((name.into(), text.into()));
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            harness.input.push_str(text);
+        }
         true
     }
 
@@ -298,6 +348,9 @@ impl Tmux for FakeTmux {
             return false;
         }
         self.entered.lock().unwrap().push(name.into());
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            harness.enter();
+        }
         true
     }
 
@@ -309,6 +362,11 @@ impl Tmux for FakeTmux {
             .lock()
             .unwrap()
             .push((name.into(), key.clone()));
+        if let Some(harness) = self.harness.lock().unwrap().as_mut() {
+            if *key == pdo_harness::probes::Keystroke::Key("C-u") {
+                harness.input.clear();
+            }
+        }
         true
     }
 
@@ -347,6 +405,9 @@ pub struct Waits {
     /// The take-overs and turns of speech recorded on the nodes' terminals.
     pub gestures: Mutex<Vec<RecordedGesture>>,
     pub refuse_writes: Mutex<bool>,
+    /// Runs at each resumption recorded.
+    #[allow(clippy::type_complexity)]
+    pub on_resumed: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// What the transcript says of the agent's background work (CORE-496).
     pub background_work: Mutex<bool>,
 }
@@ -442,6 +503,9 @@ impl NodeWaits for Waits {
                 .lock()
                 .unwrap()
                 .push((run_id.into(), node_id.into(), iter, payload));
+            if let Some(hook) = self.on_resumed.lock().unwrap().as_ref() {
+                hook();
+            }
             // The node runs again, as the projection would fold it.
             let mut facts = self.facts.lock().unwrap();
             if let Some(node) = facts
@@ -693,6 +757,11 @@ impl Inputs {
     /// Claude Code's profile.
     pub fn claude() -> Arc<Self> {
         Arc::new(Self(Some(pdo_harness::registry::prompt_box())))
+    }
+
+    /// pi's.
+    pub fn pi() -> Arc<Self> {
+        Arc::new(Self(Some(pdo_harness::registry::bare_box())))
     }
 
     pub fn none() -> Arc<Self> {

@@ -372,8 +372,15 @@ vi.mock("../session/api/support", () => ({
   fetchSupportAgent: vi.fn().mockResolvedValue({
     session: "pdo-support-operator",
     alive: false,
+    phase: null,
+    run_id: null,
+    terminal: null,
+    runner: null,
+    runners_provided: false,
+    set_aside: null,
     agent: null,
     last_choice: null,
+    last_question: null,
     last_input_at: null,
     last_output_at: null,
     still_there: null,
@@ -382,6 +389,8 @@ vi.mock("../session/api/support", () => ({
   askSupportAgent: vi.fn(),
   closeSupportAgent: vi.fn(),
   keepSupportAgent: vi.fn(),
+  checkSupportAgent: vi.fn().mockResolvedValue({ runner: null, refusal: null }),
+  resumeSupportAgent: vi.fn(),
 }));
 
 vi.mock("../workspace/api/projects", async (importOriginal) => ({

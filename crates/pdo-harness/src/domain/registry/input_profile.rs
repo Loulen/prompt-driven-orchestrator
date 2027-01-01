@@ -63,7 +63,8 @@ pub struct InputProfile {
 #[serde(rename_all = "snake_case")]
 pub enum InputFrame {
     /// Its lines between two horizontal rules (`─`), the last two of the
-    /// screen; the rules are as wide as the screen.
+    /// screen; the rules are as wide as the screen, the top one may hold the
+    /// harness's status.
     #[default]
     Rules,
     /// Its lines behind a left bar (`┃`): a padding line, the input, a blank
@@ -208,16 +209,22 @@ fn after_indent(line: &str, indent: usize) -> &str {
 }
 
 /// The lines between the last two rules of `lines`, and the rules' width.
+/// `None` also when a rule counts lines left out (`↑ 4 more`): the box holds
+/// more than it shows.
 fn rules_body<'a>(lines: &[&'a str]) -> Option<(Vec<&'a str>, usize)> {
-    let mut rules = lines
+    let bottom = lines
         .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, l)| is_rule(l))
-        .map(|(i, _)| i);
-    let bottom = rules.next()?;
-    let top = rules.next()?;
+        .rposition(|l| is_rule(l) || is_labelled_rule(l) && leaves_lines_out(l))?;
     let width = lines[bottom].trim().chars().count();
+    // A harness at work may write its status in the top rule (pi:
+    // `── ⠹ Working ───`), as wide as the bottom one: a shorter line between
+    // dashes is text.
+    let top = lines[..bottom]
+        .iter()
+        .rposition(|l| is_rule(l) || is_labelled_rule(l) && l.trim().chars().count() == width)?;
+    if [top, bottom].iter().any(|&i| leaves_lines_out(lines[i])) {
+        return None;
+    }
     Some((lines[top + 1..bottom].to_vec(), width))
 }
 
@@ -249,6 +256,17 @@ fn after_bar(line: &str) -> &str {
 fn is_rule(line: &str) -> bool {
     let line = line.trim();
     line.chars().count() >= 10 && line.chars().all(|c| c == '─')
+}
+
+/// A horizontal rule with a label in it.
+fn is_labelled_rule(line: &str) -> bool {
+    let line = line.trim();
+    line.chars().count() >= 10 && line.starts_with("──") && line.ends_with('─') && !is_rule(line)
+}
+
+/// Whether the rule `line` counts the lines its box does not show.
+fn leaves_lines_out(line: &str) -> bool {
+    line.contains(" more ─") && (line.contains("─ ↑ ") || line.contains("─ ↓ "))
 }
 
 /// `text` without its CSI escape sequences, nor the character after a lone
@@ -290,8 +308,8 @@ pub fn prompt_box() -> InputProfile {
     }
 }
 
-/// pi's input box (measured on 1.5.2): lines between two rules, no prompt, no
-/// indent. `C-j` and `S-Enter` break a line (`M-Enter` submits a follow-up);
+/// pi's input box (measured on 1.5.2): lines between two rules, the top one
+/// holding its status while it works, no prompt, no indent. `C-j` and `S-Enter` break a line (`M-Enter` submits a follow-up);
 /// `C-u` and `BSpace` erase as on Claude Code.
 pub fn bare_box() -> InputProfile {
     InputProfile {
@@ -444,6 +462,73 @@ mod tests {
         assert_eq!(
             bare_box().read(&screen).unwrap().text,
             "first line\n  indented <b>"
+        );
+    }
+
+    /// The screens of pi 1.5.2 during a turn, its answer so far holding a
+    /// Markdown rule.
+    #[test]
+    fn reads_pis_box_while_it_works() {
+        let empty = Some(InputOnScreen {
+            text: String::new(),
+            lines: 1,
+        });
+        let typed = Some(InputOnScreen {
+            text: "And only\nthe failed ones".to_string(),
+            lines: 2,
+        });
+        for (screen, held) in [
+            (
+                include_str!("../../../tests/fixtures/input_boxes/pi-1.5.2-working.txt"),
+                &empty,
+            ),
+            (
+                include_str!("../../../tests/fixtures/input_boxes/pi-1.5.2-working-queued.txt"),
+                &empty,
+            ),
+            (
+                include_str!("../../../tests/fixtures/input_boxes/pi-1.5.2-working-typed.txt"),
+                &typed,
+            ),
+        ] {
+            assert_eq!(&bare_box().read(screen), held, "{screen}");
+        }
+    }
+
+    #[test]
+    fn whatever_status_pi_writes_in_its_top_rule_its_box_is_read() {
+        for status in [
+            "── ⠹ Retrying (1/3) in 5s... ",
+            "── ⠹ Auto-compacting... ",
+            "───⠹",
+        ] {
+            let top = format!("{status:─<40}");
+            let screen = format!("Looking.\n{top}\n\n{RULE}\n~/work\n1.0%/128k");
+            let held = bare_box().read(&screen);
+            assert_eq!(held.map(|held| held.text), Some(String::new()), "{top}");
+        }
+    }
+
+    #[test]
+    fn a_box_taller_than_its_screen_is_not_read_for_its_part_on_screen() {
+        for screen in [
+            include_str!("../../../tests/fixtures/input_boxes/pi-1.5.2-working-scrolled.txt"),
+            include_str!("../../../tests/fixtures/input_boxes/pi-1.5.2-working-scrolled-both.txt"),
+        ] {
+            assert_eq!(bare_box().read(screen), None, "{screen}");
+        }
+        let idle = format!(
+            "{RULE}\nan answer\n────────────── ↑ 4 more ────────────────\nline 5\n{RULE}\n~/work"
+        );
+        assert_eq!(bare_box().read(&idle), None);
+    }
+
+    #[test]
+    fn a_line_of_the_text_between_dashes_is_not_the_top_of_the_box() {
+        let screen = format!("{RULE}\nkeep this\n── notes ──────\n{RULE}\n~/work");
+        assert_eq!(
+            bare_box().read(&screen).unwrap().text,
+            "keep this\n── notes ──────"
         );
     }
 

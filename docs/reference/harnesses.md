@@ -193,7 +193,7 @@ the draft into the agent's input and to read it back.
 | --- | --- | --- | --- |
 | `claude` | 2.1.333 | `C-j` | a `❯` line between two rules, next lines indented by two |
 | `copilot` | 1.0.105 | `C-j` | same as `claude` |
-| `pi` | 1.5.2 | `C-j` | lines between two rules |
+| `pi` | 1.5.2 | `C-j` | lines between two rules, its status in the top one while it works |
 | `opencode` | 1.19.6 | `C-j` | lines behind a `┃` bar, an « Ask anything… » hint when empty |
 
 Every profile empties the input with `Down`, `End`, then `C-u` and `BSpace` once per line, never

@@ -204,6 +204,7 @@ impl Runs {
             .by(state.created_by.clone())
             .without_repository(state.place.no_repo)
             .of_session(state.session.is_some())
+            .holding_no_place(state.holds_no_place())
             .resuming(previous)
             .waiting(waiting)
             .excluding_embedded(self.floor_of_started(&state).excludes_embedded());

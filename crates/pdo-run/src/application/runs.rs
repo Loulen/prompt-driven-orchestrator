@@ -19,8 +19,10 @@ use pdo_pipeline::application::ports::SkillBank;
 use super::ports::{
     BuildCaches, DeclaredWaits, EventStore, InstanceSettings, LiveFacts, ManagerSessions,
     NodeSkills, PipelineTriggers, Projects, RunDirWatch, RunPages, SessionRecords, SourcePipelines,
+    SupportInstructions,
 };
 use super::read_run::ReadRun;
+pub use super::runs_options::RunsOptions;
 use super::session_run::book::SessionBook;
 use crate::domain::presence::ConnectionId;
 use crate::domain::run_names::RunNameBook;
@@ -53,6 +55,8 @@ pub struct RunsPorts {
     pub projects: Arc<dyn Projects>,
     /// The bank and the delivery of a node's skills (the skill context).
     pub skills: Arc<dyn NodeSkills>,
+    /// What an Agent de support reads in its folder (the session context).
+    pub support: Arc<dyn SupportInstructions>,
     /// The staging profiles a sandboxed Run freezes.
     pub sandbox_profiles: Arc<dyn SandboxProfileRepository>,
     /// The instance settings a spawn reads (implemented by the legacy side).
@@ -77,27 +81,6 @@ pub struct RunsPorts {
     pub extensions: Arc<dyn ExtensionHost>,
     /// The Runner's Purge des caches (the embedded one: `adapters::fs_build_caches`).
     pub build_caches: Arc<dyn BuildCaches>,
-}
-
-/// The daemon's knobs the context reads.
-#[derive(Debug, Clone, Default)]
-pub struct RunsOptions {
-    pub daemon_port: u16,
-    /// The default tier of the Public URL: the machine's address, computed at
-    /// boot from where the daemon listens. `None`: `http://localhost:<daemon_port>`.
-    pub public_url_default: Option<String>,
-    /// Extra WebSocket origins (`PDO_ALLOWED_WS_ORIGINS`), parsed at boot.
-    pub allowed_ws_origins: Vec<String>,
-    /// The daemon's repo root (its cwd): the default repository of a Run
-    /// that names none.
-    pub repo_root: PathBuf,
-    /// The daemon's home root, which holds the durable store of the Runs
-    /// archived (ADR-0020). `None`: `$HOME`.
-    pub home_root: Option<PathBuf>,
-    /// Debug-only: the first stale sweep panics (see [`Runs::arm_stale_panic`]).
-    pub panic_on_stale_sweep: bool,
-    /// Debug-only: the first spawn panics in its post-worktree span.
-    pub panic_on_spawn: bool,
 }
 
 /// The context, assembled: its use cases over its ports.
@@ -125,6 +108,7 @@ pub struct Runs {
     pub(crate) waits: Arc<dyn DeclaredWaits>,
     pub(crate) projects: Arc<dyn Projects>,
     pub(crate) skills: Arc<dyn NodeSkills>,
+    pub(crate) support: Arc<dyn SupportInstructions>,
     pub(crate) sandbox_profiles: Arc<dyn SandboxProfileRepository>,
     pub(crate) settings: Arc<dyn InstanceSettings>,
     pub(crate) bank: Arc<dyn SkillBank>,
@@ -221,6 +205,7 @@ impl Runs {
             waits,
             projects,
             skills,
+            support,
             sandbox_profiles,
             settings,
             bank,
@@ -271,6 +256,7 @@ impl Runs {
             waits,
             projects,
             skills,
+            support,
             sandbox_profiles,
             settings,
             bank,

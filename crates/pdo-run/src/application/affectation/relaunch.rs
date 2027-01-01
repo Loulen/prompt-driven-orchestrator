@@ -109,7 +109,8 @@ impl Runs {
             ))
             .sandboxed(!state.sandbox.is_off())
             .without_repository(state.place.no_repo)
-            .of_session(state.session.is_some());
+            .of_session(state.session.is_some())
+            .holding_no_place(state.holds_no_place());
         let request = match set_aside {
             true => request.resuming(Some(lost_id.clone())),
             false => request.relaunching(Some(lost_id.clone())),

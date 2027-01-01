@@ -275,7 +275,7 @@ pub enum Answer {
     /// As before: [`RUNNER`] once enabled, else the embedded Runner.
     #[default]
     Runner,
-    /// Every Runner is full: the Run waits.
+    /// Every Runner is full: the Run waits, unless it holds no place.
     Wait,
     /// Nobody can carry the Run: it is refused with this refusal.
     Refuse(AssignmentRefusal),
@@ -1139,6 +1139,9 @@ impl RunnerProvider for Provider {
         self.0.requests.lock().unwrap().push(request.clone());
         match self.0.answer.lock().unwrap().clone() {
             Answer::Runner => {}
+            // Holding no place, a full Runner takes it.
+            Answer::Wait if request.holds_no_place => {}
+            Answer::EmbeddedPlaces(_) if request.holds_no_place => return Assignment::Embedded,
             Answer::Wait => return Assignment::Wait,
             Answer::Refuse(refusal) => return Assignment::Refused(refusal),
             Answer::Embedded => return Assignment::Embedded,

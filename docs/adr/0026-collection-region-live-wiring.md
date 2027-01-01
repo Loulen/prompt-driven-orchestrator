@@ -49,3 +49,9 @@ mais le moteur ne barrière correctement que le cas mono-membre sanctionné par 
 - Deux moteurs de fan-out ne coexistent pas sur `main` : ForEach est retiré dans le même mouvement.
 - Les YAML legacy `for-each` ne parsent plus tant que `pdo migrate` n'a pas tourné — refus
   **bruyant et actionnable**, choisi contre la coercition silencieuse.
+
+## Addendum (2027-01-01) : le lancement refuse une collection de plusieurs nœuds
+
+**Un pipeline dont une région `collection` contient plusieurs nœuds est refusé au lancement, quel que soit le chemin (New Run, CLI, API, Trigger, « Retry all »).** Lancé, il ne démarrait jamais son deuxième nœud et le Run finissait par attendre une personne. Le message nomme la collection et ses nœuds ; aucun Run n'est créé, le fichier reste intact et l'éditeur l'ouvre encore, pour qu'on puisse le corriger. Un Run déjà en cours n'est pas concerné. Une liste vide ne fait pas exception : le refus porte sur le pipeline, avant que sa liste existe.
+
+Lever la limite demande toujours un nouvel ADR.

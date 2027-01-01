@@ -12,12 +12,12 @@ use anyhow::{Context, Result};
 use tracing::{info, warn};
 
 use super::container::{
-    binary_present_in_container, daemon_reachable_from_container, ensure_running,
-    kill_session_in_container, remove, stop,
+    binary_present_in_container, ensure_running, kill_session_in_container, remove, stop,
 };
 use super::context::SandboxContext;
 use super::image::ensure_image;
 use super::ports::{DockerCli, DockerfileStore, HomeStaging};
+use super::probes::{daemon_reachable_from_container, pdo_starts_in_container};
 use crate::domain::container::ContainerSpec;
 use crate::domain::image::ImagePlan;
 use crate::domain::profile::env_names;
@@ -155,6 +155,19 @@ impl SandboxRuntime {
             .context("failed to ensure the sandbox container is running")?;
 
         Ok(())
+    }
+
+    /// Whether the `pdo` mounted in the Run's container starts there, asked once
+    /// [`Self::ensure_ready`] has it up. A node reports back through that file, so
+    /// the paths that hand the container to nodes fail its preparation with the
+    /// cause and the remedy. Outside `ensure_ready` for the same reason as
+    /// [`Self::check_daemon_reachable`]: the run shell needs no `pdo`.
+    /// No-op for `off`. **Sync**: wrap it in `spawn_blocking`.
+    pub fn check_pdo_starts(&self, ctx: &SandboxContext) -> Result<()> {
+        if ctx.entries.is_none() {
+            return Ok(());
+        }
+        pdo_starts_in_container(self.docker.as_ref(), &ctx.run_id, ctx.uid, ctx.gid)
     }
 
     /// Whether the Run's container reaches the daemon, asked from inside it once
@@ -979,6 +992,8 @@ mod tests {
     fn an_off_run_touches_neither_docker_nor_the_staging() {
         let (runtime, docker, staging) = in_memory(ScriptedDocker::happy());
         runtime.ensure_ready(&memory_ctx(None)).unwrap();
+        runtime.check_pdo_starts(&memory_ctx(None)).unwrap();
+        runtime.check_daemon_reachable(&memory_ctx(None)).unwrap();
         assert!(docker.calls().is_empty() && staging.events().is_empty());
     }
 

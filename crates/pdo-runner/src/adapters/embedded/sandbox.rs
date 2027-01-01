@@ -52,6 +52,8 @@ impl Sandboxes for EmbeddedRunner {
             tokio::task::spawn_blocking(move || {
                 runtime.ensure_ready(&ctx)?;
                 if for_nodes {
+                    // First: it answers at once, the other may wait for its timeout.
+                    runtime.check_pdo_starts(&ctx)?;
                     runtime.check_daemon_reachable(&ctx)?;
                 }
                 Ok(())

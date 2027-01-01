@@ -5,7 +5,7 @@ import * as React from "react";
 import { X } from "lucide-react";
 import { Button, IconButton } from "./controls";
 import { cx } from "./util";
-import { markFocusGivenBack } from "./focusGivenBack";
+import { giveFocusBack } from "./focusGivenBack";
 import { Banner } from "./structure";
 import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
 import { showToast } from "../toast";
@@ -115,8 +115,7 @@ export function Modal({
         if (typeof d.close === "function") d.close();
         else d.removeAttribute("open");
       }
-      markFocusGivenBack(opener);
-      opener?.focus?.({ preventScroll: true });
+      giveFocusBack(opener);
     };
   }, []);
   const backdrop = useBackdropDismiss<HTMLDialogElement>(() => close.current(), closable);

@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { IconButton } from "./kit";
 import { FOCUSABLE } from "./kit/layer";
 import { keepTabInside } from "./kit/focusTrap";
-import { markFocusGivenBack } from "./kit/focusGivenBack";
+import { giveFocusBack, markFocusGivenBack } from "./kit/focusGivenBack";
 import { useModalFrame } from "./kit/modalFrame";
 import { cx } from "./kit/util";
 import { appRoot } from "./zoom";
@@ -114,8 +114,7 @@ export default function OverlayDialog({
     return () => {
       watch.disconnect();
       layers.disconnect();
-      markFocusGivenBack(opener);
-      opener?.focus?.({ preventScroll: true });
+      giveFocusBack(opener);
     };
   }, []);
   return (

@@ -9,6 +9,7 @@ import type { RunProvenance } from "../../../shared/generated/RunProvenance";
 import type { StatusTone } from "../../../shared/ui/kit";
 import { runStatusTone } from "../../../shared/ui/kit/statusMeta";
 import StatusMark from "../../../shared/ui/leftList/StatusMark";
+import { keepRowKeys } from "../../../shared/ui/leftList/rowKeys";
 import { fmtCost } from "../../../shared/ui/leftList/format";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import { lastActivityOf } from "../../model/runLastActivity";
@@ -151,7 +152,7 @@ export function RunStatusMark({
   selected: boolean;
   selecting: boolean;
   onSelect: (e: MouseEvent | KeyboardEvent) => void;
-  /** Its archive is under way: a spinner in place of its status. */
+  /** Its archive is under way: a spinner in place of its status, and no ticking. */
   archiving?: boolean;
 }) {
   return (
@@ -171,8 +172,9 @@ export function RunStatusMark({
       selected={selected}
       selecting={selecting}
       label={selected ? `Deselect ${name}` : `Select ${name}`}
-      title={`${archiving ? "Archiving" : `${word}${reason ? `: ${reason}` : ""}`}\nClick to select, Shift+click for a range`}
+      title={archiving ? "Archiving" : `${word}${reason ? `: ${reason}` : ""}\nClick to select, Shift+click for a range`}
       testId="run-select-control"
+      inert={archiving}
       onSelect={onSelect}
     />
   );
@@ -267,7 +269,7 @@ export function TriggerMark({ name, onOpen, marks }: { name: string; onOpen: () 
           e.stopPropagation();
           onOpen();
         }}
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={keepRowKeys}
       >
         <Zap size={11} strokeWidth={1.75} aria-hidden />
       </button>
@@ -294,7 +296,7 @@ export function ExternalSourceChip({ source, marks }: { source: RunProvenance; m
           e.stopPropagation();
           followDeepLink(source.link);
         }}
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={keepRowKeys}
       >
         {source.label}
       </button>

@@ -15,13 +15,9 @@ interface Props {
    */
   onConfirm: (force: boolean) => Promise<unknown>;
   onCancel: () => void;
-  isLive?: boolean;
   /** #815 — what the daemon's cascade drags along (finished children archived
    *  too; live children make the daemon refuse). Absent = childless. */
   cascade?: CascadeImpact;
-  /** The refusal the archive got at send (the state changed since the dry
-   *  run): the dialog reopens on it, without checking again. */
-  refused?: RunLoss[];
   /** A Run's name, for the list of what would be lost. */
   nameOf?: (runId: string) => string | undefined;
 }
@@ -33,14 +29,10 @@ type Verdict =
   | { at: "lost"; losses: RunLoss[] }
   | { at: "unchecked"; message: string };
 
-/** The dry run as the dialog opens, or the refusal it reopens on. */
-function useVerdict(runId: string, refused: RunLoss[] | undefined): Verdict {
-  const [verdict, setVerdict] = useState<Verdict>(
-    refused && refused.length > 0 ? { at: "lost", losses: refused } : { at: "checking" },
-  );
-  const reopened = refused !== undefined && refused.length > 0;
+/** The dry run as the dialog opens. */
+function useVerdict(runId: string): Verdict {
+  const [verdict, setVerdict] = useState<Verdict>({ at: "checking" });
   useEffect(() => {
-    if (reopened) return;
     let alive = true;
     checkArchive(runId).then(
       (v) => {
@@ -53,7 +45,7 @@ function useVerdict(runId: string, refused: RunLoss[] | undefined): Verdict {
     return () => {
       alive = false;
     };
-  }, [runId, reopened]);
+  }, [runId]);
   return verdict;
 }
 
@@ -100,10 +92,11 @@ function cascadeCopy(cascade: CascadeImpact | undefined): string | null {
 }
 
 /**
- * The confirmation of a Run's archive, on the kit's `ConfirmDialog`, closed as
+ * The confirmation of « Stop and archive », on a live Run (a finished one is
+ * archived without a dialog, CORE-773), on the kit's `ConfirmDialog`, closed as
  * it is sent (`closeOnConfirm`, CORE-378): the archive does not block, the
  * status bar counts it, the row waits, a failure is toasted with the daemon's
- * message. A live Run asks for its id's 7-hex suffix first, so the user
+ * message. It asks for the Run id's 7-hex suffix first, so the user
  * proves they archive the Run they think they do. As it opens, it checks
  * (dry run) that the work of the Run and its cascade is retained: the Archive
  * button waits for the verdict; a work not retained is listed, by Run and by
@@ -115,28 +108,22 @@ export default function CleanupConfirmModal({
   runId,
   onConfirm,
   onCancel,
-  isLive = false,
   cascade,
-  refused,
   nameOf = () => undefined,
 }: Props) {
   const cascadeText = cascadeCopy(cascade);
-  const verdict = useVerdict(runId, refused);
+  const verdict = useVerdict(runId);
   const lost = verdict.at === "lost" ? verdict.losses : null;
   const family = lost !== null && lost.some((l) => l.run_id !== runId);
   const shortId = runId.slice(-7);
   const [confirmText, setConfirmText] = useState("");
   const inputId = useId();
-  const canConfirm = !isLive || confirmText.trim() === shortId;
+  const canConfirm = confirmText.trim() === shortId;
 
   return (
     <ConfirmDialog
-      title={
-        lost ? "Archive this run and lose its work?" : isLive ? "Archive this run before it completes?" : "Archive this run?"
-      }
-      consequence={
-        lost ? lossConsequence(lost) : isLive ? "Kills its active sessions" : "Removes its worktrees, keeps its outputs"
-      }
+      title={lost ? "Archive this run and lose its work?" : "Archive this run before it completes?"}
+      consequence={lost ? lossConsequence(lost) : "Kills its active sessions"}
       target={runId}
       actionLabel={lost ? "Archive anyway" : "Archive"}
       pendingLabel="Archiving…"
@@ -168,24 +155,20 @@ export default function CleanupConfirmModal({
           </p>
         </>
       )}
-      {isLive && (
-        <>
-          <label className="d-confirm__hint" htmlFor={inputId}>
-            Type <code className="d-code">{shortId}</code> to confirm
-          </label>
-          <TextInput
-            id={inputId}
-            mono
-            placeholder={shortId}
-            value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value)}
-            data-testid="cleanup-confirm-input"
-            data-autofocus=""
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </>
-      )}
+      <label className="d-confirm__hint" htmlFor={inputId}>
+        Type <code className="d-code">{shortId}</code> to confirm
+      </label>
+      <TextInput
+        id={inputId}
+        mono
+        placeholder={shortId}
+        value={confirmText}
+        onChange={(e) => setConfirmText(e.target.value)}
+        data-testid="cleanup-confirm-input"
+        data-autofocus=""
+        autoComplete="off"
+        spellCheck={false}
+      />
     </ConfirmDialog>
   );
 }

@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import ExtensionContextProvider from "../../../shared/extensions/ExtensionContextProvider";
 import { resetExtensions } from "../../../shared/extensions/store";
@@ -19,7 +20,7 @@ import RunTreeList from "./RunTreeList";
 import { resetAppearance } from "../../../hooks/useAppearance";
 import { ELEMENTS_STORAGE_KEY } from "../../../lib/appearance";
 import { exactDate } from "../../../shared/ui/kit/relativeDateFormat";
-import { archiveRun, resetArchiving } from "../../store/runsList/archivingRuns";
+import { archiveRuns, resetArchiving } from "../../store/runsList/archivingRuns";
 import { resetOperations } from "../../../shared/http/operations";
 import { resetToasts, useToasts } from "../../../shared/ui/toast";
 import { consumeTerminalFocus, resetTerminalFocusIntent } from "../../../session/model/terminalFocusIntent";
@@ -234,7 +235,7 @@ describe("a Run's row", () => {
     const bar = (id: string) => within(row(id)).getByTestId("run-row-actions");
     expect(within(bar("a")).getByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(within(bar("b")).getByRole("button", { name: "Resume" })).toBeInTheDocument();
-    expect(within(bar("c")).getByRole("button", { name: "Retry all" })).toBeInTheDocument();
+    expect(within(bar("c")).getByRole("button", { name: "Archive" })).toBeInTheDocument();
     for (const id of ["a", "b", "c"]) {
       expect(within(bar(id)).getAllByRole("button")).toHaveLength(2);
       expect(within(bar(id)).getByTestId("run-row-menu")).toBeInTheDocument();
@@ -275,6 +276,7 @@ describe("a Run's row", () => {
 });
 
 describe("a Run's row while it is archived (CORE-378)", () => {
+  const R1 = [{ id: "r1", label: "Add a product search", family: ["r1"] }];
   function holdArchive(): { answer: (r: Response) => void } {
     let answer!: (r: Response) => void;
     const base = vi.mocked(fetch).getMockImplementation()!;
@@ -288,7 +290,7 @@ describe("a Run's row while it is archived (CORE-378)", () => {
   it("waits, dimmed, a spinner for its status and « archiving » for its date", async () => {
     holdArchive();
     mount([entry({})]);
-    act(() => void archiveRun("r1").catch(() => {}));
+    act(() => void archiveRuns(R1));
     const r = row("r1");
     expect(r).toHaveAttribute("data-archiving");
     expect(within(r).getByTestId("run-archiving-spinner")).toBeInTheDocument();
@@ -300,9 +302,9 @@ describe("a Run's row while it is archived (CORE-378)", () => {
   it("comes back on a refusal, the daemon's message in a toast", async () => {
     const held = holdArchive();
     mount([entry({})]);
-    let failed: Promise<void>;
+    let failed: Promise<unknown>;
     act(() => {
-      failed = archiveRun("r1").catch(() => {});
+      failed = archiveRuns(R1);
     });
     await waitFor(() => expect(row("r1")).toHaveAttribute("data-archiving"));
     await act(async () => {
@@ -336,5 +338,107 @@ describe("a Run's row: terminal focus intent (CORE-494)", () => {
     row("r1").focus();
     fireEvent.keyDown(row("r1"), { key: "Enter" });
     expect(consumeTerminalFocus()).toBe(false);
+  });
+});
+
+describe("a Run's row: the keyboard on its controls (CORE-773)", () => {
+  /** The app's shortcuts listen on `window`. */
+  const heard = vi.fn();
+  beforeEach(() => {
+    heard.mockClear();
+    window.addEventListener("keydown", heard);
+  });
+  afterEach(() => window.removeEventListener("keydown", heard));
+
+  it.each(["run-tree-chevron", "run-trigger-badge", "run-external-source", "run-row-menu"])(
+    "%s lets the shortcuts pass, not the keys of the row",
+    (testId) => {
+      const provenance = { extension: "ext", label: "T-1", link: "#/x" } as RunListEntry["provenance"];
+      mount([entry({ run_id: "a", triggered_by: "t1", provenance }), entry({ run_id: "b", parent_run_id: "a" })]);
+      const control = within(row("a")).getByTestId(testId);
+      fireEvent.keyDown(control, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(control, { key: "/" });
+      expect(heard).toHaveBeenCalledTimes(2);
+      fireEvent.keyDown(control, { key: "ArrowLeft" });
+      expect(heard).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("chosen in the menu, Rename keeps the focus in its field", async () => {
+    mount([entry({ run_id: "a" })]);
+    act(() => within(row("a")).getByTestId("run-row-menu").focus());
+    await userEvent.keyboard("{Enter}");
+    (await screen.findByTestId("run-menu-rename")).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByTestId("run-row-menu-content")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("rename-input")).toHaveFocus());
+    await userEvent.keyboard("x");
+    expect(screen.getByTestId("rename-input")).toHaveFocus();
+  });
+});
+
+describe("a Run's row: the focus after a rename (CORE-773)", () => {
+  /** The bodies of the renames sent to the daemon, which answers when told. */
+  function holdRename() {
+    const sent: unknown[] = [];
+    const answers: (() => void)[] = [];
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(((url: string, init?: RequestInit) => {
+      if (!String(url).includes("/commands") || init?.method !== "POST") return base(url, init);
+      sent.push(JSON.parse(String(init.body)));
+      return new Promise<Response>((res) => answers.push(() => res(new Response("{}", { status: 200 }))));
+    }) as typeof fetch);
+    return { sent, answer: () => act(async () => answers.forEach((a) => a())) };
+  }
+  async function startRename() {
+    act(() => row("a").focus());
+    await userEvent.keyboard("{F2}");
+    await waitFor(() => expect(screen.getByTestId("rename-input")).toHaveFocus());
+    await userEvent.keyboard(" v2");
+  }
+
+  it("Enter renames once and gives it back to the row, which F2 renames again", async () => {
+    const { sent, answer } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.keyboard("{Enter}");
+    await answer();
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(row("a")).toHaveFocus();
+    expect(sent).toHaveLength(1);
+    await userEvent.keyboard("{F2}");
+    expect(screen.getByTestId("rename-input")).toBeInTheDocument();
+  });
+
+  it("Escape renames nothing and gives it back to the row", async () => {
+    const { sent } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(row("a")).toHaveFocus();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a click elsewhere renames too, and keeps the focus where it was made", async () => {
+    const { sent, answer } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.click(row("b"));
+    await answer();
+    expect(screen.queryByTestId("rename-input")).toBeNull();
+    expect(row("b")).toHaveFocus();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a click made while the daemon answers keeps the focus too", async () => {
+    const { sent, answer } = holdRename();
+    mount([entry({ run_id: "a" }), entry({ run_id: "b" })]);
+    await startRename();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(row("b"));
+    await answer();
+    expect(row("b")).toHaveFocus();
+    expect(sent).toHaveLength(1);
   });
 });

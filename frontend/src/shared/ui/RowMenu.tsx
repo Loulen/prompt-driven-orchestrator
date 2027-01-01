@@ -4,6 +4,7 @@ import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { giveFocusBack } from "./kit/focusGivenBack";
 import { MenuReasons } from "./kit/menu";
+import { keepRowKeys } from "./leftList/rowKeys";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,13 +71,14 @@ export default function RowMenu({
     <DropdownMenu onOpenChange={onOpenChange}>
       {/* Its keys go up, as the row's own do: the app's shortcuts (Ctrl+K) and
           the list's (Ctrl+A, Escape, Delete on a selection) must work from the
-          button the focus comes back to. The row ignores a key not aimed at it. */}
+          button the focus comes back to. Those of the row itself stay off it. */}
       <DropdownMenuTrigger
         ref={trigger}
         aria-label={label}
         title="More actions"
         data-testid={testId}
         onClick={stop}
+        onKeyDown={keepRowKeys}
         className="d-icon d-icon--sm"
       >
         <MoreHorizontal size={12} strokeWidth={1.5} aria-hidden />

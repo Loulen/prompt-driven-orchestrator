@@ -38,7 +38,8 @@ import {
 } from "./overviewPreparation";
 import {
   ARCHIVED_SECTION,
-  CLEANUP_MODAL,
+  REFUSED_ARCHIVE,
+  archiveItem,
   NEW_PIPELINE_BUTTON,
   NEW_RUN_BUTTON,
   PIPELINES_TAB,
@@ -51,7 +52,6 @@ import {
   STATUS_ICONS,
   TRIGGERS_LIST,
   TRIGGERS_TAB,
-  cleanupItem,
   hovered,
   isArchived,
   readStep,
@@ -108,7 +108,7 @@ const APP_STEPS: TourStep[] = [
   readStep({
     id: "worktree",
     title: "Each Run has its worktree",
-    body: "A Run works in its own git worktree of the repository, which stays on disk until you clean it up. Nodes must clean up whatever they start, too.",
+    body: "A Run works in its own git worktree of the repository, which stays on disk until you archive the Run. Nodes must clean up whatever they start, too.",
     target: () => {
       const id = overviewRunId();
       return id ? [runRow(id)] : [];
@@ -122,28 +122,25 @@ const APP_STEPS: TourStep[] = [
       if (isArchived(o.app)) {
         return "Archived: the worktree is gone and the Run moved to the Archived section. Its outputs are still there to read.";
       }
-      if (o.present(CLEANUP_MODAL)) {
-        return "Cleanup removes the Run's worktree and keeps its history and outputs. Skip leaves the Run as it is.";
+      if (o.present(REFUSED_ARCHIVE)) {
+        return "This Run holds work no other branch keeps. Archive anyway deletes that work; Cancel leaves the Run as it is, and Skip goes on.";
       }
-      const id = overviewRunId();
-      return id && o.present(cleanupItem(id))
-        ? "Choose Cleanup, then confirm."
-        : "Open the ⋯ menu of your Run's row, choose Cleanup, then confirm. The worktree goes; the Run and its outputs stay.";
+      return "Hover your Run's row and click Archive, the box at its end. The worktree goes; the Run and its outputs stay.";
     },
-    // Three beats, one card: the row, the menu its ⋯ opens (a portal, lit as a
-    // zone so it is not under the blocker), then the confirmation.
+    // One gesture, on the row; its ⋯ menu holds it too (a portal, lit as a zone
+    // so it is not under the blocker). A work that would be lost opens a dialog.
     target: (o) => {
-      if (o.present(CLEANUP_MODAL)) return [CLEANUP_MODAL];
+      if (o.present(REFUSED_ARCHIVE)) return [REFUSED_ARCHIVE];
       const id = overviewRunId();
       if (!id) return [];
       // Archived, the row left the list for the section Archived, folded or open.
       if (isArchived(o.app)) return o.present(runRow(id)) ? [runRow(id)] : [ARCHIVED_SECTION];
-      // Only this Run's menu: another row's Cleanup would archive the wrong Run.
-      return o.present(cleanupItem(id)) ? [cleanupItem(id)] : [runRow(id)];
+      // Only this Run's menu: another row's Archive would take the wrong Run.
+      return o.present(archiveItem(id)) ? [archiveItem(id)] : [runRow(id)];
     },
     soft: (o) => {
       const id = overviewRunId();
-      return !o.present(CLEANUP_MODAL) && id != null && o.present(cleanupItem(id));
+      return !o.present(REFUSED_ARCHIVE) && id != null && o.present(archiveItem(id));
     },
     waitingFor: "your Run in the list",
     failureHint: "An archived Run moves to the Archived section at the bottom of the list.",

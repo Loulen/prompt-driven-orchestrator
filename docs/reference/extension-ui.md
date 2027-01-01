@@ -663,7 +663,7 @@ calls its command with the location's context; the `when` clause reads that same
 - **In a bar**: an icon button per action, before the core's buttons: the command's `icon`, or the
   label's first letter, boxed; the label as tooltip and accessible name.
 - **In a menu**: a group per extension, titled with the extension's name, after the core's entries
-  and **before the destructive entry** (Delete, Cleanup…). Each entry shows the command's icon and
+  and **before the last entry** (Delete, Archive…). Each entry shows the command's icon and
   the label.
 - **Without a contribution**, a bar or a menu looks exactly as it did: no button, no group, no
   separator.
@@ -716,7 +716,7 @@ interface ReviewFileContext extends ReviewContext { entity: FileEntity; file: { 
 - **Accepts**: action.
 - **Renders**: the « ⋯ » menu of a Run's row (a `MoreHorizontal` trigger after the row's hover
   icons): Rename, Pause / Resume, Retry all, Open shell, Copy run id as the Run allows, the
-  extensions' groups, then Cleanup (Stop and archive) or Forget.
+  extensions' groups, then Archive (Stop and archive on a live Run) or Forget.
 - **Context**: `ItemContext<RunEntity>`: the row's Run, whatever the selection. Hide an action
   on an archived Run with `When::not(When::eq("entity.status", "archived"))`.
 

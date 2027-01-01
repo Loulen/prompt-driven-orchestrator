@@ -226,7 +226,7 @@ describe("the keyboard", () => {
             onSettled={() => {}}
           />
         )}
-        <div role="dialog" aria-label="Command palette">
+        <div role="dialog" aria-modal="true" aria-label="Command palette">
           <input aria-label="Search" />
         </div>
       </>

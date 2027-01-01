@@ -38,6 +38,7 @@ import AppSurfaces from "./AppSurfaces";
 import NewRunHost from "./NewRunHost";
 import { useMarketplaceBadge } from "../marketplace/store/useMarketplaceBadge";
 import StatusBar from "./StatusBar";
+import ArchiveHost from "../run/components/runsList/ArchiveHost";
 import UpdateModals from "./UpdateModals";
 import EditorModals from "./EditorModals";
 import { usePaletteHostSync } from "./palette/usePaletteHostSync";
@@ -367,7 +368,8 @@ export default function App() {
         projects={{ projects, runs, onChanged: refreshProjects }}
         entities={{ runs, triggers, projects }}
       />
-      {/* After the full-window surfaces, which it must paint over. */}
+      {/* After the full-window surfaces, which they must paint over. */}
+      <ArchiveHost runs={runs} closeSurfaces={closeSurfaces} />
       <UpdateModals updateStatus={updateStatus} flow={updates} openSettings={openSettings} />
       <PausedFireConfirm launch={launch} />
       <EditorModals

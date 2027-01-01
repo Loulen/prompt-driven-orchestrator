@@ -30,6 +30,9 @@ const lost: RunLoss[] = [
 const names: Record<string, string> = { [RUN_ID]: "CORE-572 Raccourci agrandir", [CHILD_ID]: "ACD-534 Run cap" };
 const nameOf = (id: string) => names[id];
 
+const typeId = () =>
+  fireEvent.change(screen.getByTestId("cleanup-confirm-input"), { target: { value: RUN_ID.slice(-7) } });
+
 beforeEach(() => {
   mockCheck.mockReset();
 });
@@ -48,6 +51,7 @@ describe("CleanupConfirmModal checks the work is retained (CORE-584)", () => {
     const onConfirm = vi.fn(() => Promise.resolve());
     render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={vi.fn()} />);
     expect(await screen.findByTestId("cleanup-retained")).toHaveTextContent(/^Its work is kept:/);
+    typeId();
     const button = screen.getByTestId("cleanup-confirm-button");
     expect(button).toHaveTextContent("Archive");
     fireEvent.click(button);
@@ -79,6 +83,7 @@ describe("CleanupConfirmModal checks the work is retained (CORE-584)", () => {
     expect(screen.getByTestId("unretained-file")).toHaveTextContent("uncommitted");
     expect(screen.getByTestId("cleanup-remedy")).toHaveTextContent("To keep it, merge or push its branch first, then archive.");
 
+    typeId();
     const button = screen.getByTestId("cleanup-confirm-button");
     expect(button).toHaveTextContent("Archive anyway");
     fireEvent.click(button);
@@ -151,18 +156,12 @@ describe("CleanupConfirmModal checks the work is retained (CORE-584)", () => {
     expect(screen.getAllByTestId("unretained-commit")).toHaveLength(2);
   });
 
-  it("reopens on a refusal at send without checking again", () => {
-    render(<CleanupConfirmModal runId={RUN_ID} refused={lost} onConfirm={vi.fn()} onCancel={vi.fn()} />);
-    expect(mockCheck).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "Archive this run and lose its work?" })).toBeInTheDocument();
-    expect(screen.getByTestId("cleanup-confirm-button")).toHaveTextContent("Archive anyway");
-  });
-
   it("lets the archive go when the check itself fails, the daemon checking again", async () => {
     mockCheck.mockRejectedValue(new Error("network down"));
     const onConfirm = vi.fn(() => Promise.resolve());
     render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={vi.fn()} />);
     expect(await screen.findByTestId("cleanup-unchecked")).toHaveTextContent("network down");
+    typeId();
     fireEvent.click(screen.getByTestId("cleanup-confirm-button"));
     expect(onConfirm).toHaveBeenCalledWith(false);
   });

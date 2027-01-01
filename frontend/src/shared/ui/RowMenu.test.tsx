@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ConfirmDeleteModal from "./ConfirmDeleteModal";
 import RowMenu, { RowMenuItem } from "./RowMenu";
@@ -114,6 +114,38 @@ describe("RowMenu leaves the focus", () => {
     await settled();
     expect(screen.getByLabelText("Name")).toHaveFocus();
     expect(onRenameBlur).not.toHaveBeenCalled();
+  });
+});
+
+// CORE-773: what the row does with the keyboard stays off it, the shortcuts pass.
+describe("the keys pressed on the « ⋯ » button", () => {
+  /** The app's shortcuts listen on `window`. */
+  const heard = vi.fn();
+  beforeEach(() => {
+    heard.mockClear();
+    window.addEventListener("keydown", heard);
+    return () => window.removeEventListener("keydown", heard);
+  });
+
+  it.each(["/", "["])("lets the shortcut %s pass", (key) => {
+    render(<Row />);
+    fireEvent.keyDown(trigger(), { key });
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Enter", " ", "F2", "ArrowLeft", "ArrowRight"])("keeps « %s », a key of the row", (key) => {
+    render(<Row />);
+    fireEvent.keyDown(trigger(), { key });
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("keeps every key pressed in the open menu", async () => {
+    render(<Row />);
+    await openByKeyboard();
+    heard.mockClear();
+    fireEvent.keyDown(screen.getByTestId("menu-content"), { key: "k", ctrlKey: true });
+    fireEvent.keyDown(screen.getByTestId("menu-content"), { key: "/" });
+    expect(heard).not.toHaveBeenCalled();
   });
 });
 

@@ -1,41 +1,47 @@
 import { useMemo } from "react";
-import { Pause, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, Pause, RotateCcw } from "lucide-react";
 import { useExtensionBulkActions } from "../../../shared/extensions/useActions";
-import { cleanupRun, pauseRun, retryAll } from "../../api/commands";
-import BulkActionBar from "../../../pipeline/components/BulkActionBar";
+import { pauseRun, retryAll } from "../../api/commands";
+import BulkActionBar, { type BulkAction } from "../../../pipeline/components/BulkActionBar";
 import BulkActionModal from "../../../pipeline/components/BulkActionModal";
-import { cleanupTitle } from "./runsListTables";
-import { archiveRefusal } from "./archiveRefusal";
+import { batchLabel } from "../../store/runsList/archivingRuns";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 
-/** The Runs tab's bulk-action bar and the confirm / progress modal it opens.
- *  After the core's actions, the extensions' `runs/bulk` ones (#30), called
+const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+/** The Runs tab's bulk-action bar and the confirm / progress modal of Retry
+ *  and Pause. « Archive » opens none (CORE-774): its button counts the batch,
+ *  and keeps the bar until the end once nothing is ticked any more. After the core's actions, the extensions' `runs/bulk` ones (#30), called
  *  with the selected Runs. */
 export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
   const {
-    runSelIds, runningWillStop, cleanupItems, retryItems, pauseItems, setRunBulkKind, clearSel,
-    runBulkKind, cleanupCascade, handleRunsSettled, bulkRefused, runById,
+    runSelIds, liveSelected, selectionArchive, archiveBatch, archiveSelection, retryItems, pauseItems,
+    setRunBulkKind, clearSel, runBulkKind, handleRunsSettled, bulkRefused,
   } = pane;
   const extra = useMemo(() => ({ selection: { kind: "run" as const, ids: runSelIds } }), [runSelIds]);
   const extensionActions = useExtensionBulkActions("runs/bulk", extra);
+  const taken = selectionArchive.count;
+  const archive: BulkAction = {
+    key: "archive",
+    icon: <Archive size={14} strokeWidth={1.5} aria-hidden />,
+    // A click made with Enter or Space has no pointer: its detail is 0.
+    onClick: (e) => archiveSelection(e.detail === 0),
+    ...(archiveBatch
+      ? { label: batchLabel(archiveBatch), progress: archiveBatch }
+      : selectionArchive.nothing
+        ? { label: "Archive", kbd: "Del", disabledReason: selectionArchive.nothing }
+        : { label: `Archive ${plural(taken, "run")}`, kbd: "Del", count: taken, description: selectionArchive.note }),
+  };
   return (
     <>
       {/* #577 — the floating bulk bar of the Runs tab. */}
-      {runSelIds.length > 0 && (
+      {(runSelIds.length > 0 || archiveBatch) && (
         <BulkActionBar
           count={runSelIds.length}
-          live={runningWillStop > 0 ? { count: runningWillStop, note: `${runningWillStop} running will stop` } : null}
+          live={liveSelected > 0 ? { count: liveSelected, note: plural(liveSelected, "live run") } : null}
           actions={[
             // CORE-205: an action no selected Run allows the caller is greyed, with why.
-            {
-              key: "cleanup" as const,
-              label: "Cleanup",
-              icon: <Trash2 size={14} strokeWidth={1.5} aria-hidden />,
-              destructive: true,
-              disabled: cleanupItems.length === 0,
-              disabledReason: bulkRefused.cleanup,
-              onClick: () => setRunBulkKind("cleanup"),
-            },
+            archive,
             {
               key: "retry" as const,
               label: "Retry",
@@ -55,35 +61,6 @@ export default function RunsBulkActions({ pane }: { pane: RunsPaneState }) {
             ...extensionActions,
           ]}
           onClear={() => clearSel("runs")}
-        />
-      )}
-      {runBulkKind === "cleanup" && (
-        <BulkActionModal
-          destructive
-          runningLabel="Cleaning up"
-          title={cleanupTitle(cleanupItems.length, cleanupCascade.finished)}
-          description={
-            <>
-              This removes the selected runs' worktrees from disk and archives them.
-              {runningWillStop > 0
-                ? ` ${runningWillStop} running run${runningWillStop === 1 ? "" : "s"} will be stopped first.`
-                : ""}
-              {cleanupCascade.live > 0
-                ? ` ${cleanupCascade.live} child run${cleanupCascade.live === 1 ? " is" : "s are"} still live: the daemon will refuse to archive ${cleanupCascade.live === 1 ? "its" : "their"} parent until ${cleanupCascade.live === 1 ? "it is" : "they are"} stopped.`
-                : ""}{" "}
-              Completed outputs are kept — each run stays viewable (read-only). This can't be
-              undone.
-            </>
-          }
-          confirmLabel="Cleanup"
-          items={cleanupItems}
-          run={(id) => cleanupRun(id)}
-          refusal={archiveRefusal(
-            (id) => runById.get(id)?.name,
-            (id) => cleanupRun(id, { force: true }),
-          )}
-          onClose={() => setRunBulkKind(null)}
-          onSettled={handleRunsSettled}
         />
       )}
       {runBulkKind === "retry" && (

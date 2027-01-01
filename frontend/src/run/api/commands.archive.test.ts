@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../shared/http/client";
+import { useOperationsStore } from "../../shared/http/operations";
 import { resetToasts, useToasts } from "../../shared/ui/toast";
 import { checkArchive, cleanupRun } from "./commands";
 
@@ -32,18 +33,16 @@ describe("archiving a Run (CORE-584)", () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string)).toEqual({ kind: "cleanup_run", force: true });
   });
 
-  it("leaves a work_not_retained refusal to its caller: rejected with its body, never toasted", async () => {
-    captureFetch(409, refusedBody);
-    const err = await cleanupRun("r1").catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiError);
-    expect((err as ApiError).body).toEqual(refusedBody);
+  it("leaves any refusal to its caller: rejected with its body, never toasted nor counted as an operation", async () => {
+    for (const body of [refusedBody, { error: "run has 1 live child run(s); stop them before archiving the parent" }]) {
+      captureFetch(409, body);
+      const sent = cleanupRun("r1").catch((e: unknown) => e);
+      expect(useOperationsStore.getState().operations).toHaveLength(0);
+      const err = await sent;
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).body).toEqual(body);
+    }
     expect(useToasts.getState().toasts).toHaveLength(0);
-  });
-
-  it("still toasts any other refusal", async () => {
-    captureFetch(409, { error: "run has 1 live child run(s); stop them before archiving the parent" });
-    await cleanupRun("r1").catch(() => {});
-    expect(useToasts.getState().toasts).toEqual([expect.objectContaining({ kind: "error" })]);
   });
 
   it("reads the dry run's verdict", async () => {

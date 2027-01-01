@@ -176,3 +176,16 @@ describe("a Trigger's row, with a given Apparence", () => {
     expect(on.onRunNow).toHaveBeenCalledOnce();
   });
 });
+
+describe("a Trigger's row: the keyboard on its switch (CORE-773)", () => {
+  it("lets the app's shortcuts pass, not the keys of the row", () => {
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+    mount();
+    fireEvent.keyDown(screen.getByTestId("trigger-toggle"), { key: "k", ctrlKey: true });
+    expect(heard).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByTestId("trigger-toggle"), { key: "Enter" });
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keydown", heard);
+  });
+});

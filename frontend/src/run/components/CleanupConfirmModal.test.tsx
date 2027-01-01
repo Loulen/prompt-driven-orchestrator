@@ -14,6 +14,8 @@ beforeEach(() => {
 
 /** The dry run answered: the Archive button no longer waits. */
 const checked = () => screen.findByTestId("cleanup-retained");
+/** The short id, typed: the button is the user's. */
+const typeId = () => fireEvent.change(screen.getByTestId("cleanup-confirm-input"), { target: { value: SHORT_ID } });
 
 const archived = () => vi.fn(() => Promise.resolve());
 
@@ -22,12 +24,11 @@ const RUN_ID = "20260622-091516-abc1234";
 const SHORT_ID = "abc1234";
 
 describe("CleanupConfirmModal", () => {
-  describe("live run (gated)", () => {
+  describe("the typed gate", () => {
     it("says the run has not completed, kills its sessions, and shows the short id to type", () => {
       render(
         <CleanupConfirmModal
           runId={RUN_ID}
-          isLive
           onConfirm={archived()}
           onCancel={vi.fn()}
         />,
@@ -49,7 +50,6 @@ describe("CleanupConfirmModal", () => {
       render(
         <CleanupConfirmModal
           runId={RUN_ID}
-          isLive
           onConfirm={onConfirm}
           onCancel={vi.fn()}
         />,
@@ -65,7 +65,6 @@ describe("CleanupConfirmModal", () => {
       render(
         <CleanupConfirmModal
           runId={RUN_ID}
-          isLive
           onConfirm={onConfirm}
           onCancel={vi.fn()}
         />,
@@ -90,7 +89,6 @@ describe("CleanupConfirmModal", () => {
       render(
         <CleanupConfirmModal
           runId={RUN_ID}
-          isLive
           onConfirm={onConfirm}
           onCancel={vi.fn()}
         />,
@@ -107,41 +105,12 @@ describe("CleanupConfirmModal", () => {
     });
   });
 
-  describe("terminal run (light)", () => {
-    it("renders the light copy with no typed gate and confirms on a single click", async () => {
-      const onConfirm = archived();
-      render(
-        <CleanupConfirmModal
-          runId={RUN_ID}
-          onConfirm={onConfirm}
-          onCancel={vi.fn()}
-        />,
-      );
-      // #315/ADR-0020: the terminal-run copy states worktrees are removed but the
-      // run's outputs are kept (viewable read-only) — never "lost".
-      expect(screen.getByRole("dialog", { name: "Archive this run?" })).toHaveTextContent(
-        "Removes its worktrees, keeps its outputs",
-      );
-      expect(screen.queryByText(/artifacts.*lost|outputs.*lost/i)).toBeNull();
-      // No typed-confirmation input on the terminal branch.
-      expect(screen.queryByTestId("cleanup-confirm-input")).toBeNull();
-
-      await checked();
-      const button = screen.getByTestId("cleanup-confirm-button");
-      expect(button).toBeEnabled();
-      fireEvent.click(button);
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(onConfirm).toHaveBeenCalledWith(false);
-    });
-  });
-
   it("calls onCancel from the cancel button and never confirms on render", () => {
     const onConfirm = archived();
     const onCancel = vi.fn();
     render(
       <CleanupConfirmModal
         runId={RUN_ID}
-        isLive
         onConfirm={onConfirm}
         onCancel={onCancel}
       />,
@@ -183,6 +152,7 @@ describe("CleanupConfirmModal", () => {
       const onCancel = vi.fn();
       render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={onCancel} />);
       await checked();
+      typeId();
       fireEvent.click(screen.getByTestId("cleanup-confirm-button"));
       expect(onConfirm).toHaveBeenCalledOnce();
       expect(onCancel).toHaveBeenCalledOnce();
@@ -194,6 +164,7 @@ describe("CleanupConfirmModal", () => {
       const onCancel = vi.fn();
       render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={onCancel} />);
       await checked();
+      typeId();
       await act(async () => fireEvent.click(screen.getByTestId("cleanup-confirm-button")));
       expect(onCancel).toHaveBeenCalledOnce();
       expect(useToasts.getState().toasts).toEqual([

@@ -143,7 +143,7 @@ interface UnretainedWorkProps {
  * and subject) and the uncommitted files, four lines then « + N more », and a
  * provided Runner that did not answer. Read from the body of a refused archive
  * (`409 work_not_retained`) or of its dry run; shared by the archive dialog and
- * the bulk Cleanup's result.
+ * the dialog of the refused archives.
  */
 export default function UnretainedWork({ losses, roots, nameOf, open = "all", "data-testid": testId = "unretained-work" }: UnretainedWorkProps) {
   const collapsible = losses.length > 1;

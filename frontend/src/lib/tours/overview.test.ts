@@ -150,9 +150,9 @@ const START_INSPECTOR = t("start-inspector");
 const START_INPUT = `${START_INSPECTOR} ${t("start-input-text")}`;
 const EDGE_PANEL = t("edge-detail-panel");
 const EDGE_CONDITION = `${EDGE_PANEL} ${t("condition-row")}`;
-const CLEANUP_MODAL = t("cleanup-confirm-modal");
+const REFUSED_ARCHIVE = t("bulk-action-modal");
 const ARCHIVED_SECTION = t("run-archived-section");
-const CLEANUP_ITEM = `${t("run-menu-cleanup")}[data-run-id="${RUN_ID}"]`;
+const ARCHIVE_ITEM = `${t("run-menu-cleanup")}[data-run-id="${RUN_ID}"]`;
 const node = (id: string) => `.react-flow__node[data-id="${id}"]`;
 
 /** The canvas document of the Run: the pipeline the preparation wrote. */
@@ -308,19 +308,20 @@ class FakeApp {
     this.hide(RUN_SELECT_HOVERED);
   }
   openRunMenu() {
-    this.show(CLEANUP_ITEM);
+    this.show(ARCHIVE_ITEM);
   }
-  archive() {
-    this.hide(CLEANUP_ITEM);
-    this.show(CLEANUP_MODAL);
+  /** The daemon refuses: the Run holds work no other branch keeps. */
+  refuseArchive() {
+    this.hide(ARCHIVE_ITEM);
+    this.show(REFUSED_ARCHIVE);
   }
   /**
    * The real list (CORE-377): an archived Run leaves `runs` for the section
    * Archived, paged apart; only the event stream's `run_archived` tells the
    * page it was archived (CORE-434).
    */
-  confirmArchive() {
-    this.hide(CLEANUP_MODAL, RUN_ROW, RUN_SELECT);
+  archive() {
+    this.hide(ARCHIVE_ITEM, REFUSED_ARCHIVE, RUN_ROW, RUN_SELECT);
     this.show(ARCHIVED_SECTION);
     this.set({
       runs: this.app.runs.filter((r) => r.id !== RUN_ID),
@@ -364,7 +365,6 @@ function gestures(fake: FakeApp): Record<string, () => void> {
     worktree: read,
     "archive-run": () => {
       fake.archive();
-      fake.confirmArchive();
     },
     "triggers-tab": () => fake.openTriggers(),
     "pipelines-tab": () => fake.openPipelines(),
@@ -681,21 +681,23 @@ describe("gestures advance only on the observed state", () => {
     expect(needsConfirm(TOUR, entered, fake.obs())).toBe(true);
   });
 
-  it("re-aims the archive step onto the confirmation, then waits for Next on the Archived section", () => {
+  it("keeps the archive step on the row, re-aims it onto the dialog of a refused work, then waits for Next on the Archived section", () => {
     const fake = new FakeApp();
     const step = stepById("archive-run");
     const run = at("archive-run", fake);
     expect(step.target(fake.obs())).toEqual([RUN_ROW]);
+    expect(stepBody(step, fake.obs())).toMatch(/^Hover your Run's row and click Archive/);
     fake.show(`${t("run-menu-cleanup")}[data-run-id="another-run"]`);
     expect(step.target(fake.obs()), "another Run's menu is not the tour's").toEqual([RUN_ROW]);
     fake.openRunMenu();
-    expect(step.target(fake.obs()), "the menu is a portal: its Cleanup entry is lit").toEqual([CLEANUP_ITEM]);
+    expect(step.target(fake.obs()), "the menu is a portal: its Archive entry is lit").toEqual([ARCHIVE_ITEM]);
     expect(stepSoft(step, fake.obs()), "the whole menu stays clickable").toBe(true);
-    fake.archive();
-    expect(step.target(fake.obs())).toEqual([CLEANUP_MODAL]);
+    fake.refuseArchive();
+    expect(step.target(fake.obs())).toEqual([REFUSED_ARCHIVE]);
+    expect(stepBody(step, fake.obs())).toMatch(/Archive anyway deletes that work/);
     expect(stepSoft(step, fake.obs())).toBe(false);
     expect(observeTour(TOUR, run, fake.obs(), 100).index).toBe(run.index);
-    fake.confirmArchive();
+    fake.archive();
     expect(fake.app.runs.some((r) => r.id === RUN_ID), "the list no longer holds it").toBe(false);
     const after = observeTour(TOUR, run, fake.obs(), 200);
     expect(after.index, "stops on the archived Run").toBe(run.index);
@@ -713,7 +715,7 @@ describe("gestures advance only on the observed state", () => {
     const run = at("archive-run", fake);
     fake.set({ archivedRunIds: ["run-other"] });
     expect(needsConfirm(TOUR, observeTour(TOUR, run, fake.obs(), 100), fake.obs())).toBe(false);
-    fake.confirmArchive();
+    fake.archive();
     expect(needsConfirm(TOUR, observeTour(TOUR, run, fake.obs(), 200), fake.obs())).toBe(true);
   });
 
@@ -889,7 +891,7 @@ describe("the copy", () => {
   it("recaps what happened to the Run", () => {
     const fake = new FakeApp();
     expect(recapOf(TOUR, fake.app).find((b) => b.label === "Run")?.text).toMatch(/still in your list/);
-    fake.confirmArchive();
+    fake.archive();
     expect(recapOf(TOUR, fake.app).find((b) => b.label === "Run")?.text).toMatch(/archived/);
   });
 

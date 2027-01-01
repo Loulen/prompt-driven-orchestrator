@@ -2,27 +2,35 @@ import type { BulkItemResult } from "../../../lib/bulk";
 import { lossCounts, lossSummary, workNotRetainedOf } from "../../model/retainedWork";
 import UnretainedWork from "../UnretainedWork";
 
-/** What the refused archives of a bulk Cleanup would lose, and the way to archive them anyway. */
-export default function RefusedArchives({ refused, nameOf }: { refused: BulkItemResult[]; nameOf: (runId: string) => string | undefined }) {
+interface Props {
+  refused: BulkItemResult[];
+  nameOf: (runId: string) => string | undefined;
+}
+
+/** What the refused archives would lose, and the way to archive them anyway. */
+export default function RefusedArchives({ refused, nameOf }: Props) {
+  const one = refused.length === 1;
   // A parent and its child both selected and refused list the child twice: once each.
   const seen = new Set<string>();
   const losses = refused
     .flatMap((item) => workNotRetainedOf(item.cause) ?? [])
     .filter((loss) => !seen.has(loss.run_id) && Boolean(seen.add(loss.run_id)));
   const summary = lossSummary(lossCounts(losses));
+  // One Run refused for its child runs' work alone: the sentence says whose it is.
+  const childOnly = one && !losses.some((loss) => loss.run_id === refused[0].id);
+  const holder = childOnly ? "A child run of this run holds" : one ? "This run holds" : "These runs hold";
   const labels = new Map(refused.map((item) => [item.id, item.label]));
   return (
     <>
       <p className="m-0 text-text-3 text-xs" data-testid="bulk-refused-intro">
-        {refused.length === 1 ? "This run holds" : "These runs hold"} work no other branch keeps
-        {summary ? ` (${summary})` : ""}. Archive anyway archives {refused.length === 1 ? "it" : "them"} and deletes
-        that work; Close leaves {refused.length === 1 ? "it" : "them"} selected.
+        {holder} work no other branch keeps
+        {summary ? ` (${summary})` : ""}. Archive anyway archives {one && !childOnly ? "it" : "them"} and deletes that work.
       </p>
       <UnretainedWork
         losses={losses}
         roots={refused.map((item) => item.id)}
         nameOf={(id) => nameOf(id) ?? labels.get(id)}
-        open="first"
+        open={one ? "all" : "first"}
       />
     </>
   );

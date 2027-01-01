@@ -218,6 +218,8 @@
     text-align: left;
     cursor: pointer;
     outline: none;
+    /* CORE-772: Shift+click ticks a range, it does not highlight the text between. */
+    user-select: none;
   }
   /* Its whole second line hidden by the Apparence: one line, on every row alike. */
   .lp-row[data-lines="1"] {
@@ -279,9 +281,14 @@
     flex: none;
     color: var(--color-st-failed);
   }
-  /* CORE-378: its archive is under way, its confirmation already closed. */
-  .lp-row[data-archiving] {
+  /* CORE-378: its archive is under way. */
+  .lp-row[data-archiving] > :is(.lp-lead, .lp-l1, .lp-l2) {
     opacity: 0.5;
+  }
+  /* Its button waits too, a spinner at full strength in place of its icon. */
+  .lp-hover .d-icon[aria-busy="true"] {
+    opacity: 1;
+    cursor: default;
   }
   .lp-row[data-archiving] .lp-name {
     color: var(--text-3);
@@ -408,6 +415,14 @@
     height: 16px;
     border: 0;
     background: var(--primary);
+  }
+  /* While its archive is under way, its spinner wins over the ring, hovered or
+     ticked or not (CORE-773). */
+  .lp-row[data-archiving] .lp-mark .lp-mark__glyph {
+    visibility: visible;
+  }
+  .lp-row[data-archiving] .lp-mark .lp-mark__box {
+    display: none;
   }
   .lp-mark:focus-visible {
     outline: 1px solid var(--focus-ring);
@@ -591,6 +606,15 @@
   .lp-hover:has([data-popup-open]) {
     display: inline-flex;
   }
+  /* « Archive N completed runs »: at the size of the pencil, greyed too. */
+  .lp-group .d-icon {
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+  }
+  .lp-group :is(.d-btn, .d-icon) svg {
+    width: 12px;
+    height: 12px;
+  }
   .lp-group .lp-hover-in {
     display: none;
   }
@@ -721,6 +745,7 @@
     font: inherit;
     font-size: var(--fs-md);
     outline: none;
+    user-select: text;
   }
   .lp-rename--mono {
     font-family: var(--font-code);
@@ -773,6 +798,11 @@
     align-items: center;
     min-width: 0;
     overflow: hidden;
+  }
+  /* A batch under way: its spinner and its count at full strength. */
+  :is(.lp-bulk, .lp-group) .d-btn[aria-busy="true"] {
+    opacity: 1;
+    cursor: default;
   }
   .lp-bulk__sep {
     flex: none;

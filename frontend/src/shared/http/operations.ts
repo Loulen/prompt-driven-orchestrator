@@ -150,7 +150,7 @@ export function failuresSaidByCaller<T>(start: () => T): T {
 
 /**
  * Record the start of an operation named `label`; call the function it
- * returns once it ends, with its error if it failed (`quiet`: a failure its
+ * returns once it ends, with its error if it failed (`quiet`: an outcome its
  * caller says itself, no toast). Ending twice does nothing more.
  */
 export function beginOperation(

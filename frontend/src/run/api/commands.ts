@@ -6,7 +6,7 @@
 
 import type { CreateRunResponse } from "./createRun";
 import { request } from "../../shared/http/client";
-import { lossesOf, workNotRetainedOf, type RunLoss } from "../model/retainedWork";
+import { lossesOf, type RunLoss } from "../model/retainedWork";
 
 export function killNode(
   runId: string,
@@ -164,9 +164,10 @@ export function retryAll(runId: string): Promise<CreateRunResponse> {
 
 /**
  * Archive a Run and its finished descendants (`cleanup_run`). Unforced, the
- * daemon first checks their work is retained: a refusal (`409
- * work_not_retained`) is the caller's to say (the archive dialog reopens on
- * it), never toasted. `force` archives anyway, losing that work.
+ * daemon first checks their work is retained and refuses otherwise (`409
+ * work_not_retained`); `force` archives anyway, losing that work. Silent: the
+ * archive module (`store/runsList/archivingRuns.ts`), its one caller, follows
+ * the whole gesture as one operation and says its outcome.
  */
 export function cleanupRun(runId: string, opts: { force?: boolean } = {}): Promise<void> {
   return request<void>(
@@ -176,8 +177,7 @@ export function cleanupRun(runId: string, opts: { force?: boolean } = {}): Promi
       body: opts.force ? { kind: "cleanup_run", force: true } : { kind: "cleanup_run" },
       responseMode: "void",
       label: "Archiving run",
-      done: "Run archived",
-      quietIf: (error) => workNotRetainedOf(error) !== null,
+      silent: true,
     },
   );
 }

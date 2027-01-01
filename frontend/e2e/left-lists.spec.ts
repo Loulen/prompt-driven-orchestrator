@@ -214,7 +214,7 @@ test("a Run's bolt stays beside its hover bar, on two lines and on one: the clic
     const boltInReach = async () => {
       await row.hover();
       await expect(bar).toBeVisible();
-      await expect(bar.getByRole("button", { name: "Retry all" })).toBeVisible();
+      await expect(bar.getByRole("button", { name: "Archive" })).toBeVisible();
       const boltBox = await box(bolt);
       expect(boltBox.x + boltBox.width).toBeLessThanOrEqual((await box(bar)).x);
       const centre = { x: boltBox.x + boltBox.width / 2, y: boltBox.y + boltBox.height / 2 };
@@ -229,10 +229,13 @@ test("a Run's bolt stays beside its hover bar, on two lines and on one: the clic
 
     await open(null, "2");
     const centre = await boltInReach();
+    const archives: string[] = [];
+    page.on("request", (r) => void (r.postData()?.includes("cleanup_run") && archives.push(r.url())));
     await page.mouse.click(centre.x, centre.y);
     await expect(page.getByRole("tab", { name: "Triggers" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(`[data-trigger-row="${triggerId}"]`)).toHaveAttribute("data-open", "true");
-    await expect(page.getByRole("dialog", { name: "Retry all nodes?" })).toHaveCount(0);
+    // The bolt took the click, not « Archive » beside it: that one asks nothing.
+    expect(archives).toEqual([]);
 
     await open(
       {

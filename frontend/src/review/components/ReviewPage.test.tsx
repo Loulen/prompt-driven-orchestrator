@@ -686,7 +686,7 @@ describe("ReviewPage — file tree (CORE-84)", () => {
         ],
       }),
     );
-    render(<ReviewPage runId={RUN_ID} />);
+    await openPage();
     await waitFor(() => expect(screen.getAllByTestId("review-comment")).toHaveLength(3));
     const count = (path: string) => within(dirRow(path)).queryByTestId("review-dir-comments")?.textContent ?? null;
     expect(count("src")).toBe("2");

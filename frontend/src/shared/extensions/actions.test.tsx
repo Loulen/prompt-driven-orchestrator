@@ -161,14 +161,15 @@ function fakePane(over: Partial<RunsPaneState> = {}): RunsPaneState {
     allParentIds: [],
     filterActive: false,
     openProjectSettings: vi.fn(),
-    runningWillStop: 0,
-    cleanupItems: [],
+    liveSelected: 0,
+    selectionArchive: { roots: [], count: 0, nothing: "Nothing to archive" },
+    archiveBatch: undefined,
+    archiveSelection: vi.fn(),
     retryItems: [],
     pauseItems: [],
     setRunBulkKind: vi.fn(),
     clearSel: vi.fn(),
     runBulkKind: null,
-    cleanupCascade: { finished: 0, live: 0 },
     handleRunsSettled: vi.fn(),
     bulkRefused: {},
     whyNotOnRow: () => undefined,
@@ -267,7 +268,7 @@ describe("the « ⋯ » menu of a Run's row (run/item/menu)", () => {
       "Do a",
       "Do b",
       "Do c",
-      "Cleanup",
+      "Archive",
     ]);
     expect(within(screen.getByTestId("extension-menu-run/item/menu-first")).getByText("First")).toBeInTheDocument();
     expect(within(screen.getByTestId("extension-menu-run/item/menu-second")).getByText("Second")).toBeInTheDocument();
@@ -322,7 +323,7 @@ describe("the « ⋯ » menu of a Run's row (run/item/menu)", () => {
     expect(pane.handlePause).toHaveBeenCalledWith("r1");
     fireEvent.click(screen.getByTestId("run-row-menu"));
     fireEvent.click(await screen.findByTestId("run-menu-cleanup"));
-    expect(pane.setConfirmCleanup).toHaveBeenCalledWith({ runId: "r1", status: "running" });
+    expect(pane.setConfirmCleanup).toHaveBeenCalledWith("r1");
     expect(screen.queryByTestId("run-menu-retry-all")).toBeNull();
   });
 });
@@ -336,7 +337,7 @@ describe("the multi-selection bar (runs/bulk)", () => {
       .getAllByRole("button")
       .map((b) => b.getAttribute("data-testid"))
       .filter((id) => id?.startsWith("bulk-action-"));
-    expect(keys).toEqual(["bulk-action-cleanup", "bulk-action-retry", "bulk-action-pause", "bulk-action-demo:tag"]);
+    expect(keys).toEqual(["bulk-action-archive", "bulk-action-retry", "bulk-action-pause", "bulk-action-demo:tag"]);
     fireEvent.click(entry);
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]).toMatchObject({ location: "runs/bulk", selection: { kind: "run", ids: ["r1", "r3"] } });

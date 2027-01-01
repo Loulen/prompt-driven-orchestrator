@@ -1018,20 +1018,17 @@ describe("UnifiedLeftPanel archived section (#136, CORE-377)", () => {
     expect(await screen.findByText("Archived One")).toBeInTheDocument();
   });
 
-  it("auto-expands when the selected run is archived mid-session", async () => {
+  it("stays folded when the selected run is archived mid-session (CORE-773)", async () => {
     daemon.archived = [archived];
     const { rerender } = render(<UnifiedLeftPanel runs={[active]} selectedRunId="run-active" {...props} />);
     await screen.findByTestId("run-archived-chevron");
-    // Section collapsed to start (selected run is active): old archived row hidden.
-    expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
 
-    // The selected run flips to archived: it leaves the list for the daemon's section.
+    // The selected run flips to archived: it leaves the list for the daemon's section, on screen still.
     daemon.archived = [{ ...active, status: "archived" }, archived];
     rerender(<UnifiedLeftPanel runs={[]} selectedRunId="run-active" selectedRunArchived {...props} />);
-
-    // The transition force-opens the section — the previously-hidden row appears.
-    expect(await screen.findByText("Archived One")).toBeInTheDocument();
-    expect(screen.getByText("Active One")).toBeInTheDocument();
+    act(() => announceArchivedRunsChanged());
+    await waitFor(() => expect(screen.getByTestId("run-archived-count")).toHaveTextContent("2"));
+    expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
   });
 
   it("stays collapsible while a selected archived run is present (anti-dead-lock, decision 4)", async () => {
@@ -1912,8 +1909,8 @@ describe("UnifiedLeftPanel — the focus after a row's menu", () => {
   const menuGone = (testId: string) =>
     waitFor(() => expect(screen.queryByTestId(`${testId}-content`)).not.toBeInTheDocument());
 
-  it("comes back to a Run's button once its Cleanup is cancelled", async () => {
-    renderPanel({ runs: [run] });
+  it("comes back to a live Run's button once « Stop and archive » is cancelled", async () => {
+    renderPanel({ runs: [{ ...run, status: "running" }] });
     const user = await openMenu("run-row-menu");
     await user.click(screen.getByTestId("run-menu-cleanup"));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -2095,37 +2092,45 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
   });
 });
 
-// The bulk confirmation opened with Delete from a row: its Escape is its own.
-it("keeps the selection when Escape closes the bulk confirmation, the focus back on the row", async () => {
-  const run: RunListEntry = {
-    stalled: false, effective_repo: "", run_id: "run-1", pipeline_name: "p", status: "completed", started_at: null, name: "R",
-  };
-  renderPanel({ runs: [run] });
-  act(() => useSelectionStore.getState().selectVisible("runs", ["run-1"]));
-  const row = document.querySelector<HTMLElement>('[data-run-row="run-1"]')!;
-  row.focus();
-  const user = userEvent.setup();
-  await user.keyboard("{Delete}");
-  expect(await screen.findByTestId("bulk-cancel")).toHaveFocus();
-  await user.keyboard("{Escape}");
-  expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
-  expect(useSelectionStore.getState().runs).toEqual(["run-1"]);
-  expect(row).toHaveFocus();
-});
+// The bulk confirmation of the Pipelines; the Runs have none (`UnifiedLeftPanel.archiveSelection.test.tsx`).
+describe("UnifiedLeftPanel — the focus after a bulk action", () => {
+  const pipeline = (id: string): PipelineListEntry => ({
+    prompt_required: true, validation: { kind: "all" }, id, name: id, scope: "instance",
+    path: `/home/u/.pdo/pipelines/${id}.yaml`, node_count: 3, modified: null, variables: {},
+  });
+  async function openTicked() {
+    mockFetchPipelines.mockResolvedValueOnce([pipeline("one"), pipeline("two")]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: "Pipelines" }));
+    const row = await screen.findByTestId("library-row-one");
+    act(() => useSelectionStore.getState().selectVisible("library", ["instance-one"]));
+    return row;
+  }
 
-// The bulk bar leaves with the selection, its button with it: the list takes the focus.
-it("gives the focus to the list once a bulk action opened from the bar succeeded", async () => {
-  const run: RunListEntry = {
-    stalled: false, effective_repo: "", run_id: "run-1", pipeline_name: "p", status: "completed", started_at: null, name: "R",
-  };
-  renderPanel({ runs: [run] });
-  act(() => useSelectionStore.getState().selectVisible("runs", ["run-1"]));
-  const user = userEvent.setup();
-  await user.click(screen.getByTestId("bulk-action-cleanup"));
-  await user.click(screen.getByTestId("bulk-confirm"));
-  await waitFor(() => expect(document.querySelector(".lp-scroll")).toHaveFocus());
-  expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
-  expect(screen.queryByTestId("bulk-action-bar")).toBeNull();
+  // Opened with Delete from a row: its Escape is its own.
+  it("keeps the selection when Escape closes the confirmation, the focus back on the row", async () => {
+    const row = await openTicked();
+    row.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{Delete}");
+    expect(await screen.findByTestId("bulk-cancel")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
+    expect(useSelectionStore.getState().library).toEqual(["instance-one"]);
+    expect(row).toHaveFocus();
+  });
+
+  // The bulk bar leaves with the selection, its button with it: the list takes the focus.
+  it("goes to the list once an action opened from the bar succeeded", async () => {
+    await openTicked();
+    mockFetchPipelines.mockResolvedValueOnce([pipeline("two")]);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("bulk-action-delete"));
+    await user.click(screen.getByTestId("bulk-confirm"));
+    await waitFor(() => expect(document.querySelector(".lp-scroll")).toHaveFocus());
+    expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
+    expect(screen.queryByTestId("bulk-action-bar")).toBeNull();
+  });
 });
 
 // #110 — run rows expose status-gated lifecycle controls: Pause (live), Resume
@@ -2204,16 +2209,31 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       "archived",
     ];
 
-    it.each(VISIBLE)("renders the retry-all button for a %s run", (status) => {
+    it.each(VISIBLE)("offers Retry all in the menu of a %s run", async (status) => {
       renderPanel({ runs: [runRow(status)] });
-      expect(screen.getByTestId("retry-all-button")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("run-row-menu"));
+      expect(await screen.findByTestId("run-menu-retry-all")).toBeInTheDocument();
     });
 
-    it.each(HIDDEN)("hides the retry-all button for a %s run", (status) => {
-      renderPanel({ runs: [runRow(status)] });
-      expect(screen.queryByTestId("retry-all-button")).not.toBeInTheDocument();
+    it.each(HIDDEN)("does not offer it for a %s run", async (status) => {
+      // An archived Run is served apart, in its folded section.
+      const archived = status === "archived";
+      if (archived) daemon.archived = [runRow(status)];
+      renderPanel({ runs: archived ? [] : [runRow(status)] });
+      if (archived) fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+      // The menu listens to its trigger only once its effects ran, after the row is
+      // drawn: a click before that is lost. `aria-expanded` appears with them.
+      await waitFor(() => expect(screen.getByTestId("run-row-menu")).toHaveAttribute("aria-expanded", "false"));
+      fireEvent.click(screen.getByTestId("run-row-menu"));
+      expect(await screen.findByTestId("run-menu-copy-id")).toBeInTheDocument();
+      expect(screen.queryByTestId("run-menu-retry-all")).not.toBeInTheDocument();
     });
   });
+
+  async function askRetryAll() {
+    fireEvent.click(screen.getByTestId("run-row-menu"));
+    fireEvent.click(await screen.findByTestId("run-menu-retry-all"));
+  }
 
   it("clicking pause calls pauseRun with the run id", async () => {
     renderPanel({ runs: [runRow("running")] });
@@ -2227,9 +2247,9 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
     await waitFor(() => expect(mockResumeRun).toHaveBeenCalledWith("run-1"));
   });
 
-  it("retry-all opens a confirm dialog without calling retryAll yet", () => {
+  it("retry-all opens a confirm dialog without calling retryAll yet", async () => {
     renderPanel({ runs: [runRow("completed")] });
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
 
     const dialog = screen.getByRole("dialog", { name: "Retry all nodes?" });
     expect(within(dialog).getByRole("button", { name: "Retry all" })).toBeInTheDocument();
@@ -2250,7 +2270,7 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Retry all nodes?" })).getByRole("button", { name: "Retry all" }),
     );
@@ -2277,7 +2297,7 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
     const dialog = screen.getByRole("dialog", { name: "Retry all nodes?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Retry all" }));
 
@@ -2288,9 +2308,9 @@ describe("UnifiedLeftPanel — run-level controls (#110)", () => {
     expect(screen.getByRole("dialog", { name: "Retry all nodes?" })).toBeInTheDocument();
   });
 
-  it("cancelling retry-all never calls retryAll and closes the modal", () => {
+  it("cancelling retry-all never calls retryAll and closes the modal", async () => {
     renderPanel({ runs: [runRow("halted")] });
-    fireEvent.click(screen.getByTestId("retry-all-button"));
+    await askRetryAll();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(mockRetryAll).not.toHaveBeenCalled();
@@ -3029,30 +3049,12 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     expect(onSelectRun).toHaveBeenCalledWith("r1");
   });
 
-  it("warns that running runs will stop and cleans up every selected run on confirm", async () => {
-    renderPanel({ runs: twoRuns });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run Two" }));
-    expect(screen.getByTestId("bulk-count")).toHaveTextContent("2 selected");
-    expect(screen.getByTestId("bulk-note")).toHaveAccessibleName("1 running will stop");
-
-    fireEvent.click(screen.getByTestId("bulk-action-cleanup"));
-    expect(screen.getByText("Cleanup 2 runs?")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("bulk-confirm"));
-
-    await waitFor(() => expect(mockCleanupRun).toHaveBeenCalledTimes(2));
-    expect(mockCleanupRun).toHaveBeenCalledWith("r1");
-    expect(mockCleanupRun).toHaveBeenCalledWith("r2");
-    // full success ⇒ selection cleared, bar gone
-    await waitFor(() => expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument());
-  });
-
   it("disables Pause when no selected run is live", () => {
     renderPanel({ runs: twoRuns });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" })); // completed
     expect(screen.getByTestId("bulk-action-pause")).toBeDisabled();
     expect(screen.getByTestId("bulk-action-retry")).not.toBeDisabled();
-    expect(screen.getByTestId("bulk-action-cleanup")).not.toBeDisabled();
+    expect(screen.getByTestId("bulk-action-archive")).not.toBeDisabled();
   });
 
   it("pauses only the live selection immediately (no confirm)", async () => {
@@ -3061,23 +3063,6 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     fireEvent.click(screen.getByTestId("bulk-action-pause"));
     await waitFor(() => expect(mockPauseRun).toHaveBeenCalledWith("r2"));
     expect(mockPauseRun).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps failed runs selected and surfaces the reason on a partial cleanup", async () => {
-    mockCleanupRun.mockImplementation(async (id: string) => {
-      if (id === "r2") throw new Error("worktree busy");
-    });
-    renderPanel({ runs: twoRuns });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run Two" }));
-    fireEvent.click(screen.getByTestId("bulk-action-cleanup"));
-    fireEvent.click(screen.getByTestId("bulk-confirm"));
-
-    const failures = await screen.findByTestId("bulk-failures");
-    expect(failures).toHaveTextContent("worktree busy");
-    fireEvent.click(screen.getByTestId("bulk-result-close"));
-    // r1 succeeded → deselected; r2 failed → stays selected
-    expect(screen.getByTestId("bulk-count")).toHaveTextContent("1 selected");
   });
 
   it("leaves a dot naming the count on the Runs tab after switching away", () => {
@@ -3095,29 +3080,6 @@ describe("UnifiedLeftPanel run multi-select (#577)", () => {
     expect(screen.getByTestId("bulk-count")).toHaveTextContent("2 selected");
     fireEvent.keyDown(screen.getByText("Run One"), { key: "Escape" });
     expect(screen.queryByTestId("bulk-action-bar")).not.toBeInTheDocument();
-  });
-
-  it("Delete opens the cleanup confirm for the current selection", () => {
-    renderPanel({ runs: twoRuns });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Run One" }));
-    fireEvent.keyDown(screen.getByText("Run One"), { key: "Delete" });
-    expect(screen.getByText("Cleanup 1 run?")).toBeInTheDocument();
-  });
-
-  it("the cleanup confirm counts the finished child runs the daemon archives with the parent (#815)", () => {
-    const family: RunListEntry[] = [
-      { stalled: false, run_id: "p1", pipeline_name: "p", status: "completed", started_at: null, name: "Parent", effective_repo: "/repo/a" },
-      { stalled: false, run_id: "c1", pipeline_name: "p", status: "completed", started_at: null, name: "Kid One", effective_repo: "/repo/a", parent_run_id: "p1" },
-      { stalled: false, run_id: "c2", pipeline_name: "p", status: "failed", started_at: null, name: "Kid Two", effective_repo: "/repo/a", parent_run_id: "p1" },
-      { stalled: false, run_id: "c3", pipeline_name: "p", status: "running", started_at: null, name: "Kid Live", effective_repo: "/repo/a", parent_run_id: "p1" },
-    ];
-    renderPanel({ runs: family });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Parent" }));
-    fireEvent.keyDown(screen.getByText("Parent"), { key: "Delete" });
-    expect(screen.getByText("Cleanup 1 run and 2 finished child runs?")).toBeInTheDocument();
-    expect(
-      screen.getByText(/1 child run is still live: the daemon will refuse/),
-    ).toBeInTheDocument();
   });
 
   it("group-header select-all toggles the whole repo group", () => {

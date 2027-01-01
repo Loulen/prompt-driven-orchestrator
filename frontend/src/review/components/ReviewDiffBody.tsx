@@ -77,7 +77,7 @@ export default function ReviewDiffBody({
           testId="review-archived"
           icon={<Archive size={22} className="text-text-3" />}
           title="Diff not preserved for archived runs"
-          hint="The run branch was deleted at cleanup."
+          hint="The run branch was deleted when the run was archived."
         />
       ) : current.kind === "no_repo" ? (
         <EmptyState

@@ -144,7 +144,7 @@ describe("DiffTab", () => {
     render(<Host run={makeRun({ status: "archived" })} />);
     expect(screen.getByTestId("diff-archived")).toBeInTheDocument();
     expect(screen.getByText("Diff not preserved")).toBeInTheDocument();
-    expect(screen.getByTestId("diff-archived")).toHaveAttribute("title", "The run branch was deleted at cleanup");
+    expect(screen.getByTestId("diff-archived")).toHaveAttribute("title", "The run branch was deleted when the run was archived");
     // The branch is gone at cleanup — a fetch would be a lie.
     expect(mockedFetch).not.toHaveBeenCalled();
     expect(screen.queryByText("No changes")).toBeNull();

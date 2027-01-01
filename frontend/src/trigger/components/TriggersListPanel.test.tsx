@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import TriggersListPanel from "./TriggersListPanel";
+import { useSelectionStore } from "../../stores/selectionStore";
 import type { TriggerListEntry } from "../../shared/generated/TriggerListEntry";
 
 const updateTrigger = vi.fn();
@@ -346,6 +347,23 @@ describe("TriggersListPanel multi-select (#577)", () => {
     await waitFor(() => expect(deleteTrigger).toHaveBeenCalledTimes(2));
     expect(deleteTrigger).toHaveBeenCalledWith("t1");
     expect(deleteTrigger).toHaveBeenCalledWith("t2");
+  });
+
+  it("gives the focus to the bulk delete, then to the list once its last row is gone (CORE-772)", async () => {
+    useSelectionStore.getState().clearAll();
+    const { rerender } = renderPanel([trigger({ id: "t1", name: "A" })]);
+    const mark = screen.getByRole("checkbox", { name: "Select A" });
+    act(() => mark.focus());
+    fireEvent.click(mark);
+    fireEvent.keyDown(mark, { key: "Delete" });
+    expect(screen.getByTestId("bulk-cancel")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("bulk-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("bulk-action-modal")).toBeNull());
+    rerender(
+      <TriggersListPanel triggers={[]} selectedTriggerId={null} onSelectTrigger={noop} onNewTrigger={noop} onTriggersChanged={noop} />,
+    );
+    const list = screen.getByTestId("triggers-empty").closest(".lp-scroll");
+    await waitFor(() => expect(list).toHaveFocus());
   });
 
   it("bulk-enables only the disabled triggers in the selection", async () => {

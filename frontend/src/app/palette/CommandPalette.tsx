@@ -208,14 +208,16 @@ function PaletteBox() {
   const field = useRef<HTMLInputElement>(null);
   const anchor = useFieldAnchor(box);
 
-  // The focus: in the field while open; back where it was once closed, else
-  // on the command field.
+  // The focus: in the field while open; back where it was once closed.
   useEffect(() => {
     const before = document.activeElement;
     field.current?.focus();
     return () => {
-      if (before instanceof HTMLElement && before !== document.body && before.isConnected) giveFocusBack(before);
-      else document.querySelector<HTMLElement>('[data-testid="command-field"]')?.focus();
+      if (before instanceof HTMLElement && before !== document.body) giveFocusBack(before);
+      // Nothing of it can take the focus any more: the command field does.
+      if (!document.activeElement || document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('[data-testid="command-field"]')?.focus();
+      }
     };
   }, []);
 

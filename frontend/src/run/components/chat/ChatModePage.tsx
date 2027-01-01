@@ -16,6 +16,7 @@ import {
 import { useChatTerminal } from "./useChatTerminal";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
+import { useArchiveOutcome } from "../../store/runsList/archiveOutcome";
 import { chatPathOf, edgesOfRunState, nodeCounter, type PipelineVariables } from "../../model/chatPath";
 import { sectionKey, threadSections } from "../../model/threadSections";
 import { useChatBrief } from "../../../hooks/useChatBrief";
@@ -165,6 +166,13 @@ export default function ChatModePage({
   // wide screen the same zones are side columns and these states do nothing.
   const [drawer, setDrawer] = useState<"runs" | "path" | null>(null);
   const closeDrawer = useCallback(() => setDrawer(null), []);
+  // CORE-773: « Show », at the end of an archive, brings the list on a phone too.
+  const archivedAsked = useArchiveOutcome((s) => s.show.asked);
+  const [archivedSeen, setArchivedSeen] = useState(archivedAsked);
+  if (archivedSeen !== archivedAsked) {
+    setArchivedSeen(archivedAsked);
+    if (narrow) setDrawer("runs");
+  }
   // Where a refusal of Approve reads: under the head, or in the Path's drawer while it covers the head.
   const [headVerdict, setHeadVerdict] = useState<HTMLElement | null>(null);
   const [pathVerdict, setPathVerdict] = useState<HTMLElement | null>(null);

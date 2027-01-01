@@ -21,12 +21,13 @@ const action = (props: Partial<Parameters<typeof RunRowAction>[0]> = {}) => (
     runId="r1"
     canPause={false}
     canResume={false}
-    canRetryAll={false}
+    canArchive={false}
+    archiving={false}
     canForget
     refused={{}}
     onPause={noop}
     onResume={noop}
-    onRetryAll={noop}
+    onArchive={noop}
     onForget={noop}
     {...props}
   />

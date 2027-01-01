@@ -8,6 +8,7 @@ import ExtensionDecorations from "../../../shared/extensions/ExtensionDecoration
 import type { DecorationContext } from "../../../shared/extensions/contract";
 import HoverBar from "../../../shared/ui/leftList/HoverBar";
 import RowNameInput from "../../../shared/ui/leftList/RowNameInput";
+import { keepRowKeys } from "../../../shared/ui/leftList/rowKeys";
 import RunRowAction, { IncompleteMark } from "./RunRowAction";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
@@ -20,6 +21,8 @@ import { hasSecondLine, isSecondLineElement, RUN_ROW, RUN_ROW_LOCATIONS } from "
 import { useAppearancePreview, useElementMarks, useElementShown } from "../../../hooks/useElementMarks";
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
+import { useLeavingRowFocus } from "../../store/runsList/useLeavingRowFocus";
+import { liveChildrenReason } from "../../model/archiveRoots";
 import { rowStatus } from "../../model/runStatusWord";
 import { armTerminalFocusOnMouse } from "../../../session/model/terminalFocusIntent";
 
@@ -38,7 +41,7 @@ export type RunRowPane = Pick<
   | "startRename"
   | "handlePause"
   | "handleResume"
-  | "setConfirmRetryAll"
+  | "handleArchive"
   | "setConfirmForget"
   | "runsScrollRef"
   | "selectRange"
@@ -94,7 +97,7 @@ export default function RunRow({
 }: Props) {
   const {
     isExpanded, setExpanded, runSel, renamingRunId, renameValue, setRenameValue, renameInputRef,
-    commitRename, cancelRename, startRename, handlePause, handleResume, setConfirmRetryAll,
+    commitRename, cancelRename, startRename, handlePause, handleResume, handleArchive,
     setConfirmForget, runsScrollRef, selectRange, toggleSel, visibleRunIds, runById, whyNotOnRow,
   } = pane;
   const run = node.run;
@@ -141,6 +144,7 @@ export default function RunRow({
   const rowSelected = runSel.has(run.run_id);
   const isArchived = run.status === "archived";
   const archiving = useRowArchiving(run.run_id, isArchived); // CORE-378
+  const rowRef = useLeavingRowFocus(run.run_id); // CORE-773
   const incomplete = isArchived ? run.archive_incomplete : undefined; // CORE-586
   // CORE-42: each gesture also needs the caller's right to make it;
   // CORE-205: a refused one stays, greyed, with the refusal's sentence.
@@ -153,7 +157,6 @@ export default function RunRow({
     resume: whyNot("resume_run"),
     retryAll: whyNot("retry_all"),
   };
-  const canCleanup = !isArchived;
   const canForget = isArchived;
   const isRenaming = renamingRunId === run.run_id;
   const label = run.name || run.run_id.slice(0, 20);
@@ -164,11 +167,15 @@ export default function RunRow({
   // Each set is a subset of its daemon guard's accepted statuses.
   const canPause = run.status === "running" || run.status === "awaiting_user";
   const canResume = run.status === "paused";
-  const canRetryAll =
+  const finished =
     run.status === "completed" ||
     run.status === "failed" ||
     run.status === "halted" ||
     run.status === "skipped";
+  // CORE-773: the daemon refuses a Run whose child is live. Counted on the whole
+  // tree, a filtered child included. « Stop and archive » says it in its dialog.
+  const archiveRefused =
+    refused.cleanup ?? (finished ? liveChildrenReason(node.counts.running + node.counts.stale) : undefined);
   // A stalled run (#180) shows its own steady mark, an archived one the status
   // it ended on (CORE-377). `stalled` is derived per read by the daemon.
   const mark = rowStatus(run);
@@ -185,6 +192,7 @@ export default function RunRow({
 
   return (
     <div
+      ref={rowRef}
       role="button"
       tabIndex={preview ? -1 : 0}
       className="lp-row"
@@ -250,7 +258,7 @@ export default function RunRow({
               e.stopPropagation();
               setExpanded(run.run_id, !expanded);
             }}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={keepRowKeys}
           >
             {expanded ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />}
           </button>
@@ -344,12 +352,14 @@ export default function RunRow({
             incomplete={incomplete}
             canPause={canPause}
             canResume={canResume}
-            canRetryAll={canRetryAll}
+            canArchive={finished}
+            archiving={archiving}
+            archiveRefused={archiveRefused}
             canForget={canForget}
             refused={refused}
             onPause={() => handlePause(run.run_id)}
             onResume={() => handleResume(run.run_id)}
-            onRetryAll={() => setConfirmRetryAll(run.run_id)}
+            onArchive={(byKeyboard) => void handleArchive(run.run_id, { byKeyboard })}
             onForget={() => setConfirmForget(run.run_id)}
           />
           <RunRowMenu
@@ -358,8 +368,10 @@ export default function RunRow({
             isRenaming={isRenaming}
             canPause={canPause}
             canResume={canResume}
-            canRetryAll={canRetryAll}
-            canCleanup={canCleanup}
+            canRetryAll={finished}
+            canCleanup={!isArchived}
+            archiving={archiving}
+            archiveRefused={archiveRefused}
             canForget={canForget}
             refused={refused}
           />

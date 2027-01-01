@@ -1,22 +1,21 @@
 import { useRef, useState } from "react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
-import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { forgetRun } from "../../api/runs";
 import { pauseRun, renameRun, resumeRun, retryAll } from "../../api/commands";
 import { useRunShell } from "../../../session/store/useRunShell";
 import { toastRefusal } from "../../../shared/authorization/refusal";
 import { announceArchivedRunsChanged } from "./useArchivedRuns";
-import { archiveRun } from "./archivingRuns";
-import { workNotRetainedOf, type RunLoss } from "../../model/retainedWork";
+import { archiveRuns } from "./archivingRuns";
+import { archiveRoots } from "../../model/archiveRoots";
 
 /**
- * The per-row actions of the Runs list: the confirm-gated cleanup / forget /
- * retry-all, pause / resume, the inline rename and the ad-hoc run shell.
+ * The per-row actions of the Runs list: the archive of a finished Run, the
+ * confirm-gated « Stop and archive » / forget / retry-all, pause / resume, the
+ * inline rename and the ad-hoc run shell. `runs` is the whole list, unfiltered.
  */
-export function useRunRowActions(onSelectRun: (runId: string) => void) {
-  const [confirmCleanup, setConfirmCleanup] = useState<
-    { runId: string; status: RunStatus; refused?: RunLoss[] } | null
-  >(null);
+export function useRunRowActions(onSelectRun: (runId: string) => void, runs: RunListEntry[]) {
+  // The live Run awaiting its « Stop and archive » confirmation.
+  const [confirmCleanup, setConfirmCleanup] = useState<string | null>(null);
   const [confirmForget, setConfirmForget] = useState<string | null>(null);
   // #110 — run id awaiting Retry-all confirmation (the one destructive control).
   const [confirmRetryAll, setConfirmRetryAll] = useState<string | null>(null);
@@ -27,18 +26,11 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
 
-  // CORE-378: the archive does not block. Its confirmation closes as it is
-  // sent; the row waits until the daemon's events move it to Archived, the
-  // status bar counts it, and a failure is toasted, the row given back.
-  // Refused for a work not retained (the state changed since the dialog's
-  // dry run), the dialog reopens on what would be lost; `force` archives
-  // anyway.
-  function handleCleanup(runId: string, status: RunStatus, force = false): Promise<void> {
-    return archiveRun(runId, { force }).catch((error: unknown) => {
-      const refused = force ? null : workNotRetainedOf(error);
-      if (refused === null) throw error;
-      setConfirmCleanup({ runId, status, refused });
-    });
+  // CORE-773: the archive asks nothing first and does not block: the rows
+  // wait, the end is said by the archive module, which opens a dialog only on a
+  // work that would be lost. `force`: « Stop and archive » already listed it.
+  function handleArchive(runId: string, opts: { force?: boolean; byKeyboard?: boolean } = {}): Promise<unknown> {
+    return archiveRuns(archiveRoots(runs, [runId]), opts);
   }
 
   // The forget runs under its confirmation, which waits for it: it closes on
@@ -116,7 +108,7 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
     renameValue,
     setRenameValue,
     renameInputRef,
-    handleCleanup,
+    handleArchive,
     handleForget,
     handlePause,
     handleResume,

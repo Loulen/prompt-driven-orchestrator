@@ -162,7 +162,8 @@ export default function LibraryRow({
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onOpen();
+          // Not a held Enter, which has just ended a Rename.
+          if (!e.repeat) onOpen();
         } else if (e.key === "F2" && onRenameStart && !refused.rename) {
           e.preventDefault();
           onRenameStart();

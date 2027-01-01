@@ -26,6 +26,12 @@ function ev(
 }
 
 describe("handleSelectionKeydown", () => {
+  it("a held Escape clears nothing: it ended something else first", () => {
+    const h = handlers();
+    handleSelectionKeydown({ ...ev({ key: "Escape" }), repeat: true } as KeyboardEvent, h);
+    expect(h.clear).not.toHaveBeenCalled();
+  });
+
   it("Ctrl-A and Cmd-A select every visible id (and preventDefault)", () => {
     const h = handlers();
     const e1 = ev({ key: "a", ctrlKey: true });

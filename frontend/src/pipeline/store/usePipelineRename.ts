@@ -41,10 +41,15 @@ export function usePipelineRename() {
     cancel();
     if (!id || !name) return;
     const row = rowOf(id);
-    const focused = row !== null && document.activeElement === row;
+    const held = () => row !== null && row.contains(document.activeElement);
+    // Enter gave it the focus already; a click on the row commits on the blur,
+    // and gives it right after.
+    const focused = held() || new Promise<boolean>((resolve) => setTimeout(() => resolve(held())));
     try {
       const newId = await renamePipeline(id, name);
-      if (focused) setRenamed({ id: newId });
+      // A Rename of the same row, started meanwhile, goes on under the new id.
+      setRenamingId((current) => (current === id ? newId : current));
+      if (await focused) setRenamed({ id: newId });
     } catch {
       // 409 (name/file collision, active runs) and network errors: the row
       // stays under its current name.

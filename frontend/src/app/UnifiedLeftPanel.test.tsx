@@ -386,6 +386,7 @@ function renderPanel({
   projects,
   deletedProjects,
   onOpenProjectSettings,
+  onSelectRun = noop,
 }: {
   runs?: RunListEntry[];
   libraryPipelines?: LibraryPipelineEntry[];
@@ -394,12 +395,13 @@ function renderPanel({
   projects?: Project[];
   deletedProjects?: DeletedProject[];
   onOpenProjectSettings?: (entry?: ProjectsEntry) => void;
+  onSelectRun?: (runId: string) => void;
 } = {}) {
   return render(
     <UnifiedLeftPanel
       runs={runs}
       selectedRunId={selectedRunId}
-      onSelectRun={noop}
+      onSelectRun={onSelectRun}
       onNewRun={noop}
       libraryPipelines={libraryPipelines}
       onLibraryPipelinesChanged={noop}
@@ -2033,8 +2035,11 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
   });
 
   /** The daemon gives the renamed pipeline a new id, thus a new row. */
-  const renamedByDaemon = () => {
-    mockRenamePipeline.mockResolvedValueOnce({ ok: true, id: "new-name", name: "New name" });
+  const renamedByDaemon = (delay = 0) => {
+    mockRenamePipeline.mockImplementationOnce(async () => {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      return { ok: true, id: "new-name", name: "New name" };
+    });
     mockFetchPipelines.mockResolvedValueOnce([pipeline("new-name", "New name"), pipeline("other", "other")]);
   };
 
@@ -2046,6 +2051,37 @@ describe("UnifiedLeftPanel — the focus after a Rename", () => {
     expect(mockRenamePipeline).toHaveBeenCalledTimes(1);
     await user.keyboard("{F2}");
     expect(screen.getByTestId("library-rename-input")).toHaveFocus();
+  });
+
+  it("on a pipeline's row clicked to end its Rename", async () => {
+    const user = await rename(await openPipelines(), "library-rename-input");
+    renamedByDaemon(50);
+    await user.click(screen.getByTestId("library-row-old"));
+    await waitFor(() => expect(screen.getByTestId("library-row-new-name")).toHaveFocus());
+    expect(mockRenamePipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it("in a second Rename of the same pipeline, started before the daemon answered the first", async () => {
+    const user = await rename(await openPipelines(), "library-rename-input");
+    renamedByDaemon(50);
+    await user.keyboard("{Enter}{F2}{Control>}a{/Control}Again");
+    await screen.findByTestId("library-row-new-name");
+    await waitFor(() => expect(screen.getByTestId("library-rename-input")).toHaveFocus());
+    expect(screen.getByTestId("library-rename-input")).toHaveValue("Again");
+    await user.keyboard("{Enter}");
+    expect(mockRenamePipeline).toHaveBeenLastCalledWith("new-name", "Again");
+  });
+
+  it("on the row, which a held Enter does not open", async () => {
+    const onSelectRun = vi.fn();
+    renderPanel({ runs: [run], onSelectRun });
+    const user = await rename(runRow(), "rename-input");
+    await user.keyboard("{Enter}");
+    expect(runRow()).toHaveFocus();
+    fireEvent.keyDown(runRow(), { key: "Enter", repeat: true });
+    expect(onSelectRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(runRow(), { key: "Enter" });
+    expect(onSelectRun).toHaveBeenCalledWith("run-1");
   });
 
   it("where a click put it, a pipeline renamed once", async () => {
@@ -2075,6 +2111,21 @@ it("keeps the selection when Escape closes the bulk confirmation, the focus back
   expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
   expect(useSelectionStore.getState().runs).toEqual(["run-1"]);
   expect(row).toHaveFocus();
+});
+
+// The bulk bar leaves with the selection, its button with it: the list takes the focus.
+it("gives the focus to the list once a bulk action opened from the bar succeeded", async () => {
+  const run: RunListEntry = {
+    stalled: false, effective_repo: "", run_id: "run-1", pipeline_name: "p", status: "completed", started_at: null, name: "R",
+  };
+  renderPanel({ runs: [run] });
+  act(() => useSelectionStore.getState().selectVisible("runs", ["run-1"]));
+  const user = userEvent.setup();
+  await user.click(screen.getByTestId("bulk-action-cleanup"));
+  await user.click(screen.getByTestId("bulk-confirm"));
+  await waitFor(() => expect(document.querySelector(".lp-scroll")).toHaveFocus());
+  expect(screen.queryByTestId("bulk-action-modal")).toBeNull();
+  expect(screen.queryByTestId("bulk-action-bar")).toBeNull();
 });
 
 // #110 — run rows expose status-gated lifecycle controls: Pause (live), Resume

@@ -89,7 +89,7 @@ const inAnotherDialog = (target: EventTarget | null, box: HTMLElement) => {
  * The keyboard is the window's while it is open: the focus comes in at the
  * opening, on Cancel (never on the action), Tab stays inside, Escape never
  * reaches the list behind, whose selection it would clear. Closing gives the
- * focus back to what opened it.
+ * focus back to what opened it, else to the list.
  */
 export default function BulkActionModal({
   title,
@@ -188,9 +188,13 @@ export default function BulkActionModal({
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const box = boxRef.current;
+    // A batch that succeeded clears the selection: the bulk bar leaves with the
+    // button that opened the window, an archived or deleted row with itself.
+    const list = box?.closest(".lp-pane")?.querySelector<HTMLElement>(".lp-scroll");
     return () => {
       const active = document.activeElement;
-      if (!active || active === document.body || box?.contains(active)) giveFocusBack(opener);
+      if (active && active !== document.body && !box?.contains(active)) return;
+      giveFocusBack(opener?.isConnected ? opener : list);
     };
   }, []);
   // Each phase replaces the buttons, the focused one with them.

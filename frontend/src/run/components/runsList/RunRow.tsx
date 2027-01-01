@@ -213,7 +213,8 @@ export default function RunRow({
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onSelectRun(run.run_id);
+          // Not a held Enter, which has just ended a Rename.
+          if (!e.repeat) onSelectRun(run.run_id);
         } else if (e.key === "F2" && !refused.rename) {
           e.preventDefault();
           startRename(run);

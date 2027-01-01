@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { terminalTitle } from "../model/terminalIdentity";
 import { armTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
-import { markFocusGivenBack } from "../../shared/ui/kit/focusGivenBack";
+import { giveFocusBack } from "../../shared/ui/kit/focusGivenBack";
 import { keepTabInside } from "../../shared/ui/kit/focusTrap";
 import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 import { lazyView } from "../../shared/lib/lazyView";
@@ -35,17 +35,16 @@ export default function RunShellModal({ session, runName, onClose }: Props) {
   // The keyboard comes in at the opening, however the shell was opened: to the
   // frame, then to the terminal once it opens (its code may still be loading),
   // unless the user moved the focus meanwhile. Closing gives it back to the
-  // control it was on, when that one is still there (an entry of a row's menu,
-  // closed since, is not). A layout effect: it runs before the terminal's own effect, which
-  // consumes the intent.
+  // control it was on: the toolbar button, or the « ⋯ » of a row, whose menu
+  // gave it the focus back first. A layout effect: it runs before the
+  // terminal's own effect, which consumes the intent.
   useLayoutEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     frame.current?.focus({ preventScroll: true });
     armTerminalFocus(frame.current);
     return () => {
       resetTerminalFocusIntent();
-      markFocusGivenBack(opener);
-      opener?.focus?.({ preventScroll: true });
+      giveFocusBack(opener);
     };
   }, []);
   // Escape-to-close, but not at the terminal's expense. Unlike a plain

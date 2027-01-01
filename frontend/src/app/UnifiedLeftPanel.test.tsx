@@ -1889,6 +1889,62 @@ describe("UnifiedLeftPanel — Open session (#316)", () => {
   });
 });
 
+// The focus comes back to the « ⋯ » of the row, but for Rename, whose input keeps it.
+describe("UnifiedLeftPanel — the focus after a row's menu", () => {
+  const run: RunListEntry = {
+    stalled: false, effective_repo: "", run_id: "run-1", pipeline_name: "p", status: "failed", started_at: null, name: "R",
+  };
+  const pipeline: PipelineListEntry = {
+    prompt_required: true, validation: { kind: "all" }, id: "simple-bugfix", name: "simple-bugfix", scope: "instance",
+    path: "/home/u/.pdo/pipelines/simple-bugfix.yaml", node_count: 3, modified: null, variables: {},
+  };
+  /** Opens the menu with the keyboard, its first entry focused. */
+  async function openMenu(testId: string) {
+    const user = userEvent.setup();
+    (await screen.findByTestId(testId)).focus();
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByTestId(`${testId}-content`);
+    await waitFor(() => expect(menu).toContainElement(document.activeElement as HTMLElement));
+    return user;
+  }
+  const menuGone = (testId: string) =>
+    waitFor(() => expect(screen.queryByTestId(`${testId}-content`)).not.toBeInTheDocument());
+
+  it("comes back to a Run's button once its Cleanup is cancelled", async () => {
+    renderPanel({ runs: [run] });
+    const user = await openMenu("run-row-menu");
+    await user.click(screen.getByTestId("run-menu-cleanup"));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await menuGone("run-row-menu");
+    expect(screen.getByTestId("run-row-menu")).toHaveFocus();
+  });
+
+  it("stays in the input of a Run's Rename", async () => {
+    renderPanel({ runs: [run] });
+    const user = await openMenu("run-row-menu");
+    await user.click(screen.getByTestId("run-menu-rename"));
+    await menuGone("run-row-menu");
+    await waitFor(() => expect(screen.getByTestId("rename-input")).toHaveFocus());
+    expect(mockRenameRun).not.toHaveBeenCalled();
+  });
+
+  it("comes back to a pipeline's button after Escape, and stays in the input of its Rename", async () => {
+    mockFetchPipelines.mockResolvedValueOnce([pipeline]);
+    renderPanel();
+    fireEvent.click(screen.getByRole("tab", { name: "Pipelines" }));
+    const user = await openMenu("pipeline-row-menu");
+    await user.keyboard("{Escape}");
+    await menuGone("pipeline-row-menu");
+    expect(screen.getByTestId("pipeline-row-menu")).toHaveFocus();
+
+    await openMenu("pipeline-row-menu");
+    await user.click(screen.getByTestId("pipeline-menu-rename"));
+    await menuGone("pipeline-row-menu");
+    expect(screen.getByTestId("library-rename-input")).toHaveFocus();
+    expect(mockRenamePipeline).not.toHaveBeenCalled();
+  });
+});
+
 // #110 — run rows expose status-gated lifecycle controls: Pause (live), Resume
 // (paused), Retry-all (terminal, non-archived → confirm → archive + fresh run).
 // Gating is on EXPLICIT statuses, never isLiveRun/isTerminalRun (which mis-include

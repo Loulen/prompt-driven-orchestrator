@@ -639,6 +639,34 @@ async fn a_pipeline_with_a_node_of_a_retired_type_records_why_it_is_refused() {
 }
 
 #[tokio::test]
+async fn a_pipeline_with_a_collection_of_several_nodes_records_why_it_is_refused() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let trigger = create_trigger(&daemon, "audit", "* * * * *").await;
+    let trigger_id = trigger["id"].as_str().unwrap().to_string();
+    let two = PIPELINE_YAML.replace(
+        "edges:\n",
+        "  - { id: n1, name: work, type: agent, inputs: [{ name: in }], outputs: [{ name: out }] }\n  - { id: n2, name: check, type: agent, inputs: [{ name: in }], outputs: [{ name: out }] }\nedges:\n",
+    ) + "loops:\n  - { id: fan, kind: collection, over: items, members: [n1, n2] }\n";
+    let pipelines_dir = daemon.repo_root().join(".pdo").join("pipelines");
+    std::fs::write(pipelines_dir.join(format!("{PIPELINE_NAME}.yaml")), two).unwrap();
+
+    daemon.force_trigger_due(&trigger_id).await;
+    daemon.run_trigger_tick().await;
+
+    assert!(list_runs(&daemon).await.is_empty());
+    let fires = list_fires(&daemon, &trigger_id).await;
+    assert_eq!(fires[0]["outcome"], "error");
+    let reason = fires[0]["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains(
+            "Collection \"fan\" holds several nodes: \"work\", \"check\". A collection holds one node."
+        ),
+        "{}",
+        fires[0]
+    );
+}
+
+#[tokio::test]
 async fn dangling_target_repo_reference_yields_error_outcome() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
 
